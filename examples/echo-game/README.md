@@ -1,12 +1,13 @@
 # Echo game
 
 FluxArena's example game server and the console's sample server: a game that implements Arena Contract level 1 and
-nothing else, in one file you can read from top to bottom (`main.go`). Players join a match with their seat, and the
-game sends back every datagram they send. Its test client is in `client/`.
+nothing else, in one file you can read from top to bottom (`game/game.go`; `main.go` runs it on the image's ports, and
+arena's development environment runs many on other ports). Players join a match with their seat, and the game sends
+back every datagram they send. Its test client is in `client/`.
 
 ## What it shows
 
-| Step | Contract call | Where in `main.go` |
+| Step | Contract call | Where in `game/game.go` |
 | --- | --- | --- |
 | Listen on the game's ports on `0.0.0.0` | none: the agent and players come from outside the container | `run`, step 1 |
 | Declare level 1 to the agent at `AGENT_URL` | `POST /v1/hello` | `hello` |

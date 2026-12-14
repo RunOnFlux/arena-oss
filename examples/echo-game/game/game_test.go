@@ -1,4 +1,4 @@
-package main
+package game
 
 import (
 	"context"
@@ -46,7 +46,7 @@ func start(t *testing.T, ports int, agentCfg mockagent.Config) *echo {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go func() {
-		code, err := run(ctx, config{AgentURL: srv.URL, Ports: e.ports, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		code, err := Run(ctx, Config{AgentURL: srv.URL, Ports: e.ports, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 			IdleAfter: 20 * beat, AllocationWait: 1, RetryEvery: beat})
 		if err != nil && ctx.Err() == nil {
 			t.Errorf("run: %v", err)
