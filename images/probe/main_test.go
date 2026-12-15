@@ -6,8 +6,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
+
+	"github.com/runonflux/arena-oss/contract/testkit"
 )
 
 func TestReportsStartTime(t *testing.T) {
@@ -35,7 +38,7 @@ func TestReportsStartTime(t *testing.T) {
 }
 
 func TestServesHTTPAndUDP(t *testing.T) {
-	httpPort, udpPort := freePort(t, "tcp"), freePort(t, "udp")
+	httpPort, udpPort := strconv.Itoa(testkit.FreePort(t)), strconv.Itoa(testkit.FreePort(t))
 	ctx, cancel := context.WithCancel(context.Background())
 	started := time.Now().UTC()
 	done := make(chan error, 1)
@@ -77,26 +80,4 @@ func TestServesHTTPAndUDP(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("run: %v", err)
 	}
-}
-
-func freePort(t *testing.T, network string) string {
-	t.Helper()
-	var addr net.Addr
-	if network == "tcp" {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		addr = ln.Addr()
-		_ = ln.Close()
-	} else {
-		pc, err := net.ListenPacket("udp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		addr = pc.LocalAddr()
-		_ = pc.Close()
-	}
-	_, port, _ := net.SplitHostPort(addr.String())
-	return port
 }

@@ -25,7 +25,7 @@ func startJoins(t *testing.T, transport string, matchLength time.Duration, mis m
 	}
 	srv := httptest.NewServer(a.Handler())
 	t.Cleanup(srv.Close)
-	port := freePort(t)
+	port := testkit.FreePort(t)
 	p := &pair{agent: a, ports: []int{port}, exit: make(chan int, 1)}
 	p.game, err = mockgame.New(mockgame.Config{Level: 1, Ports: p.ports, Transports: map[int]string{port: transport},
 		Joins: mockgame.JoinsClients, DataDir: dir, AgentURL: srv.URL, MatchDuration: matchLength, Poll: beat,

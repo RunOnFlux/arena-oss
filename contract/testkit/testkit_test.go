@@ -27,16 +27,6 @@ const (
 	wait  = 5 * time.Second        // the longest any step may take
 )
 
-func freePort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = l.Close() }()
-	return l.Addr().(*net.TCPAddr).Port
-}
-
 // pair is a mock game running against a mock agent.
 type pair struct {
 	agent   *mockagent.Agent
@@ -62,7 +52,7 @@ func startFor(t *testing.T, level int, mis mockgame.Misbehaviour, agentCfg mocka
 	}
 	srv := httptest.NewServer(a.Handler())
 	t.Cleanup(srv.Close)
-	p := &pair{agent: a, ports: []int{freePort(t), freePort(t)}, control: freePort(t), exit: make(chan int, 1)}
+	p := &pair{agent: a, ports: []int{testkit.FreePort(t), testkit.FreePort(t)}, control: testkit.FreePort(t), exit: make(chan int, 1)}
 	p.game, err = mockgame.New(mockgame.Config{Level: level, Ports: p.ports, DataDir: dir, AgentURL: srv.URL,
 		ControlPort: p.control, MatchDuration: d, Poll: beat, AllocationWait: 1, Misbehave: mis})
 	if err != nil {

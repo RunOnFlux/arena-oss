@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"net"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -40,16 +39,6 @@ type rig struct {
 	dir    string
 }
 
-func freePort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = l.Close() }()
-	return l.Addr().(*net.TCPAddr).Port
-}
-
 func newRig(t *testing.T, apply bool) *rig {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -59,7 +48,7 @@ func newRig(t *testing.T, apply bool) *rig {
 	jwk, _ := jointoken.PublicJWK(&key.PublicKey, "k1")
 	raw, _ := json.Marshal(jwk)
 	r := &rig{t: t, events: make(chan *natsapi.MatchEvent, 32), rec: &mockagent.Recorder{}, key: key,
-		port: freePort(t), dir: t.TempDir()}
+		port: testkit.FreePort(t), dir: t.TempDir()}
 	r.s, err = New(Config{SlotID: "s1", DataDir: r.dir, GameHost: "127.0.0.1", Ports: []Port{{r.port, r.port}},
 		HeartbeatEvery: 100 * time.Millisecond, Watchdog: 600 * time.Millisecond, ConfirmWithin: 2 * time.Second,
 		HelloWithin: 500 * time.Millisecond, ProbeEvery: 50 * time.Millisecond, MaxWait: time.Second,
