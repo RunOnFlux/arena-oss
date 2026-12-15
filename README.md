@@ -1,0 +1,120 @@
+# FluxArena
+
+**Dedicated game servers and a game backend for multiplayer games, running on [Flux](https://runonflux.com)'s
+global cloud.**
+
+FluxArena keeps your game servers warm and ready around the world, hands each match a server in seconds, and gives
+your game the backend pieces it needs, so your team ships the game rather than the infrastructure. This repository is
+the open-source half of FluxArena: the contract your game server speaks, the agent that runs beside it, the CLI and
+the examples. It is Apache-2.0 licensed.
+
+> **Status: in development.** FluxArena is being built in the open, here. What is available today and what is on
+> the way are marked below.
+
+## Why FluxArena
+
+- **Matches start in seconds.** Servers are kept warm in every region your players are in, sized to how your game is
+  played hour by hour, so a match never waits for a server to boot.
+- **Your game, unchanged.** Bring any Docker image. FluxArena runs it as it is, with our small agent in a separate
+  container beside it. Implement more of the open Arena Contract when you want more features; you never have to.
+- **One platform instead of five vendors.** Hosting, matchmaking, a player backend, chat and voice, analytics and a
+  console are designed to work as one, for any engine, and each can also be used on its own.
+- **Built for untrusted hardware.** Flux nodes are run by independent operators, so nothing long-lived ever sits on
+  them: each deployment gets its own short-lived secrets and certificate, the agent only ever dials out, and every
+  Flux message is signed centrally.
+- **You can't be stranded.** The contract, the agent and the SDKs are open source, your servers are standard
+  containers, and your data is yours to export.
+
+## How it works
+
+```mermaid
+flowchart LR
+    players(["Players"])
+    studio(["Your matchmaker or ours"])
+    subgraph arena["FluxArena control plane"]
+        alloc["Allocator<br/>picks a warm server"]
+        fleet["Fleet<br/>keeps servers warm per region"]
+    end
+    subgraph flux["Flux network"]
+        subgraph slot["A warm server"]
+            game["Your game server<br/>(your image, unchanged)"]
+            agent["FluxArena agent"]
+        end
+    end
+    studio -- "I need a server for this match" --> alloc
+    alloc -- "the match" --> agent
+    agent -- "Arena Contract" --> game
+    alloc -- "address and join tokens" --> studio
+    players -- "connect directly, UDP or WebSocket" --> game
+    fleet -- "registers, renews, moves" --> slot
+    agent -- "dials out, never listens" --> arena
+```
+
+1. FluxArena keeps a pool of warm servers for your game in each region, sized from its usage by time of day.
+2. When a match is ready, the allocator picks a warm server and hands the match to its agent.
+3. The agent passes it to your game through the Arena Contract and checks each player's join token.
+4. Players connect straight to the server. When the match ends, the server is ready for the next one.
+5. A new build of your game rolls out server by server, as matches end, after a first server has proven it works.
+
+## The Arena Contract
+
+How your game server and the agent talk: a small, versioned HTTP API published as OpenAPI 3.1 in
+[`contract/openapi/`](contract/openapi). Every level is optional; each one you implement turns on more.
+
+| Level | Your game | You get |
+| --- | --- | --- |
+| 0 Compatible | Listens on its ports. Nothing else | Hosting, one match per server, logs, crash dumps |
+| 1 Integrated | Reports ready, heartbeats, players joining and leaving, the match's end | Accurate fill and backfill, join-token checks, a watchdog, fast resets between matches |
+| 2 Controllable | Also serves health, drain and restart, rooms, kick, broadcast, config reload, metrics | Live rooms in the console, graceful rollouts, config pushes, game metrics |
+| 3 Framework | Also capacity, snapshots, replays, spectating, profiling | Many rooms per process, room migration, replays and spectators |
+
+`arena contract test` runs the conformance suite against your image on your own machine, with a mock agent, and
+tells you which level it passes.
+
+## What's in this repository
+
+| Part | Where | Status |
+| --- | --- | --- |
+| Arena Contract 1.0: spec, JSON Schemas, Go, TypeScript and C# clients | [`contract/`](contract) | Available |
+| Conformance suite and `arena contract test` | [`contract/conformance/`](contract/conformance), [`cli/`](cli) | Available |
+| The agent that runs beside every game server | [`agent/`](agent) | Available |
+| Echo game: a level 1 example in one readable file | [`examples/echo-game/`](examples/echo-game) | Available |
+| Dockerfiles of our images (agent, mock agent, sample game) | [`images/`](images) | Available |
+| Arena Server, an open-source Go game-server framework | [`framework/`](framework) | Coming |
+| Engine SDKs: Unity, web, TypeScript server, Go | [`sdk/`](sdk) | Coming |
+| Launcher for running your code on our runtime images | [`launcher/`](launcher) | Coming |
+| Schema compiler and MCP tools for AI agents | [`schema/`](schema), [`mcp/`](mcp) | Coming |
+
+## Try it
+
+You need Go (the version is in [`tools/versions.env`](tools/versions.env)) and Docker, or open the repository in its
+dev container.
+
+```sh
+make build                                                   # the CLI, the agent and the example game into bin/
+go test ./examples/echo-game -run TestPassesConformance -v   # the echo game through the conformance suite
+```
+
+Then point the suite at your own image:
+
+```sh
+bin/arena contract test --image <your game image> --agent-image <mock agent image> --ports 7001/udp
+```
+
+`make image-mockagent` builds the mock agent image locally. `make help` lists every target.
+
+## On the roadmap
+
+Matchmaking with code hooks and a simulator, lobbies and a server browser, a hosted player backend (accounts, saves,
+leaderboards, live config), text and voice chat, running your code without building an image (upload it or connect
+a Git repository), web game publishing, a local emulator of the whole stack, and an MCP server so an AI agent can
+build, ship and test a multiplayer game end to end.
+
+## Contributing
+
+Issues and pull requests are welcome. Run `make check` before you push: it runs generation, lint, tests and the
+build. Changes to the contract come first and are reviewed by its owners (see [`CODEOWNERS`](CODEOWNERS)).
+
+## License
+
+Apache-2.0: see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). FluxArena is built by Run On Flux.
