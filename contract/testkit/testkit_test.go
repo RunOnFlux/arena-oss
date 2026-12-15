@@ -48,6 +48,12 @@ type pair struct {
 
 func start(t *testing.T, level int, mis mockgame.Misbehaviour, agentCfg mockagent.Config) *pair {
 	t.Helper()
+	return startFor(t, level, mis, agentCfg, match)
+}
+
+// startFor is start with matches lasting d.
+func startFor(t *testing.T, level int, mis mockgame.Misbehaviour, agentCfg mockagent.Config, d time.Duration) *pair {
+	t.Helper()
 	dir := t.TempDir()
 	agentCfg.DataDir, agentCfg.HeartbeatMs = dir, int(beat/time.Millisecond)
 	a, err := mockagent.New(agentCfg)
@@ -58,7 +64,7 @@ func start(t *testing.T, level int, mis mockgame.Misbehaviour, agentCfg mockagen
 	t.Cleanup(srv.Close)
 	p := &pair{agent: a, ports: []int{freePort(t), freePort(t)}, control: freePort(t), exit: make(chan int, 1)}
 	p.game, err = mockgame.New(mockgame.Config{Level: level, Ports: p.ports, DataDir: dir, AgentURL: srv.URL,
-		ControlPort: p.control, MatchDuration: match, Poll: beat, AllocationWait: 1, Misbehave: mis})
+		ControlPort: p.control, MatchDuration: d, Poll: beat, AllocationWait: 1, Misbehave: mis})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +90,23 @@ func (p *pair) waitFor(t *testing.T, what string, cond func(mockagent.Observatio
 	t.Helper()
 	if err := p.agent.WaitFor(ctx(t), cond); err != nil {
 		t.Fatalf("%s: %v", what, err)
+	}
+}
+
+// waitRoom waits until the game's room holds exactly players: the agent sees a join before the game admits it.
+func (p *pair) waitRoom(t *testing.T, players ...string) {
+	t.Helper()
+	c := ctx(t)
+	for {
+		if _, got, ok := p.game.Room(); ok && slices.Equal(got, players) {
+			return
+		}
+		select {
+		case <-c.Done():
+			_, got, _ := p.game.Room()
+			t.Fatalf("room players %v, want %v", got, players)
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 }
 
@@ -138,12 +161,17 @@ func TestMocksLevel1(t *testing.T) {
 	if len(o.Joins) != 2 || !o.Joins[0].Body.Verdict.Ok || o.Joins[1].Body.Verdict.Ok {
 		t.Errorf("joins: %+v", o.Joins)
 	}
-	inMatch := slices.IndexFunc(o.Heartbeats, func(h mockagent.Timed[agentapi.Heartbeat]) bool {
-		_, ok := testkit.Players(h.Body, "m1")
-		return ok
+	// During m1 the heartbeats count the admitted player, once its join is answered, and never the refused one.
+	admitted := slices.ContainsFunc(o.Heartbeats, func(h mockagent.Timed[agentapi.Heartbeat]) bool {
+		n, ok := testkit.Players(h.Body, "m1")
+		return ok && n == 1
 	})
-	if n, _ := testkit.Players(o.Heartbeats[max(inMatch, 0)].Body, "m1"); inMatch < 0 || n != 1 {
-		t.Errorf("no heartbeat during m1 with the one admitted player: %+v", o.Heartbeats)
+	refused := slices.ContainsFunc(o.Heartbeats, func(h mockagent.Timed[agentapi.Heartbeat]) bool {
+		n, ok := testkit.Players(h.Body, "m1")
+		return ok && n > 1
+	})
+	if !admitted || refused {
+		t.Errorf("heartbeats during m1 should count the one admitted player and never the refused one: %+v", o.Heartbeats)
 	}
 	if e := o.Ended[0].Body; e.MatchId != "m1" || e.Reason != "completed" || e.Results == nil {
 		t.Errorf("match/ended: %+v", e)
@@ -281,8 +309,9 @@ func TestMocksLevel3(t *testing.T) {
 		return r.Body
 	}
 	for _, bad := range []bool{false, true} {
-		src := start(t, 3, mockgame.Misbehaviour{BadSnapshot: bad}, mockagent.Config{})
-		dst := start(t, 3, mockgame.Misbehaviour{}, mockagent.Config{})
+		// Matches outlast the test, so the room is there for both snapshots however slow the machine.
+		src := startFor(t, 3, mockgame.Misbehaviour{BadSnapshot: bad}, mockagent.Config{}, 2*wait)
+		dst := startFor(t, 3, mockgame.Misbehaviour{}, mockagent.Config{}, 2*wait)
 		src.waitFor(t, "capacity", func(o mockagent.Observations) bool { return len(o.Capacity) == 1 && o.Level == 3 })
 		dst.waitFor(t, "hello", func(o mockagent.Observations) bool { return o.Level == 3 })
 		m, err := src.agent.Allocate(matchOf("m1", "p1", "p2"))
@@ -290,6 +319,7 @@ func TestMocksLevel3(t *testing.T) {
 			t.Fatal(err)
 		}
 		src.waitFor(t, "joined", func(o mockagent.Observations) bool { return len(o.Joins) == 2 })
+		src.waitRoom(t, "p1", "p2")
 		srcCtl, _ := src.agent.Control(src.controlURL())
 		dstCtl, _ := dst.agent.Control(dst.controlURL())
 		state := snapshotOf(src, srcCtl)
@@ -310,9 +340,10 @@ func TestMocksLevel3(t *testing.T) {
 		}
 		_, srcPlayers, _ := src.game.Room()
 		_, dstPlayers, _ := dst.game.Room()
-		equal := slices.Equal(srcPlayers, dstPlayers) && bytes.Equal(snapshotOf(dst, dstCtl), snapshotOf(src, srcCtl))
+		dstSnap, srcSnap := snapshotOf(dst, dstCtl), snapshotOf(src, srcCtl)
+		equal := slices.Equal(srcPlayers, dstPlayers) && bytes.Equal(dstSnap, srcSnap)
 		if equal == bad {
-			t.Errorf("BadSnapshot=%v: restored room equal = %v", bad, equal)
+			t.Errorf("BadSnapshot=%v: restored room equal = %v: players %v and %v, snapshots %s and %s", bad, equal, srcPlayers, dstPlayers, srcSnap, dstSnap)
 		}
 	}
 }

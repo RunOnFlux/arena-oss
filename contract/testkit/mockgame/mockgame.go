@@ -138,6 +138,9 @@ type room struct {
 	Players []string // players in the room, sorted
 	Paused  bool
 	done    chan struct{} // closed when the match ends
+	// kicked are the players staff kicked from this match: a simulated join whose verdict comes after the kick does
+	// not bring them back.
+	kicked map[string]bool
 }
 
 // Game is a mock game server. Create it with New and run it with Run.
@@ -296,7 +299,7 @@ func (g *Game) runLevel0(ctx context.Context) (int, error) {
 			if err := json.Unmarshal(b, &m); err != nil {
 				return 1, fmt.Errorf("mockgame: match.json: %w", err)
 			}
-			g.start(m)
+			g.start(m, true)
 			reason := g.play(ctx, m, true)
 			g.finish()
 			results, _ := json.Marshal(map[string]any{"winner": firstPlayer(m), "reason": reason})
@@ -461,7 +464,7 @@ func (g *Game) isDraining() bool {
 
 // match confirms m, admits its players, plays it and reports its end; it returns the agent's `next`.
 func (g *Game) match(ctx context.Context, m agentapi.MatchContext) (agentapi.MatchEndedReplyNext, error) {
-	g.start(m)
+	g.start(m, false)
 	if !g.cfg.Misbehave.NoConfirm {
 		if d := g.cfg.Misbehave.ConfirmDelay; d > 0 {
 			time.Sleep(d)
@@ -479,13 +482,14 @@ func (g *Game) match(ctx context.Context, m agentapi.MatchContext) (agentapi.Mat
 		if err != nil {
 			return "", err
 		}
-		if resp.JSON200 != nil && (resp.JSON200.Ok || g.cfg.Misbehave.IgnoreJoinVerdict) {
-			continue
+		if resp.JSON200 == nil || (!resp.JSON200.Ok && !g.cfg.Misbehave.IgnoreJoinVerdict) {
+			continue // refused: never in the room, so no heartbeat counts it
 		}
-		// A refused player leaves the room at once; the others stay as they are, so a kick that came meanwhile holds.
+		// Admitted as its verdict comes, as a real game counts a player; a kick that came meanwhile holds.
 		g.mu.Lock()
-		if g.room != nil && g.room.Match.MatchId == m.MatchId {
-			g.room.Players = slices.DeleteFunc(g.room.Players, func(id string) bool { return id == p.PlayerId })
+		if r := g.room; r != nil && r.Match.MatchId == m.MatchId && !r.kicked[p.PlayerId] && !slices.Contains(r.Players, p.PlayerId) {
+			r.Players = append(r.Players, p.PlayerId)
+			slices.Sort(r.Players)
 		}
 		g.mu.Unlock()
 	}
@@ -507,11 +511,13 @@ func (g *Game) match(ctx context.Context, m agentapi.MatchContext) (agentapi.Mat
 	return resp.JSON200.Next, nil
 }
 
-func (g *Game) start(m agentapi.MatchContext) {
+// start opens m's room. At level 0 the match context's players are in it at once (there is no agent to ask);
+// otherwise it starts empty, and each player is counted once the agent admits it (match, players.go).
+func (g *Game) start(m agentapi.MatchContext, level0 bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	var players []string
-	if g.cfg.Joins == JoinsSimulated {
+	if level0 && g.cfg.Joins == JoinsSimulated {
 		for _, p := range m.Players {
 			players = append(players, p.PlayerId)
 		}
