@@ -66,7 +66,7 @@ func env0() map[string]string {
 func TestFromEnv(t *testing.T) {
 	env := env0()
 	c, err := FromEnv(func(k string) string { return env[k] })
-	if err != nil || c.StateDir != "/agent" || !slices.Equal(c.NATSURLs, []string{"tls://a:4222", "tls://b:4222"}) ||
+	if err != nil || c.StateDir != "/var/lib/agent" || !slices.Equal(c.NATSURLs, []string{"tls://a:4222", "tls://b:4222"}) ||
 		!slices.Equal(c.PublicPorts, []int{23411, 23412, 23413, 23414, 23415}) || len(c.GamePorts) != 5 ||
 		c.Game.LogDir != "logs" || c.Game.DumpDir != "crash" {
 		t.Errorf("%+v %v", c, err)

@@ -34,7 +34,8 @@ type Config struct {
 	// GamePorts are the game's container ports and PublicPorts the public ports they map to, in the same order
 	// (GAME_PORTS and PUBLIC_PORTS).
 	GamePorts, PublicPorts []int
-	// StateDir is the agent's own volume (/agent), which the game never sees: the agent's key lives there.
+	// StateDir is the agent's own volume (/var/lib/agent: /agent is the binary, arena plan P1.3 D68), which the game
+	// never sees: the agent's key lives there.
 	StateDir string
 	// Version is the agent's version, announced.
 	Version string
@@ -78,7 +79,7 @@ type Config struct {
 func FromEnv(getenv func(string) string) (Config, error) {
 	c := Config{
 		SlotID: getenv("SLOT_ID"), BootstrapToken: getenv("BOOTSTRAP_TOKEN"), NodeIP: getenv("FLUX_NODE_HOST_IP"),
-		StateDir: "/agent", GameHost: getenv("GAME_HOST"), GameDir: getenv("AGENT_GAME_DIR"),
+		StateDir: "/var/lib/agent", GameHost: getenv("GAME_HOST"), GameDir: getenv("AGENT_GAME_DIR"),
 	}
 	if v := getenv("AGENT_STATE_DIR"); v != "" {
 		c.StateDir = v
