@@ -131,6 +131,8 @@ func (a *Agent) control(msg *nats.Msg) {
 			err = a.debugExit()
 		case *natsapi.Control_Inspect_:
 			rep.MatchJson, err = a.slot.MatchJSON()
+		case *natsapi.Control_Lookup_:
+			rep.Resolved, err = a.lookup(cmd.Lookup.GetNames())
 		default:
 			err = errors.New("unknown control command")
 		}

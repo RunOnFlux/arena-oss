@@ -101,6 +101,10 @@ func TestAgentSettingsLive(t *testing.T) {
 	if e := control(t, nc, &natsapi.Control{Command: &natsapi.Control_DebugExit_{DebugExit: &natsapi.Control_DebugExit{}}}); e == "" {
 		t.Error("debug.exit accepted while debug commands are off")
 	}
+	lookup := &natsapi.Control{Command: &natsapi.Control_Lookup_{Lookup: &natsapi.Control_Lookup{Names: []string{"localhost", "no-such-name.invalid"}}}}
+	if e := control(t, nc, lookup); e == "" {
+		t.Error("lookup accepted while debug commands are off")
+	}
 
 	on := true
 	current.Store(slotConfig("v2", &natsapi.AgentSettings{Announce: durationpb.New(50 * time.Millisecond), DebugCommands: &on}))
@@ -109,6 +113,22 @@ func TestAgentSettingsLive(t *testing.T) {
 	}
 	if n := announcesIn(t, announces, "v2", time.Second); n < 5 {
 		t.Errorf("%d announces in 1 s with a 50 ms interval", n)
+	}
+	// arena plan P1.2 Q9: the agent looks names up in its container.
+	b, _ := proto.Marshal(lookup)
+	m, err := nc.Request("slot.s1.control", b, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lr natsapi.ControlReply
+	if err := proto.Unmarshal(m.Data, &lr); err != nil || lr.GetError() != "" || len(lr.GetResolved()) != 2 {
+		t.Fatalf("lookup: %v %v", &lr, err)
+	}
+	if r := lr.GetResolved()[0]; r.GetName() != "localhost" || len(r.GetAddresses()) == 0 || r.GetError() != "" {
+		t.Errorf("localhost: %v", r)
+	}
+	if r := lr.GetResolved()[1]; len(r.GetAddresses()) != 0 || r.GetError() == "" {
+		t.Errorf("a name that does not resolve: %v", r)
 	}
 	if e := control(t, nc, &natsapi.Control{Command: &natsapi.Control_DebugExit_{DebugExit: &natsapi.Control_DebugExit{}}}); e != "" {
 		t.Fatalf("debug.exit refused with debug commands on: %s", e)

@@ -91,6 +91,32 @@ func (a *Agent) debugExit() error {
 	return nil
 }
 
+// maxLookups bounds the names of one lookup command.
+const maxLookups = 10
+
+// lookup answers the lookup command: with debug commands on, what each name resolves to in the agent's container, so
+// staging can check which names of the app's other components resolve (arena plan P1.2 T10 a, Q9).
+func (a *Agent) lookup(names []string) ([]*natsapi.ControlReply_Resolved, error) {
+	if !a.settings().debugCommands {
+		return nil, errors.New("debug commands are off (setting debug.commands)")
+	}
+	if len(names) > maxLookups {
+		return nil, fmt.Errorf("at most %d names", maxLookups)
+	}
+	out := make([]*natsapi.ControlReply_Resolved, 0, len(names))
+	for _, n := range names {
+		ctx, cancel := context.WithTimeout(context.Background(), a.cfg.RequestTimeout)
+		addrs, err := net.DefaultResolver.LookupHost(ctx, n)
+		cancel()
+		r := &natsapi.ControlReply_Resolved{Name: n, Addresses: addrs}
+		if err != nil {
+			r.Error = err.Error()
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
 // publishLogs sends a batch of log lines and crash dumps on slot.<id>.logs; before NATS is reached it is lost.
 func (a *Agent) publishLogs(b *natsapi.LogBatch) {
 	a.mu.Lock()

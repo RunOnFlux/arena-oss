@@ -925,6 +925,7 @@ type Control struct {
 	//	*Control_ConfigChanged_
 	//	*Control_DebugExit_
 	//	*Control_Inspect_
+	//	*Control_Lookup_
 	Command       isControl_Command `protobuf_oneof:"command"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1012,6 +1013,15 @@ func (x *Control) GetInspect() *Control_Inspect {
 	return nil
 }
 
+func (x *Control) GetLookup() *Control_Lookup {
+	if x != nil {
+		if x, ok := x.Command.(*Control_Lookup_); ok {
+			return x.Lookup
+		}
+	}
+	return nil
+}
+
 type isControl_Command interface {
 	isControl_Command()
 }
@@ -1042,6 +1052,12 @@ type Control_Inspect_ struct {
 	Inspect *Control_Inspect `protobuf:"bytes,5,opt,name=inspect,proto3,oneof"`
 }
 
+type Control_Lookup_ struct {
+	// Look names up in the agent's container and send back what they resolve to: accepted only while
+	// AgentSettings.debug_commands is on (staging; plan P1.2 T10 a, Q9).
+	Lookup *Control_Lookup `protobuf:"bytes,6,opt,name=lookup,proto3,oneof"`
+}
+
 func (*Control_Drain) isControl_Command() {}
 
 func (*Control_Restart_) isControl_Command() {}
@@ -1052,12 +1068,16 @@ func (*Control_DebugExit_) isControl_Command() {}
 
 func (*Control_Inspect_) isControl_Command() {}
 
+func (*Control_Lookup_) isControl_Command() {}
+
 // ControlReply is the agent's answer: empty, or why it could not.
 type ControlReply struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Error string                 `protobuf:"bytes,1,opt,name=error,proto3" json:"error,omitempty"`
 	// The reply to inspect: the bytes of .arena/match.json, empty while the slot holds no match.
-	MatchJson     []byte `protobuf:"bytes,2,opt,name=match_json,json=matchJson,proto3" json:"match_json,omitempty"`
+	MatchJson []byte `protobuf:"bytes,2,opt,name=match_json,json=matchJson,proto3" json:"match_json,omitempty"`
+	// The reply to lookup: one per name asked, in order.
+	Resolved      []*ControlReply_Resolved `protobuf:"bytes,3,rep,name=resolved,proto3" json:"resolved,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1102,6 +1122,13 @@ func (x *ControlReply) GetError() string {
 func (x *ControlReply) GetMatchJson() []byte {
 	if x != nil {
 		return x.MatchJson
+	}
+	return nil
+}
+
+func (x *ControlReply) GetResolved() []*ControlReply_Resolved {
+	if x != nil {
+		return x.Resolved
 	}
 	return nil
 }
@@ -2230,6 +2257,111 @@ func (*Control_Inspect) Descriptor() ([]byte, []int) {
 	return file_agent_v1_agent_proto_rawDescGZIP(), []int{9, 3}
 }
 
+type Control_Lookup struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Names         []string               `protobuf:"bytes,1,rep,name=names,proto3" json:"names,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Control_Lookup) Reset() {
+	*x = Control_Lookup{}
+	mi := &file_agent_v1_agent_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Control_Lookup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Control_Lookup) ProtoMessage() {}
+
+func (x *Control_Lookup) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Control_Lookup.ProtoReflect.Descriptor instead.
+func (*Control_Lookup) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{9, 4}
+}
+
+func (x *Control_Lookup) GetNames() []string {
+	if x != nil {
+		return x.Names
+	}
+	return nil
+}
+
+// Resolved is what one name resolved to in the agent's container, or why it did not.
+type ControlReply_Resolved struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Addresses     []string               `protobuf:"bytes,2,rep,name=addresses,proto3" json:"addresses,omitempty"`
+	Error         string                 `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ControlReply_Resolved) Reset() {
+	*x = ControlReply_Resolved{}
+	mi := &file_agent_v1_agent_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ControlReply_Resolved) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ControlReply_Resolved) ProtoMessage() {}
+
+func (x *ControlReply_Resolved) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ControlReply_Resolved.ProtoReflect.Descriptor instead.
+func (*ControlReply_Resolved) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{10, 0}
+}
+
+func (x *ControlReply_Resolved) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ControlReply_Resolved) GetAddresses() []string {
+	if x != nil {
+		return x.Addresses
+	}
+	return nil
+}
+
+func (x *ControlReply_Resolved) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 type LogBatch_LogLine struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	At    *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=at,proto3" json:"at,omitempty"`
@@ -2244,7 +2376,7 @@ type LogBatch_LogLine struct {
 
 func (x *LogBatch_LogLine) Reset() {
 	*x = LogBatch_LogLine{}
-	mi := &file_agent_v1_agent_proto_msgTypes[27]
+	mi := &file_agent_v1_agent_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2256,7 +2388,7 @@ func (x *LogBatch_LogLine) String() string {
 func (*LogBatch_LogLine) ProtoMessage() {}
 
 func (x *LogBatch_LogLine) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[27]
+	mi := &file_agent_v1_agent_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2381,24 +2513,32 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x04next\x18\x04 \x01(\tR\x04next\x1a%\n" +
 	"\bWatchdog\x12\x19\n" +
 	"\bsilent_s\x18\x01 \x01(\rR\asilentSB\a\n" +
-	"\x05event\"\xe8\x02\n" +
+	"\x05event\"\xbc\x03\n" +
 	"\aControl\x12\x16\n" +
 	"\x05drain\x18\x01 \x01(\bH\x00R\x05drain\x125\n" +
 	"\arestart\x18\x02 \x01(\v2\x19.agent.v1.Control.RestartH\x00R\arestart\x12H\n" +
 	"\x0econfig_changed\x18\x03 \x01(\v2\x1f.agent.v1.Control.ConfigChangedH\x00R\rconfigChanged\x12<\n" +
 	"\n" +
 	"debug_exit\x18\x04 \x01(\v2\x1b.agent.v1.Control.DebugExitH\x00R\tdebugExit\x125\n" +
-	"\ainspect\x18\x05 \x01(\v2\x19.agent.v1.Control.InspectH\x00R\ainspect\x1a\x1b\n" +
+	"\ainspect\x18\x05 \x01(\v2\x19.agent.v1.Control.InspectH\x00R\ainspect\x122\n" +
+	"\x06lookup\x18\x06 \x01(\v2\x18.agent.v1.Control.LookupH\x00R\x06lookup\x1a\x1b\n" +
 	"\aRestart\x12\x10\n" +
 	"\x03now\x18\x01 \x01(\bR\x03now\x1a\x0f\n" +
 	"\rConfigChanged\x1a\v\n" +
 	"\tDebugExit\x1a\t\n" +
-	"\aInspectB\t\n" +
-	"\acommand\"C\n" +
+	"\aInspect\x1a\x1e\n" +
+	"\x06Lookup\x12\x14\n" +
+	"\x05names\x18\x01 \x03(\tR\x05namesB\t\n" +
+	"\acommand\"\xd4\x01\n" +
 	"\fControlReply\x12\x14\n" +
 	"\x05error\x18\x01 \x01(\tR\x05error\x12\x1d\n" +
 	"\n" +
-	"match_json\x18\x02 \x01(\fR\tmatchJson\"-\n" +
+	"match_json\x18\x02 \x01(\fR\tmatchJson\x12;\n" +
+	"\bresolved\x18\x03 \x03(\v2\x1f.agent.v1.ControlReply.ResolvedR\bresolved\x1aR\n" +
+	"\bResolved\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
+	"\taddresses\x18\x02 \x03(\tR\taddresses\x12\x14\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"-\n" +
 	"\x11SlotConfigRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\"\xf2\x04\n" +
 	"\n" +
@@ -2509,7 +2649,7 @@ func file_agent_v1_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
 var file_agent_v1_agent_proto_goTypes = []any{
 	(SlotConfig_Recycle)(0),       // 0: agent.v1.SlotConfig.Recycle
 	(SlotConfig_Readiness)(0),     // 1: agent.v1.SlotConfig.Readiness
@@ -2540,20 +2680,22 @@ var file_agent_v1_agent_proto_goTypes = []any{
 	(*Control_ConfigChanged)(nil), // 26: agent.v1.Control.ConfigChanged
 	(*Control_DebugExit)(nil),     // 27: agent.v1.Control.DebugExit
 	(*Control_Inspect)(nil),       // 28: agent.v1.Control.Inspect
-	(*LogBatch_LogLine)(nil),      // 29: agent.v1.LogBatch.LogLine
-	(*timestamppb.Timestamp)(nil), // 30: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 31: google.protobuf.Duration
+	(*Control_Lookup)(nil),        // 29: agent.v1.Control.Lookup
+	(*ControlReply_Resolved)(nil), // 30: agent.v1.ControlReply.Resolved
+	(*LogBatch_LogLine)(nil),      // 31: agent.v1.LogBatch.LogLine
+	(*timestamppb.Timestamp)(nil), // 32: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 33: google.protobuf.Duration
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
 	3,  // 0: agent.v1.Announce.ports:type_name -> agent.v1.Port
 	4,  // 1: agent.v1.Announce.game:type_name -> agent.v1.Game
-	30, // 2: agent.v1.Announce.sent_at:type_name -> google.protobuf.Timestamp
+	32, // 2: agent.v1.Announce.sent_at:type_name -> google.protobuf.Timestamp
 	5,  // 3: agent.v1.Game.matches:type_name -> agent.v1.RunningMatch
-	30, // 4: agent.v1.Game.last_heartbeat:type_name -> google.protobuf.Timestamp
+	32, // 4: agent.v1.Game.last_heartbeat:type_name -> google.protobuf.Timestamp
 	7,  // 5: agent.v1.Match.players:type_name -> agent.v1.Player
-	30, // 6: agent.v1.Match.allocated_at:type_name -> google.protobuf.Timestamp
+	32, // 6: agent.v1.Match.allocated_at:type_name -> google.protobuf.Timestamp
 	6,  // 7: agent.v1.AllocateRequest.match:type_name -> agent.v1.Match
-	30, // 8: agent.v1.MatchEvent.at:type_name -> google.protobuf.Timestamp
+	32, // 8: agent.v1.MatchEvent.at:type_name -> google.protobuf.Timestamp
 	21, // 9: agent.v1.MatchEvent.confirmed:type_name -> agent.v1.MatchEvent.Confirmed
 	22, // 10: agent.v1.MatchEvent.failed:type_name -> agent.v1.MatchEvent.Failed
 	23, // 11: agent.v1.MatchEvent.ended:type_name -> agent.v1.MatchEvent.Ended
@@ -2562,30 +2704,32 @@ var file_agent_v1_agent_proto_depIdxs = []int32{
 	26, // 14: agent.v1.Control.config_changed:type_name -> agent.v1.Control.ConfigChanged
 	27, // 15: agent.v1.Control.debug_exit:type_name -> agent.v1.Control.DebugExit
 	28, // 16: agent.v1.Control.inspect:type_name -> agent.v1.Control.Inspect
-	0,  // 17: agent.v1.SlotConfig.recycle:type_name -> agent.v1.SlotConfig.Recycle
-	1,  // 18: agent.v1.SlotConfig.readiness:type_name -> agent.v1.SlotConfig.Readiness
-	17, // 19: agent.v1.SlotConfig.settings:type_name -> agent.v1.AgentSettings
-	30, // 20: agent.v1.SlotConfig.term_end:type_name -> google.protobuf.Timestamp
-	31, // 21: agent.v1.AgentSettings.announce:type_name -> google.protobuf.Duration
-	31, // 22: agent.v1.AgentSettings.heartbeat:type_name -> google.protobuf.Duration
-	31, // 23: agent.v1.AgentSettings.watchdog:type_name -> google.protobuf.Duration
-	31, // 24: agent.v1.AgentSettings.confirm:type_name -> google.protobuf.Duration
-	31, // 25: agent.v1.AgentSettings.jwks_refresh:type_name -> google.protobuf.Duration
-	31, // 26: agent.v1.AgentSettings.log_flush:type_name -> google.protobuf.Duration
-	31, // 27: agent.v1.AgentSettings.dump_scan:type_name -> google.protobuf.Duration
-	31, // 28: agent.v1.AgentSettings.expiry_margin:type_name -> google.protobuf.Duration
-	31, // 29: agent.v1.AgentSettings.steal_every:type_name -> google.protobuf.Duration
-	29, // 30: agent.v1.LogBatch.lines:type_name -> agent.v1.LogBatch.LogLine
-	19, // 31: agent.v1.LogBatch.dumps:type_name -> agent.v1.CrashDump
-	30, // 32: agent.v1.CrashDump.modified:type_name -> google.protobuf.Timestamp
-	31, // 33: agent.v1.NodeSample.window:type_name -> google.protobuf.Duration
-	30, // 34: agent.v1.NodeSample.at:type_name -> google.protobuf.Timestamp
-	30, // 35: agent.v1.LogBatch.LogLine.at:type_name -> google.protobuf.Timestamp
-	36, // [36:36] is the sub-list for method output_type
-	36, // [36:36] is the sub-list for method input_type
-	36, // [36:36] is the sub-list for extension type_name
-	36, // [36:36] is the sub-list for extension extendee
-	0,  // [0:36] is the sub-list for field type_name
+	29, // 17: agent.v1.Control.lookup:type_name -> agent.v1.Control.Lookup
+	30, // 18: agent.v1.ControlReply.resolved:type_name -> agent.v1.ControlReply.Resolved
+	0,  // 19: agent.v1.SlotConfig.recycle:type_name -> agent.v1.SlotConfig.Recycle
+	1,  // 20: agent.v1.SlotConfig.readiness:type_name -> agent.v1.SlotConfig.Readiness
+	17, // 21: agent.v1.SlotConfig.settings:type_name -> agent.v1.AgentSettings
+	32, // 22: agent.v1.SlotConfig.term_end:type_name -> google.protobuf.Timestamp
+	33, // 23: agent.v1.AgentSettings.announce:type_name -> google.protobuf.Duration
+	33, // 24: agent.v1.AgentSettings.heartbeat:type_name -> google.protobuf.Duration
+	33, // 25: agent.v1.AgentSettings.watchdog:type_name -> google.protobuf.Duration
+	33, // 26: agent.v1.AgentSettings.confirm:type_name -> google.protobuf.Duration
+	33, // 27: agent.v1.AgentSettings.jwks_refresh:type_name -> google.protobuf.Duration
+	33, // 28: agent.v1.AgentSettings.log_flush:type_name -> google.protobuf.Duration
+	33, // 29: agent.v1.AgentSettings.dump_scan:type_name -> google.protobuf.Duration
+	33, // 30: agent.v1.AgentSettings.expiry_margin:type_name -> google.protobuf.Duration
+	33, // 31: agent.v1.AgentSettings.steal_every:type_name -> google.protobuf.Duration
+	31, // 32: agent.v1.LogBatch.lines:type_name -> agent.v1.LogBatch.LogLine
+	19, // 33: agent.v1.LogBatch.dumps:type_name -> agent.v1.CrashDump
+	32, // 34: agent.v1.CrashDump.modified:type_name -> google.protobuf.Timestamp
+	33, // 35: agent.v1.NodeSample.window:type_name -> google.protobuf.Duration
+	32, // 36: agent.v1.NodeSample.at:type_name -> google.protobuf.Timestamp
+	32, // 37: agent.v1.LogBatch.LogLine.at:type_name -> google.protobuf.Timestamp
+	38, // [38:38] is the sub-list for method output_type
+	38, // [38:38] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
@@ -2606,6 +2750,7 @@ func file_agent_v1_agent_proto_init() {
 		(*Control_ConfigChanged_)(nil),
 		(*Control_DebugExit_)(nil),
 		(*Control_Inspect_)(nil),
+		(*Control_Lookup_)(nil),
 	}
 	file_agent_v1_agent_proto_msgTypes[15].OneofWrappers = []any{}
 	type x struct{}
@@ -2614,7 +2759,7 @@ func file_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_agent_proto_rawDesc), len(file_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   28,
+			NumMessages:   30,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
