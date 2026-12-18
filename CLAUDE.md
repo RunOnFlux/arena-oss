@@ -3,7 +3,7 @@
 The public FluxArena code that customers run or read: the Arena Contract (spec and conformance suite), the agent, the
 Go framework (Arena Server), the launcher, the schema compiler, the engine SDKs, the `arena` CLI, the MCP tools, our
 image Dockerfiles and the examples (Project Structure › arena-oss). Apache-2.0. Module path
-`github.com/runonflux/arena-oss`; hosted at `alihm/arena-oss` until it moves to `runonflux` (plan P1.0 D4).
+`github.com/runonflux/arena-oss`; hosted at `RunOnFlux/arena-oss` (arena plan P1.0 D4); tagged versions, which `arena` requires (P1.0 D42).
 
 ## Before any work
 
