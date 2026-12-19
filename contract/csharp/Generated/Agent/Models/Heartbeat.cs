@@ -17,7 +17,7 @@ namespace FluxArena.Contract.Agent.Models
         public IDictionary<string, object> AdditionalData { get; set; }
         /// <summary>CPU the process used since the last heartbeat, in cores (1.0 = one core fully busy).</summary>
         public double? Cpu { get; set; }
-        /// <summary>Every match the process holds now, each with its players; empty between matches. A process that runs several matches at once lists each of them.</summary>
+        /// <summary>Every match the process holds now, each with its players; empty between matches. A process that runs several matches at once lists each of them. A match stays listed until `match/ended` for it has been answered (1.1), so an agent that restarted meanwhile does not end it as no longer held.</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
         public List<global::FluxArena.Contract.Agent.Models.MatchLoad>? Matches { get; set; }
