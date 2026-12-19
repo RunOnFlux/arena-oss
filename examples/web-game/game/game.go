@@ -34,7 +34,7 @@ import (
 // The game's fixed settings. Its container port is part of the image, as any game's is: the build declares it
 // (Architecture › Build settings), fleet maps it to a public port, and players learn that one from their assignment.
 const (
-	contractVersion = "1.0"
+	contractVersion = "1.1"
 	allocationWait  = 30                    // seconds per long-poll, as in the contract's examples
 	retryEvery      = time.Second           // while the agent is not reachable yet
 	tickEvery       = 50 * time.Millisecond // 20 ticks a second: each moves the dots and sends the field
@@ -77,8 +77,9 @@ type game struct {
 	agent *agentapi.ClientWithResponses
 
 	mu       sync.Mutex
-	room     *room // the match being played, nil between matches
-	draining bool  // the agent's heartbeat flags
+	room     *room  // the match being played, nil between matches
+	ending   string // the match whose match/ended is not answered yet: the heartbeats still list it
+	draining bool   // the agent's heartbeat flags
 	restart  bool
 }
 
@@ -111,7 +112,9 @@ func Run(ctx context.Context, cfg Config) (int, error) {
 	cfg.IdleAfter = or(cfg.IdleAfter, idleAfter)
 	cfg.AllocationWait = or(cfg.AllocationWait, allocationWait)
 	cfg.RetryEvery = or(cfg.RetryEvery, retryEvery)
-	agent, err := agentapi.NewClientWithResponses(strings.TrimSuffix(cfg.AgentURL, "/") + "/v1")
+	// A call that does not reach the agent is retried: the agent may be restarting (retry.go).
+	client := &http.Client{Transport: retrying{next: http.DefaultTransport, every: cfg.RetryEvery}}
+	agent, err := agentapi.NewClientWithResponses(strings.TrimSuffix(cfg.AgentURL, "/")+"/v1", agentapi.WithHTTPClient(client))
 	if err != nil {
 		return 1, err
 	}
@@ -214,6 +217,8 @@ func (g *game) heartbeats(ctx context.Context, every time.Duration) {
 		hb := agentapi.Heartbeat{Matches: []agentapi.MatchLoad{}} // the contract requires the list, even empty
 		if r := g.room; r != nil {
 			hb.Matches = append(hb.Matches, agentapi.MatchLoad{MatchId: r.match.MatchId, Players: len(r.players)})
+		} else if g.ending != "" { // listed until match/ended is answered, so a restarted agent keeps it
+			hb.Matches = append(hb.Matches, agentapi.MatchLoad{MatchId: g.ending, Players: 0})
 		}
 		g.mu.Unlock()
 		resp, err := g.agent.HeartbeatWithResponse(ctx, hb)
@@ -264,12 +269,15 @@ loop:
 	g.mu.Lock()
 	admitted := len(r.players)
 	r.reason = reason
-	g.room = nil
+	g.room, g.ending = nil, m.MatchId
 	close(r.ended) // every player is told, and hung up on (session)
 	g.mu.Unlock()
 	durationS := int(time.Since(m.AllocatedAt).Seconds())
 	results := map[string]any{"playersAtEnd": admitted}
 	resp, err := g.agent.MatchEndedWithResponse(ctx, agentapi.MatchEnded{MatchId: m.MatchId, Reason: reason, DurationS: &durationS, Results: &results})
+	g.mu.Lock()
+	g.ending = ""
+	g.mu.Unlock()
 	if err != nil {
 		return "", err
 	}
