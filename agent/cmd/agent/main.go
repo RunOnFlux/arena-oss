@@ -47,7 +47,8 @@ func main() {
 	} else {
 		err = run(ctx, log)
 	}
-	if err != nil && ctx.Err() == nil {
+	// ErrNoConnection exits with code 0: FluxOS starts a cleanly exited container again at once (arena plan P1.3 D94).
+	if err != nil && ctx.Err() == nil && !errors.Is(err, agent.ErrNoConnection) {
 		log.Error("agent stopped", "err", err)
 		os.Exit(1)
 	}

@@ -38,13 +38,15 @@ var errDebugExit = errors.New("debug.exit")
 // tunables are the agent's own settings in force: the Config's values overlaid with the slot config's.
 type tunables struct {
 	announce, jwksRefresh, stealEvery time.Duration
+	redialWait                        time.Duration
+	exitAfter                         time.Duration // 0: never
 	beaconRate, beaconBurst           int
 	debugCommands                     bool
 }
 
 func (c *Config) tunables() tunables {
 	return tunables{announce: c.AnnounceEvery, jwksRefresh: c.JWKSRefresh, stealEvery: c.StealEvery,
-		beaconRate: c.BeaconRate, beaconBurst: c.BeaconBurst}
+		redialWait: c.RedialWait, exitAfter: max(c.ExitAfter, 0), beaconRate: c.BeaconRate, beaconBurst: c.BeaconBurst}
 }
 
 func (t tunables) with(st *natsapi.AgentSettings) tunables {
@@ -54,6 +56,10 @@ func (t tunables) with(st *natsapi.AgentSettings) tunables {
 	gameapi.Duration(&t.announce, st.GetAnnounce())
 	gameapi.Duration(&t.jwksRefresh, st.GetJwksRefresh())
 	gameapi.Duration(&t.stealEvery, st.GetStealEvery())
+	gameapi.Duration(&t.redialWait, st.GetRedialWait())
+	if st.GetExitAfter() != nil { // zero is a value here: never
+		t.exitAfter = max(st.GetExitAfter().AsDuration(), 0)
+	}
 	gameapi.Count(&t.beaconRate, st.BeaconRate)
 	gameapi.Count(&t.beaconBurst, st.BeaconBurst)
 	t.debugCommands = st.GetDebugCommands()
@@ -73,6 +79,7 @@ func (a *Agent) applySettings(st *natsapi.AgentSettings) {
 	a.tun = a.cfg.tunables().with(st)
 	a.mu.Unlock()
 	a.poke()
+	a.wakeExitWatch()
 }
 
 // debugExit answers debug.exit: with debug commands on, the agent exits with code 0 once it has replied, and FluxOS

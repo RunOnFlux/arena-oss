@@ -68,8 +68,14 @@ type Config struct {
 	JWKSRefresh time.Duration
 	// RequestTimeout bounds one NATS request (default 2 s).
 	RequestTimeout time.Duration
-	// RetryWait is the wait between attempts to reach NATS (default 2 s).
+	// RetryWait is the wait between nats.go's own re-connections and between requests that failed (default 2 s).
 	RetryWait time.Duration
+	// RedialWait is the wait between the agent's own attempts to reach NATS, at start and after a connection closed,
+	// plus a random part up to as much again (default 2 s; arena plan P1.3 D94).
+	RedialWait time.Duration
+	// ExitAfter is how long the agent goes without a NATS connection before Run returns ErrNoConnection (default
+	// 30 min; negative: never; arena plan P1.3 D94).
+	ExitAfter time.Duration
 	// Dialer, when set, opens the agent's connections (tests send a PROXY protocol header with it).
 	Dialer nats.CustomDialer
 	Log    *slog.Logger
@@ -200,6 +206,12 @@ func (c *Config) defaults() {
 	}
 	if c.RetryWait == 0 {
 		c.RetryWait = 2 * time.Second
+	}
+	if c.RedialWait == 0 {
+		c.RedialWait = 2 * time.Second
+	}
+	if c.ExitAfter == 0 {
+		c.ExitAfter = 30 * time.Minute
 	}
 	if c.Version == "" {
 		c.Version = "dev"
