@@ -1508,6 +1508,12 @@ type AgentSettings struct {
 	StealEvery *durationpb.Duration `protobuf:"bytes,16,opt,name=steal_every,json=stealEvery,proto3" json:"steal_every,omitempty"`
 	// Accept Control.debug_exit (false; on only in staging's settings, plan P1.2 D4, D28).
 	DebugCommands *bool `protobuf:"varint,17,opt,name=debug_commands,json=debugCommands,proto3,oneof" json:"debug_commands,omitempty"`
+	// The wait between attempts to reach NATS, from the agent's first connection and again after nats.go closed its
+	// connection (2 s; plan P1.3 D94). Each attempt shows the kept key alone, then the bootstrap token with it.
+	RedialWait *durationpb.Duration `protobuf:"bytes,18,opt,name=redial_wait,json=redialWait,proto3" json:"redial_wait,omitempty"`
+	// How long the agent goes without a NATS connection before it exits with code 0, so FluxOS starts its container
+	// again (30 min; plan P1.3 D94). Zero: it never exits for this; unset: the agent's default.
+	ExitAfter     *durationpb.Duration `protobuf:"bytes,19,opt,name=exit_after,json=exitAfter,proto3" json:"exit_after,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1659,6 +1665,20 @@ func (x *AgentSettings) GetDebugCommands() bool {
 		return *x.DebugCommands
 	}
 	return false
+}
+
+func (x *AgentSettings) GetRedialWait() *durationpb.Duration {
+	if x != nil {
+		return x.RedialWait
+	}
+	return nil
+}
+
+func (x *AgentSettings) GetExitAfter() *durationpb.Duration {
+	if x != nil {
+		return x.ExitAfter
+	}
+	return nil
 }
 
 // LogBatch is what an agent publishes on slot.{slotId}.logs: log lines from the game's files, the SDK and the
@@ -2578,7 +2598,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\rnext_cert_pem\x18\x06 \x01(\tR\vnextCertPem\x12 \n" +
 	"\fnext_key_pem\x18\a \x01(\tR\n" +
 	"nextKeyPem\x12(\n" +
-	"\x10next_cert_sha256\x18\b \x01(\tR\x0enextCertSha256\"\x9e\b\n" +
+	"\x10next_cert_sha256\x18\b \x01(\tR\x0enextCertSha256\"\x94\t\n" +
 	"\rAgentSettings\x125\n" +
 	"\bannounce\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\bannounce\x127\n" +
 	"\theartbeat\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\theartbeat\x125\n" +
@@ -2599,7 +2619,11 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\rexpiry_margin\x18\x0f \x01(\v2\x19.google.protobuf.DurationR\fexpiryMargin\x12:\n" +
 	"\vsteal_every\x18\x10 \x01(\v2\x19.google.protobuf.DurationR\n" +
 	"stealEvery\x12*\n" +
-	"\x0edebug_commands\x18\x11 \x01(\bH\aR\rdebugCommands\x88\x01\x01B\x14\n" +
+	"\x0edebug_commands\x18\x11 \x01(\bH\aR\rdebugCommands\x88\x01\x01\x12:\n" +
+	"\vredial_wait\x18\x12 \x01(\v2\x19.google.protobuf.DurationR\n" +
+	"redialWait\x128\n" +
+	"\n" +
+	"exit_after\x18\x13 \x01(\v2\x19.google.protobuf.DurationR\texitAfterB\x14\n" +
 	"\x12_events_per_secondB\x17\n" +
 	"\x15_log_bytes_per_minuteB\x11\n" +
 	"\x0f_log_line_bytesB\x10\n" +
@@ -2719,17 +2743,19 @@ var file_agent_v1_agent_proto_depIdxs = []int32{
 	33, // 29: agent.v1.AgentSettings.dump_scan:type_name -> google.protobuf.Duration
 	33, // 30: agent.v1.AgentSettings.expiry_margin:type_name -> google.protobuf.Duration
 	33, // 31: agent.v1.AgentSettings.steal_every:type_name -> google.protobuf.Duration
-	31, // 32: agent.v1.LogBatch.lines:type_name -> agent.v1.LogBatch.LogLine
-	19, // 33: agent.v1.LogBatch.dumps:type_name -> agent.v1.CrashDump
-	32, // 34: agent.v1.CrashDump.modified:type_name -> google.protobuf.Timestamp
-	33, // 35: agent.v1.NodeSample.window:type_name -> google.protobuf.Duration
-	32, // 36: agent.v1.NodeSample.at:type_name -> google.protobuf.Timestamp
-	32, // 37: agent.v1.LogBatch.LogLine.at:type_name -> google.protobuf.Timestamp
-	38, // [38:38] is the sub-list for method output_type
-	38, // [38:38] is the sub-list for method input_type
-	38, // [38:38] is the sub-list for extension type_name
-	38, // [38:38] is the sub-list for extension extendee
-	0,  // [0:38] is the sub-list for field type_name
+	33, // 32: agent.v1.AgentSettings.redial_wait:type_name -> google.protobuf.Duration
+	33, // 33: agent.v1.AgentSettings.exit_after:type_name -> google.protobuf.Duration
+	31, // 34: agent.v1.LogBatch.lines:type_name -> agent.v1.LogBatch.LogLine
+	19, // 35: agent.v1.LogBatch.dumps:type_name -> agent.v1.CrashDump
+	32, // 36: agent.v1.CrashDump.modified:type_name -> google.protobuf.Timestamp
+	33, // 37: agent.v1.NodeSample.window:type_name -> google.protobuf.Duration
+	32, // 38: agent.v1.NodeSample.at:type_name -> google.protobuf.Timestamp
+	32, // 39: agent.v1.LogBatch.LogLine.at:type_name -> google.protobuf.Timestamp
+	40, // [40:40] is the sub-list for method output_type
+	40, // [40:40] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
