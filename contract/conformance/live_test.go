@@ -3,14 +3,17 @@ package conformance
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/runonflux/arena-oss/contract/agentapi"
 	"github.com/runonflux/arena-oss/contract/testkit"
 	"github.com/runonflux/arena-oss/contract/testkit/mockagent"
 	"github.com/runonflux/arena-oss/contract/testkit/mockgame"
@@ -169,4 +172,47 @@ func TestLiveHarness(t *testing.T) {
 			})
 		}
 	})
+}
+
+// helloAgent is an agent's game side that has seen n hellos; nothing else of it is used.
+type helloAgent struct {
+	mockagent.Driven
+	n atomic.Int32
+}
+
+func (h *helloAgent) Observed() mockagent.Observations {
+	return mockagent.Observations{Hellos: make([]mockagent.Timed[agentapi.Hello], h.n.Load())}
+}
+
+// TestLiveExitByHello (arena plan P2.2 Q14, the owner's answer A): a game started again quicker than the probes see
+// its port quiet still shows its exit, by a new hello; with neither, WaitExit sees no exit by the deadline.
+func TestLiveExitByHello(t *testing.T) {
+	l, err := net.Listen("tcp", net.JoinHostPort(liveGameHost, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	port := l.Addr().(*net.TCPAddr).Port
+	agent := &helloAgent{}
+	agent.n.Store(1)
+	live := &Live{Agent: agent, GameHost: liveGameHost, o: Options{Ports: []Port{{Number: port, Protocol: TCP}}, ExitWithin: time.Second}}
+	ctx := context.Background()
+	ex, err := live.WaitExit(ctx, time.Now().Add(500*time.Millisecond))
+	if err != nil || ex.Exited {
+		t.Fatalf("no new hello: %+v %v", ex, err)
+	}
+	time.AfterFunc(300*time.Millisecond, func() { agent.n.Store(2) })
+	ex, err = live.WaitExit(ctx, time.Now().Add(5*time.Second))
+	if err != nil || !ex.Exited || !ex.Clean {
+		t.Fatalf("after a new hello: %+v %v", ex, err)
+	}
 }

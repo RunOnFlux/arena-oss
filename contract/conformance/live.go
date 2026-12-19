@@ -23,7 +23,9 @@ import (
 //     refused (ICMP port unreachable). A port bound to loopback only does not answer;
 //   - item 1's control port by the slot's spec, which publishes only the build's ports (P2.2 F13);
 //   - item 9's clean exit at level 0 by the game leaving (its ports go quiet) and answering again within ExitWithin,
-//     since FluxOS starts a container that exited with code 0 again at once and paces one that crashed (P2.2 F7).
+//     since FluxOS starts a container that exited with code 0 again at once and paces one that crashed (P2.2 F7);
+//     a new hello from the game counts as such a return too, since a restart quicker than the probes leaves no quiet
+//     to see (arena plan P2.2 Q14, the owner's answer A, 2026-12-19, until T24 measures the gap).
 //
 // It sees no process: a level 1 game that exits shows as a second hello. It runs no test client (P2.2 Q1, Q13), so a
 // game that admits players only when they connect reports item 4 as not run. Every report line says how it was
@@ -68,8 +70,8 @@ func (l *Live) Observing() Observing {
 			"a UDP datagram not refused",
 		Reach:       "each port answering from the agent's container over its declared protocol",
 		ControlPort: "the slot's spec, which publishes only the build's ports: hello's controlPort compared with them",
-		Exit: "the game's ports going quiet and answering again within the exit grace: FluxOS starts a clean exit " +
-			"again at once and paces a crash",
+		Exit: "the game's ports going quiet and answering again within the exit grace, or a new hello: FluxOS " +
+			"starts a clean exit again at once and paces a crash",
 	}
 }
 
@@ -172,10 +174,15 @@ func (l *Live) answers(ctx context.Context, p Port) bool {
 }
 
 // WaitExit waits until the game leaves (its port goes quiet) or the deadline passes; a game that left is clean when it
-// answers again within ExitWithin, since FluxOS starts a clean exit again at once and paces a crash (P2.2 F7).
+// answers again within ExitWithin, since FluxOS starts a clean exit again at once and paces a crash (P2.2 F7). A new
+// hello while the port still answers is a clean exit and start the probes missed (P2.2 Q14, answer A).
 func (l *Live) WaitExit(ctx context.Context, deadline time.Time) (Exit, error) {
 	p := l.exitPort()
+	hellos := len(l.Agent.Observed().Hellos)
 	for l.answers(ctx, p) {
+		if n := len(l.Agent.Observed().Hellos); n > hellos {
+			return Exit{Exited: true, Clean: true, Detail: "started again (a new hello) before its ports were seen quiet"}, nil
+		}
 		if time.Now().After(deadline) {
 			return Exit{}, nil
 		}
