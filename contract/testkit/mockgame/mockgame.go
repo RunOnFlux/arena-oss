@@ -48,6 +48,7 @@ type Misbehaviour struct {
 	NoReset               bool          // exits after a match although told to reset [8]
 	IgnoreMaxDuration     bool          // plays MatchDuration, past the match's maxDurationS [8]
 	NonZeroExit           bool          // a level 0 game exits with code 1 after its match [9]
+	ExitOnAgentError      bool          // exits when a call does not reach the agent, as while it restarts [10, advice]
 }
 
 // Config configures the mock game. Zero values take the defaults named on each field.
@@ -177,7 +178,11 @@ func New(cfg Config) (*Game, error) {
 			return nil, fmt.Errorf("mockgame: transport %q for port %d", t, p)
 		}
 	}
-	agent, err := agentapi.NewClientWithResponses(strings.TrimSuffix(cfg.AgentURL, "/") + "/v1")
+	var opts []agentapi.ClientOption
+	if !cfg.Misbehave.ExitOnAgentError { // retry a call the agent did not answer, as contract 1.1 advises
+		opts = append(opts, agentapi.WithHTTPClient(&http.Client{Transport: retrying{next: http.DefaultTransport, every: cfg.Poll}}))
+	}
+	agent, err := agentapi.NewClientWithResponses(strings.TrimSuffix(cfg.AgentURL, "/")+"/v1", opts...)
 	if err != nil {
 		return nil, err
 	}

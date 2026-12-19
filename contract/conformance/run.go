@@ -467,7 +467,7 @@ func (s *session) level0(ctx context.Context) error {
 	return nil
 }
 
-// level1 is items 1 (control port), 2, 3, 4, 5 and 8 for a game that said hello.
+// level1 is items 1 (control port), 2, 3, 4, 5 and 8 for a game that said hello, then item 10's advice.
 func (s *session) level1(ctx context.Context, h agentapi.Hello) error {
 	s.report.add(9, "agent", "the game reaches the agent at AGENT_URL", Pass, "hello reached http://%s:%d", s.agent, agentPort)
 	endpoints, err := ControlEndpoints(h.Level, caps(h))
@@ -541,9 +541,79 @@ func (s *session) level1(ctx context.Context, h agentapi.Hello) error {
 	status, detail = checkHeartbeats(o.Heartbeats, s.o.Heartbeat, s.o.HeartbeatSlack, s.o.MinHeartbeats)
 	s.report.add(3, "heartbeats", fmt.Sprintf("heartbeats every %s ± %s", s.o.Heartbeat, s.o.HeartbeatSlack), status, "%s", detail)
 
-	if len(endpoints) > 0 { // last: a game that ignores the secret may act on these calls
-		return s.checkControl(ctx, h, port, endpoints)
+	if len(endpoints) > 0 { // a game that ignores the secret may act on these calls
+		if err := s.checkControl(ctx, h, port, endpoints); err != nil {
+			return err
+		}
 	}
+	return s.checkAgentRestart(ctx) // last: the agent forgets what it observed
+}
+
+// checkAgentRestart is item 10, contract 1.1's advice (agent.yaml, Agent restarts): the suite restarts the agent's
+// container at once, as a crash does, while the game plays a match, and the game keeps it: it does not exit or say
+// hello again, its heartbeats reach the restarted agent and list the match until match/ended, and match/ended reaches
+// the restarted agent.
+func (s *session) checkAgentRestart(ctx context.Context) error {
+	const what = "the game keeps its match through an agent restart"
+	if st, err := s.state(ctx); err != nil {
+		return err
+	} else if !st.Running {
+		s.report.advise(10, "agent restart", what, NotRun, "the game exited before (code %d)", st.ExitCode)
+		return nil
+	}
+	m, err := s.match(ctx, 3)
+	if err != nil {
+		return err
+	}
+	_, ok, err := s.waitFor(ctx, m.AllocatedAt.Add(s.o.ConfirmWithin), func(o mockagent.Observations) bool {
+		return slices.ContainsFunc(o.Readies, func(r mockagent.Timed[agentapi.Ready]) bool {
+			return r.Body.MatchId != nil && *r.Body.MatchId == m.MatchId
+		})
+	})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		s.report.advise(10, "agent restart", what, NotRun, "%s was not confirmed within %s", m.MatchId, s.o.ConfirmWithin)
+		return nil
+	}
+	s.logf("restarting the agent during %s", m.MatchId)
+	if _, err := s.docker(ctx, "restart", "--time", "0", s.agent); err != nil {
+		return err
+	}
+	s.remote.Close() // its connections went with the old process
+	for deadline := time.Now().Add(s.o.PortsWithin); ; {
+		if _, err := s.remote.Observed(ctx); err == nil {
+			break
+		} else if time.Now().After(deadline) {
+			return fmt.Errorf("conformance: the agent did not start again: %w", err)
+		}
+		if err := sleep(ctx, poll); err != nil {
+			return err
+		}
+	}
+	back := time.Now()
+	ended := func(o mockagent.Observations) bool {
+		return slices.ContainsFunc(o.Ended, func(e mockagent.Timed[agentapi.MatchEnded]) bool { return e.Body.MatchId == m.MatchId })
+	}
+	beat := back.Add(2 * (s.o.Heartbeat + s.o.HeartbeatSlack)) // a heartbeat is due by then
+	deadline := m.AllocatedAt.Add(s.o.MatchLength + s.o.ExitWithin)
+	if deadline.Before(beat) {
+		deadline = beat
+	}
+	o, _, err := s.waitFor(ctx, deadline, func(o mockagent.Observations) bool { return ended(o) && len(o.Heartbeats) > 0 })
+	if err != nil {
+		return err
+	}
+	st, err := s.state(ctx)
+	if err != nil {
+		return err
+	}
+	status, detail := checkKept(o, m.MatchId)
+	if !st.Running {
+		status, detail = Fail, fmt.Sprintf("the game exited with code %d after the agent restarted: its match is lost", st.ExitCode)
+	}
+	s.report.advise(10, "agent restart", what, status, "%s", detail)
 	return nil
 }
 

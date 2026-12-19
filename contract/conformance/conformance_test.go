@@ -121,6 +121,14 @@ func wantPass(t *testing.T, r *Report, level int) {
 	if !r.Passed() || r.Level != level {
 		t.Errorf("level %d, passed %v; want level %d with every check passed", r.Level, r.Passed(), level)
 	}
+	for _, c := range r.Checks { // the mock game follows the advice too (item 10, at level 1 and above)
+		if c.Advice && c.Status != Pass {
+			t.Errorf("advice, item %d %s: %s (%s)", c.Item, c.Name, c.Status, c.Detail)
+		}
+	}
+	if advised := slices.ContainsFunc(r.Checks, func(c Check) bool { return c.Advice }); advised != (r.Accepted > 0) {
+		t.Errorf("item 10 checked %v at accepted level %d", advised, r.Accepted)
+	}
 }
 
 func TestMockGamePasses(t *testing.T) {
@@ -201,22 +209,24 @@ var misbehaviours = map[string]struct {
 	misbehave string
 	client    string // a transport: players join through the test client
 	items     []int
+	advice    []int // items of advice it fails; no level depends on them, so the game keeps its level
 }{
-	"ListenLoopback":           {1, "ListenLoopback", "", []int{1, 9}},
-	"ControlOnGamePort":        {2, "ControlOnGamePort", "", []int{1}},
-	"OverclaimCapabilities":    {1, "OverclaimCapabilities", "", []int{2}},
-	"SkipHeartbeats":           {1, "SkipHeartbeats", "", []int{3}},
-	"HeartbeatEvery":           {1, "HeartbeatEvery=2500ms", "", []int{3}},
-	"NoConfirm":                {1, "NoConfirm", "", []int{3}},
-	"ConfirmDelay":             {1, "ConfirmDelay=5s", "", []int{3}},
-	"IgnoreJoinVerdict":        {1, "IgnoreJoinVerdict", "", []int{4}},
-	"IgnoreJoinVerdict/client": {1, "IgnoreJoinVerdict", mockwire.WebTransport, []int{4}},
-	"NoAuth":                   {2, "NoAuth", "", []int{5}},
-	"BadHealth":                {2, "BadHealth", "", []int{5}},
-	"SlowControl":              {2, "SlowControl=3s", "", []int{5}},
-	"NoReset":                  {1, "NoReset", "", []int{8}},
-	"IgnoreMaxDuration":        {1, "IgnoreMaxDuration", "", []int{8}},
-	"NonZeroExit":              {0, "NonZeroExit", "", []int{9}},
+	"ListenLoopback":           {1, "ListenLoopback", "", []int{1, 9}, nil},
+	"ControlOnGamePort":        {2, "ControlOnGamePort", "", []int{1}, nil},
+	"OverclaimCapabilities":    {1, "OverclaimCapabilities", "", []int{2}, nil},
+	"SkipHeartbeats":           {1, "SkipHeartbeats", "", []int{3}, nil},
+	"HeartbeatEvery":           {1, "HeartbeatEvery=2500ms", "", []int{3}, nil},
+	"NoConfirm":                {1, "NoConfirm", "", []int{3}, nil},
+	"ConfirmDelay":             {1, "ConfirmDelay=5s", "", []int{3}, nil},
+	"IgnoreJoinVerdict":        {1, "IgnoreJoinVerdict", "", []int{4}, nil},
+	"IgnoreJoinVerdict/client": {1, "IgnoreJoinVerdict", mockwire.WebTransport, []int{4}, nil},
+	"NoAuth":                   {2, "NoAuth", "", []int{5}, nil},
+	"BadHealth":                {2, "BadHealth", "", []int{5}, nil},
+	"SlowControl":              {2, "SlowControl=3s", "", []int{5}, nil},
+	"NoReset":                  {1, "NoReset", "", []int{8}, nil},
+	"IgnoreMaxDuration":        {1, "IgnoreMaxDuration", "", []int{8}, nil},
+	"NonZeroExit":              {0, "NonZeroExit", "", []int{9}, nil},
+	"ExitOnAgentError":         {1, "ExitOnAgentError", "", nil, []int{10}},
 }
 
 // notInThisSuite are the misbehaviours of items 6 and 7, and NoHello, which is a level 0 game, not a failure.
@@ -237,18 +247,39 @@ func TestMisbehaviourFailsItsCheck(t *testing.T) {
 				o = overClients(o, c.client)
 			}
 			r := run(t, o)
-			if failed := failedItems(r); !slices.Equal(failed, c.items) || r.Level != -1 {
-				t.Errorf("failed items %v, level %d; want items %v and no level", failedItems(r), r.Level, c.items)
+			want := -1
+			if len(c.items) == 0 {
+				want = c.level
+			}
+			if failed := failedItems(r); !slices.Equal(failed, c.items) || r.Level != want {
+				t.Errorf("failed items %v, level %d; want items %v and level %d", failedItems(r), r.Level, c.items, want)
+			}
+			if c.advice != nil {
+				if got := failedAdvice(r); !slices.Equal(got, c.advice) {
+					t.Errorf("failed advice %v, want %v", got, c.advice)
+				}
 			}
 		})
 	}
 }
 
-// failedItems are the items with a failed check, in order.
+// failedItems are the items with a failed check, advice aside, in order.
 func failedItems(r *Report) []int {
 	var failed []int
 	for _, ch := range r.Checks {
-		if ch.Status == Fail && !slices.Contains(failed, ch.Item) {
+		if ch.Status == Fail && !ch.Advice && !slices.Contains(failed, ch.Item) {
+			failed = append(failed, ch.Item)
+		}
+	}
+	slices.Sort(failed)
+	return failed
+}
+
+// failedAdvice are the items of advice with a failed check, in order.
+func failedAdvice(r *Report) []int {
+	var failed []int
+	for _, ch := range r.Checks {
+		if ch.Status == Fail && ch.Advice && !slices.Contains(failed, ch.Item) {
 			failed = append(failed, ch.Item)
 		}
 	}
