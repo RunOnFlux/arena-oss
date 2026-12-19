@@ -80,6 +80,7 @@ tells you which level it passes.
 | The agent that runs beside every game server | [`agent/`](agent) | Available |
 | Echo game: a level 1 example in one readable file | [`examples/echo-game/`](examples/echo-game) | Available |
 | Web game: a browser game over WebTransport and WebSocket, with its page | [`examples/web-game/`](examples/web-game) | Available |
+| Guides for game developers: [your game server](docs/game-server.md), [transports](docs/transports.md), [the player flow](docs/player-flow.md), [deploying](docs/deploy.md) | [`docs/`](docs) | Available |
 | Dockerfiles of our images (agent, mock agent, sample game, web game) | [`images/`](images) | Available |
 | Arena Server, an open-source Go game-server framework | [`framework/`](framework) | Coming |
 | Engine SDKs: Unity, web, TypeScript server, Go | [`sdk/`](sdk) | Coming |

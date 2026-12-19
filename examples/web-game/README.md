@@ -4,7 +4,8 @@ FluxArena's sample web game: players open a page, sign in as guests, are matched
 The browser connects straight to the game server, by WebTransport when it can and by WebSocket (`ws://`) otherwise,
 with no proxy in between. The server implements Arena Contract level 1, like the [echo game](../echo-game), and adds
 what a browser game needs: two transports on one port and the slot's TLS certificate. Read it as a reference for your
-own game:
+own game, with the guides in [`docs/`](../../docs) ([game server](../../docs/game-server.md),
+[transports](../../docs/transports.md), [player flow](../../docs/player-flow.md), [deploying](../../docs/deploy.md)):
 
 | File | What it holds |
 | --- | --- |

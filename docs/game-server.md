@@ -1,0 +1,119 @@
+# Your game server on FluxArena
+
+What a game server sees when FluxArena runs it: the container it runs in, its ports, the agent beside it and the
+Arena Contract calls it makes, and the files on its volume. The sample web game
+([`examples/web-game`](../examples/web-game)) does every step below; each section names where.
+
+Related: [transports.md](transports.md) (how players reach the game, the certificate), [player-flow.md](player-flow.md)
+(how a player gets from your page to your server), [deploy.md](deploy.md) (the image and what to send us).
+
+## Where it runs
+
+Each server, a *slot*, is a Flux app with two containers on the app's own network:
+
+| Container | What | Name on the network |
+| --- | --- | --- |
+| `game` | Your image, run as it is: its `ENTRYPOINT` and `CMD`, its `USER`, no arguments added | `fluxgame_<app>` |
+| `agent` | FluxArena's agent: it talks to FluxArena, hands your game its matches and checks players' seats | `fluxagent_<app>` |
+
+Your game gets one environment variable that matters: `AGENT_URL`, the agent's API (`http://fluxagent_<app>:7070`).
+
+**No variable names the data folder.** Your game's volume is mounted at **`/data`** (FluxArena's slot setting
+`spec.gameData`), and nothing in the environment says so: hard-code `/data`, or take it as a flag defaulting to `/data`
+as the sample does (`main.go`, `-data`).
+
+## Ports
+
+Your build declares 1 to 5 container ports (7001 if you declare none). For each one, FluxArena takes a public port on
+the node and FluxOS maps it to yours, **for TCP and for UDP alike**. So one container port can serve a UDP protocol
+and a TCP protocol at once; the sample serves WebTransport on UDP 7001 and WebSocket on TCP 7001.
+
+- Listen on every interface (`0.0.0.0` or `::`), never `127.0.0.1`: the agent and the players come from outside your
+  container.
+- Players never see your container port. Each deployment gets other public ports, and a player learns the one of its
+  match from its assignment. The match context tells your game both: `port` (public) and `containerPort` (yours).
+- Every port must be listening soon after the container starts; the conformance suite allows 60 s.
+
+## The Arena Contract
+
+The agent's API is HTTP/1.1 with JSON bodies at `AGENT_URL` + `/v1`, specified in
+[`contract/openapi/agent.yaml`](../contract/openapi/agent.yaml); [`contract/agentapi`](../contract/agentapi) is its Go
+client, and TypeScript and C# clients sit beside it. It has no authentication: only your app's network reaches it.
+
+A game picks a level. **Level 0** makes no calls at all: it listens on its ports, and the agent runs it by probing
+them and through files on the volume (below); after each match it exits and FluxOS starts it again. **Level 1** makes
+the calls below, and gets seat checks, accurate player counts, a watchdog and in-memory resets between matches. The
+sample is level 1:
+
+| Step | Call | When | Sample (`game/game.go`) |
+| --- | --- | --- | --- |
+| 1. Listen | none | On start, before anything else | `Run`, `listen` (`game/transport.go`) |
+| 2. Hello | `POST /v1/hello` `{"contract":"1.0","level":1}` | Within 60 s of the agent's start, or the agent runs your game at level 0. Retry while the agent is not up yet: it may start after your game | `hello` |
+| 3. Heartbeats | `POST /v1/heartbeat` `{"matches":[{"matchId":"...","players":2}]}` (the list may be empty) | Every `heartbeatMs` of the hello reply (5 s). Three missed while you hold a match trip the watchdog: the match ends and the game is asked to restart. The reply carries `drain` (take no more matches) and `restart` (exit 0 once the match ends) | `heartbeats` |
+| 4. Ready | `POST /v1/ready` `{}` | Once you can take a match | `Run` |
+| 5. Wait for a match | `GET /v1/allocation?wait=30` | A long poll: `200` with the match context, or `204`: call again at once | `Run` |
+| 6. Confirm it | `POST /v1/ready` `{"matchId":"..."}` | Within 30 s of getting it | `play` |
+| 7. Check each player's seat | `POST /v1/players/joined` `{"matchId","playerId","seat"}` | When a player connects and says who it is. Admit it only on `{"ok":true}`; otherwise `reason` says why (`bad_signature`, `expired`, `wrong_match`, `wrong_player`, `unknown_key`) | `join` |
+| 8. Report leavers | `POST /v1/players/left` `{"matchId","playerId","reason"}` | When a player hangs up or goes silent | `leave` |
+| 9. End the match | `POST /v1/match/ended` `{"matchId","reason","durationS","results"}` | When the game is over, and **never later than `maxDurationS` after `allocatedAt`** | `play` |
+| 10. Next | the reply's `next` | `reset`: take the next match in memory (back to step 5); `exit` or `restart`: exit with code 0, and FluxOS starts the container again | `Run` |
+
+The match context (`GET /v1/allocation`, also written to `.arena/match.json`) holds what a match needs: `matchId`,
+`players` (each `playerId` with its `seat`, and `team`, `partyId`, `attrs` when the matchmaker set them), `port`,
+`containerPort`, `allocatedAt`, `maxDurationS`, `region`, `config` (the matchmaker's payload, as is) and `seq`, which
+grows with every allocation, so a game that resets in memory tells a new match from one it already read.
+
+The seat is the player's join token from its assignment ([player-flow.md](player-flow.md)). A player shows it to your
+game over your own protocol, however you like; your game passes it to `players/joined` and never checks it itself.
+The players' protocol is entirely yours: the contract only hears who joined, who left and when the match ended.
+
+## The volume
+
+Your game owns `/data`. FluxArena uses three things in it:
+
+| Path | Who writes it | What |
+| --- | --- | --- |
+| `/data/.arena/` | The agent, owned by your image's user | The contract's files, below |
+| `/data/logs/` | Your game | Log files: the agent reads them and sends their lines to FluxArena (or send lines with `POST /v1/logs`) |
+| `/data/crash/` | Your game | Crash dumps: the agent reports each one; it never uploads them |
+
+The files of `/data/.arena/`:
+
+| File | Mode | What |
+| --- | --- | --- |
+| `match.json` | 0644 | The current match context, removed when the match ends: how a level 0 game learns its match |
+| `secret` | 0600 | The slot secret, for level 2's control API; a level 1 game does not need it |
+| `tls/cert.pem`, `tls/key.pem` | 0600 | The slot certificate and its key ([transports.md](transports.md#the-slot-certificate)) |
+| `tls/cert.next.pem`, `tls/key.next.pem` | 0600 | The next certificate and key, from day 10 of the current one until it is promoted |
+| `drain`, `restart` | 0644 | Present while the slot drains, or asks the game to restart (the files' form of the heartbeat's flags) |
+| `ready` | yours | A level 0 game whose build says so writes it when it can take a match |
+| `ended` | yours | A level 0 game writes it to end its match, optionally with its results as JSON |
+
+Every file the agent writes appears **after** your game may have started, and changes while it runs: read them
+when you need them, or watch the folder, and never assume they exist at start. The agent writes each file through a
+temporary file and a rename, so a single file is never half-written; but it writes **one file at a time**, so two
+files that belong together (a certificate and its key) can briefly disagree. See
+[transports.md](transports.md#the-slot-certificate).
+
+## The user
+
+Run as a non-root user: `USER 65532:65532` in a `FROM scratch` image works, as the sample's does. The agent gives
+`/data/.arena` and its files to your image's user, so the game reads its certificate (mode 0600) as that user. A
+named user must be in the image's `/etc/passwd`; a numeric one needs nothing.
+
+## Test it on your machine
+
+The conformance suite runs your image the way a slot does, beside a mock agent in Docker, plays matches and says which
+level it passes:
+
+```sh
+make build image-mockagent
+bin/arena contract test --image <your image> --agent-image arena:mockagent-<version> --ports 7001/both \
+  --client-image <your test client image>
+```
+
+`--ports` lists your container ports with `udp`, `tcp` or `both`. The test client is an image of your own that joins
+as one player (the suite runs it with a good seat and with a bad one), with `GAME_HOST`, `GAME_PORT`, `MATCH_ID`,
+`PLAYER_ID`, `SEAT` and `SLOT_CERT_SHA256` set: the sample's is
+[`examples/web-game/client`](../examples/web-game/client). `go test ./examples/web-game -run TestPassesConformance -v`
+runs the sample through the suite.
