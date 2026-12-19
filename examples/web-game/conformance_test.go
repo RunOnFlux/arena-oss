@@ -2,21 +2,25 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/runonflux/arena-oss/contract/conformance"
+	"github.com/runonflux/arena-oss/contract/testkit/mockagent"
 )
 
 // TestPassesConformance is arena plan P2.G T14's done-when: the web game, as an image, passes the conformance suite
 // at level 1 on its one port, 7001 for TCP and UDP, with its test client (client/) joining by each transport:
 // WebTransport and TLS on TCP (T16), both pinning the slot certificate the mock agent wrote to the game's volume, and
-// WebSocket. The images are built here, FROM scratch, running as a non-root user as images/webgame does; the suite's
-// times are scaled down.
+// WebSocket. The images are built here, FROM scratch, running as a non-root user with the binary as the ENTRYPOINT and
+// no CMD, as images/webgame does; the suite's times are scaled down. The page subtest runs the same image as the page.
 func TestPassesConformance(t *testing.T) {
 	images := buildImages(t)
 	for _, transport := range []string{"webtransport", "ws", "tcp-tls"} {
@@ -39,6 +43,52 @@ func TestPassesConformance(t *testing.T) {
 				t.Errorf("level %d, passed %v; want level 1 with every check passed", r.Level, r.Passed())
 			}
 		})
+	}
+
+	// The same image serves the page when given -page and its flags as arguments only, as a page's stack runs it: the
+	// binary is the ENTRYPOINT and the image has no CMD to conflict with them.
+	t.Run("page", func(t *testing.T) { servesPage(t, images["game"], images["agent"]) })
+}
+
+// servesPage runs image with the page's arguments and checks that it serves the page on TCP 8080 on every address,
+// with the API and queue it was given, and keeps running. Without the arguments it would be the game server, which
+// exits at once outside a slot (no AGENT_URL).
+func servesPage(t *testing.T, image, agentImage string) {
+	t.Helper()
+	name := fmt.Sprintf("webgame-page-%d-%d", os.Getpid(), time.Now().UnixNano())
+	docker := func(args ...string) (string, error) {
+		out, err := exec.Command("docker", args...).CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	if out, err := docker("run", "-d", "--name", name, image,
+		"-page", ":8080", "-api", ":18091", "-client-key", "ck_test", "-queue", "default", "-regions", "eu,na"); err != nil {
+		t.Fatalf("docker run: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _, _ = docker("rm", "-f", name) })
+
+	listening := false
+	for until := time.Now().Add(20 * time.Second); !listening && time.Now().Before(until); time.Sleep(500 * time.Millisecond) {
+		out, err := docker("run", "--rm", "--network", "container:"+name, "--entrypoint", "/mockagent", agentImage, "listening")
+		var socks []mockagent.Socket
+		if err != nil || json.Unmarshal([]byte(out), &socks) != nil {
+			continue
+		}
+		for _, k := range socks {
+			listening = listening || (k.Proto == conformance.TCP && k.Port == 8080 && k.Wildcard())
+		}
+	}
+	if !listening {
+		logs, _ := docker("logs", name)
+		t.Fatalf("the page is not listening on TCP 8080; logs: %s", logs)
+	}
+	if running, _ := docker("inspect", "-f", "{{.State.Running}}", name); running != "true" {
+		t.Errorf("the page container is not running: %s", running)
+	}
+	logs, _ := docker("logs", name)
+	for _, want := range []string{"serving the page", "api=:18091", "queue=default"} {
+		if !strings.Contains(logs, want) {
+			t.Errorf("logs lack %q: %s", want, logs)
+		}
 	}
 }
 

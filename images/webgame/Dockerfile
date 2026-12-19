@@ -4,8 +4,12 @@
 #   docker build --build-arg GO_VERSION=<tools/versions.env> --target client -f images/webgame/Dockerfile .
 # They share images/webgame/VERSION, since the client speaks the game's own protocol (wire/). Flux runs linux/amd64;
 # both are also built for arm64, for studios' own machines, cross-compiled by Go in the build stage. Both run as user
-# 65532. The game serves port 7001 on TCP (WebSocket, TLS) and UDP (WebTransport), reads the slot certificate from
-# /data/.arena/tls, and with -page serves its page instead (examples/web-game/README.md).
+# 65532. The game image's ENTRYPOINT is the web-game binary and it has no CMD, so it is run with arguments only:
+#   (none)                                            the game server on a slot: port 7001 on TCP (WebSocket, TLS)
+#                                                     and UDP (WebTransport), the slot certificate in /data/.arena/tls
+#   -page :8080 -api <api> -client-key <key> [-queue default] [-regions <a,b>]   its page instead, and no game
+# The build stage's tests cover both (TestWebGame*, TestPageServes); TestPassesConformance runs the image as each
+# (examples/web-game/README.md).
 ARG GO_VERSION
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION} AS build
 ARG TARGETOS
@@ -33,4 +37,5 @@ FROM scratch AS game
 COPY --from=build /out/web-game /web-game
 USER 65532:65532
 EXPOSE 7001/tcp 7001/udp
+# No CMD: a page stack passes -page and its flags as the only arguments.
 ENTRYPOINT ["/web-game"]

@@ -135,13 +135,15 @@ go test ./examples/web-game/...
 | `TestWebGameTransports/*` | Go clients pinning the hash play over WebTransport, and over TLS on TCP, each with one over WebSocket in the same match; a wrong hash does not connect |
 | `TestCertRotation` | A certificate that appears after the start, the next one served only after its wait, the promoted one |
 | `TestPageServes` | The page, its script and `config.json` |
-| `TestPassesConformance` | The game as an image passes the conformance suite at level 1 on `7001/both`, its test client joining by WebTransport, by WebSocket and by TLS on TCP (needs Docker) |
+| `TestPassesConformance` | The game as an image passes the conformance suite at level 1 on `7001/both`, its test client joining by WebTransport, by WebSocket and by TLS on TCP; the same image serves the page given `-page` and its flags as arguments (needs Docker) |
 
 ## The image
 
 [`images/webgame/`](../../images/webgame) builds the game, `webgame-<version>`, and its test client,
 `webgame-client-<version>`, both `FROM scratch` and running as user 65532; `make image-webgame` builds them locally.
-The same image runs the game (no flags) and serves the page (`-page`). To run the conformance suite against it:
+The same image runs the game and serves the page: its `ENTRYPOINT` is the binary and it has no `CMD`, so it takes
+arguments only, none for the game server on a slot, or `-page :8080 -api <api> -client-key <key> [-queue default]
+[-regions <a,b>]` for the page. To run the conformance suite against it:
 
 ```sh
 make build image-webgame image-mockagent
