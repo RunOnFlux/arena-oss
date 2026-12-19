@@ -136,7 +136,7 @@ func NewDriver(a Driven) http.Handler {
 	mux.HandleFunc("POST /call", func(w http.ResponseWriter, r *http.Request) {
 		var req CallRequest
 		if decode(w, r, &req) {
-			reply(w, call(r.Context(), req, a.Secret()), nil)
+			reply(w, Call(r.Context(), req, a.Secret()), nil)
 		}
 	})
 	mux.HandleFunc("POST /seat", func(w http.ResponseWriter, r *http.Request) {
@@ -149,7 +149,9 @@ func NewDriver(a Driven) http.Handler {
 	return mux
 }
 
-func call(ctx context.Context, req CallRequest, secret string) CallReply {
+// Call makes req from where it runs, with secret as the bearer token when req.Secret is set: the driver's /call, and
+// the live harness's control calls from the agent itself (contract/conformance, arena plan P2.2 D4).
+func Call(ctx context.Context, req CallRequest, secret string) CallReply {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(req.TimeoutMs)*time.Millisecond)
 	defer cancel()
 	var body io.Reader

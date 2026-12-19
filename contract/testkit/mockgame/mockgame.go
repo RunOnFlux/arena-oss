@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -582,3 +583,33 @@ func (g *Game) Room() (id string, players []string, ok bool) {
 }
 
 var errNoRoom = errors.New("no such room")
+
+// ParseMisbehaviour reads the Misbehaviour fields named in spec, comma-separated: a flag by name, a duration as
+// Name=10s ("NoConfirm,ConfirmDelay=5s"), as MOCKGAME_MISBEHAVE gives them.
+func ParseMisbehaviour(spec string) (Misbehaviour, error) {
+	var m Misbehaviour
+	v := reflect.ValueOf(&m).Elem()
+	for item := range strings.SplitSeq(spec, ",") {
+		if item = strings.TrimSpace(item); item == "" {
+			continue
+		}
+		name, value, hasValue := strings.Cut(item, "=")
+		f := v.FieldByName(name)
+		if !f.IsValid() {
+			return m, fmt.Errorf("no misbehaviour %q", name)
+		}
+		switch {
+		case f.Kind() == reflect.Bool && !hasValue:
+			f.SetBool(true)
+		case f.Type() == reflect.TypeFor[time.Duration]() && hasValue:
+			d, err := time.ParseDuration(value)
+			if err != nil {
+				return m, fmt.Errorf("%s: %w", name, err)
+			}
+			f.SetInt(int64(d))
+		default:
+			return m, fmt.Errorf("%q takes %s", name, f.Type())
+		}
+	}
+	return m, nil
+}
