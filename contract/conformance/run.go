@@ -67,7 +67,8 @@ type session struct {
 	remote *mockagent.Remote
 
 	net, vol, agent, game string
-	created               []string // containers to remove
+	created               []string              // containers to remove
+	last                  agentapi.MatchContext // the last match handed out
 }
 
 func (s *session) logf(format string, args ...any) {
@@ -409,6 +410,11 @@ func caps(h agentapi.Hello) []string {
 
 // match hands out match n: two players, one whose seat the agent accepts and one whose seat it refuses.
 func (s *session) match(ctx context.Context, n int) (agentapi.MatchContext, error) {
+	return s.matchFor(ctx, n, s.o.MatchLength)
+}
+
+// matchFor is match with a maxDurationS of length.
+func (s *session) matchFor(ctx context.Context, n int, length time.Duration) (agentapi.MatchContext, error) {
 	id := fmt.Sprintf("m_%s_%d", s.o.App, n)
 	seat, err := s.remote.Seat(ctx, id, goodPlayer)
 	if err != nil {
@@ -416,11 +422,12 @@ func (s *session) match(ctx context.Context, n int) (agentapi.MatchContext, erro
 	}
 	m, err := s.remote.Allocate(ctx, agentapi.MatchContext{
 		MatchId: id, MatchToken: "conformance", Port: s.o.Ports[0].Number, ContainerPort: s.o.Ports[0].Number,
-		MaxDurationS: int(s.o.MatchLength / time.Second),
+		MaxDurationS: int(length / time.Second),
 		Players:      []agentapi.Player{{PlayerId: goodPlayer, Seat: seat}, {PlayerId: badPlayer, Seat: badSeat}},
 	})
 	if err == nil {
 		s.logf("match %s handed out", id)
+		s.last = m
 	}
 	return m, err
 }
@@ -561,7 +568,21 @@ func (s *session) checkAgentRestart(ctx context.Context) error {
 		s.report.advise(10, "agent restart", what, NotRun, "the game exited before (code %d)", st.ExitCode)
 		return nil
 	}
-	m, err := s.match(ctx, 3)
+	// The match before must be over: a slot's port holds one match at a time.
+	prev := s.last
+	_, over, err := s.waitFor(ctx, prev.AllocatedAt.Add(s.o.MatchLength+s.o.ExitWithin), func(o mockagent.Observations) bool {
+		return slices.ContainsFunc(o.Ended, func(e mockagent.Timed[agentapi.MatchEnded]) bool { return e.Body.MatchId == prev.MatchId })
+	})
+	if err != nil {
+		return err
+	}
+	if !over {
+		s.report.advise(10, "agent restart", what, NotRun, "%s did not end by its maxDurationS, so no match could follow it", prev.MatchId)
+		return nil
+	}
+	// Long enough that the restart, which takes a few seconds, falls within the match.
+	length := s.o.MatchLength + s.o.ExitWithin
+	m, err := s.matchFor(ctx, 3, length)
 	if err != nil {
 		return err
 	}
@@ -597,7 +618,7 @@ func (s *session) checkAgentRestart(ctx context.Context) error {
 		return slices.ContainsFunc(o.Ended, func(e mockagent.Timed[agentapi.MatchEnded]) bool { return e.Body.MatchId == m.MatchId })
 	}
 	beat := back.Add(2 * (s.o.Heartbeat + s.o.HeartbeatSlack)) // a heartbeat is due by then
-	deadline := m.AllocatedAt.Add(s.o.MatchLength + s.o.ExitWithin)
+	deadline := m.AllocatedAt.Add(length + s.o.ExitWithin)
 	if deadline.Before(beat) {
 		deadline = beat
 	}
