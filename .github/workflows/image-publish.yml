@@ -1,8 +1,8 @@
 # Builds one image for linux/amd64 and linux/arm64 and pushes it to Docker Hub as
 # <repository>:<name>-<VERSION file>, unless that tag already exists: tags are pushed once and never moved, since
 # FluxOS redeploys an app whose image digest changes (arena plan P1.1 F27) and users pin the version they run. A
-# change to an image therefore needs a new VERSION. Called by agent-image.yml and sample-image.yml (arena plan P1.2
-# T08); probe-image.yml and mockagent-image.yml predate it.
+# change to an image therefore needs a new VERSION. Called by agent-image.yml, sample-image.yml (arena plan P1.2
+# T08) and webgame-image.yml (P2.G T14); probe-image.yml and mockagent-image.yml predate it.
 #
 # Set in the repository's settings: the secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token
 # with read and write), and the variable DOCKERHUB_REPOSITORY, e.g. <namespace>/arena.

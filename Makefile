@@ -15,7 +15,7 @@ export KIOTA_TUTORIAL_ENABLED := false
 # MOD=<path> limits tests to one component, e.g. MOD=agent or MOD=contract/testkit.
 PKGS := $(if $(MOD),./$(MOD)/...,./...)
 
-.PHONY: help bootstrap doctor sources sources-check gen gen-check lint test e2e ui ui-visual ui-a11y build image-probe image-mockagent image-agent image-sample check check-reset
+.PHONY: help bootstrap doctor sources sources-check gen gen-check lint test e2e ui ui-visual ui-a11y build image-probe image-mockagent image-agent image-sample image-webgame check check-reset
 
 # A step of `make check` with nothing to test yet prints SKIPPED and is listed again when check ends, so a pass
 # never hides an empty layer (arena plan P1.0 D27).
@@ -70,13 +70,14 @@ ui-visual: ## Nothing to do: no UI in arena-oss
 ui-a11y: ## Nothing to do: no UI in arena-oss
 	@echo "ui-a11y: no UI in arena-oss"
 
-build: ## Build the commands into bin/ (the CLI as bin/arena, the agent as bin/agent, the example games as bin/echo-game, bin/echo-client and bin/web-game), and the contract's TypeScript and C# clients
+build: ## Build the commands into bin/ (the CLI as bin/arena, the agent as bin/agent, the example games as bin/echo-game, bin/echo-client, bin/web-game and bin/web-game-client), and the contract's TypeScript and C# clients
 	go build -o bin/arena ./cli
 	go build -o bin/agent ./agent/cmd/agent
 	go build -o bin/ ./contract/testkit/cmd/... ./images/...
 	go build -o bin/echo-game ./examples/echo-game
 	go build -o bin/echo-client ./examples/echo-game/client
 	go build -o bin/web-game ./examples/web-game
+	go build -o bin/web-game-client ./examples/web-game/client
 	cd contract/ts && npm ci --no-audit --no-fund --silent && npm run -s build
 	dotnet build contract/csharp -c Release -v quiet
 
@@ -100,6 +101,12 @@ SAMPLE_VERSION = $(shell tr -d '[:space:]' < images/sample/VERSION)
 image-sample: ## Build the sample game and its test client locally as arena:sample-<version> and arena:sample-client-<version> (P1.2 T08); CI publishes them
 	docker build -q --build-arg GO_VERSION=$(GO_VERSION) --target game -f images/sample/Dockerfile -t arena:sample-$(SAMPLE_VERSION) .
 	docker build -q --build-arg GO_VERSION=$(GO_VERSION) --target client -f images/sample/Dockerfile -t arena:sample-client-$(SAMPLE_VERSION) .
+
+WEBGAME_VERSION = $(shell tr -d '[:space:]' < images/webgame/VERSION)
+
+image-webgame: ## Build the sample web game and its test client locally as arena:webgame-<version> and arena:webgame-client-<version> (arena plan P2.G T14); CI publishes them
+	docker build -q --build-arg GO_VERSION=$(GO_VERSION) --target game -f images/webgame/Dockerfile -t arena:webgame-$(WEBGAME_VERSION) .
+	docker build -q --build-arg GO_VERSION=$(GO_VERSION) --target client -f images/webgame/Dockerfile -t arena:webgame-client-$(WEBGAME_VERSION) .
 
 check: check-reset doctor gen-check lint test build ## The gate before every push (arena plan P1.0 D24): doctor, gen-check, lint, test, build; lists skipped steps (D27)
 	@if [ -s $(SKIPPED) ]; then n=$$(wc -l < $(SKIPPED)); echo "check: $$n step(s) tested nothing:"; sed 's/^/  /' $(SKIPPED); fi

@@ -14,6 +14,7 @@ own game:
 | `wire/wire.go` | The players' protocol |
 | `web/` | The page: plain HTML and JavaScript, no framework |
 | `main.go`, `page.go` | The binary: the game server, or with `-page` the page |
+| `client/` | The test client: a player in Go over either transport, which the conformance suite runs |
 
 ## What it shows
 
@@ -129,3 +130,19 @@ go test ./examples/web-game/...
 | `TestWebGameTransports` | A Go client pinning the hash plays over WebTransport and one over WebSocket in the same match |
 | `TestCertRotation` | A certificate that appears after the start, the next one served only after its wait, the promoted one |
 | `TestPageServes` | The page, its script and `config.json` |
+| `TestPassesConformance` | The game as an image passes the conformance suite at level 1 on `7001/both`, its test client joining by WebTransport and by WebSocket (needs Docker) |
+
+## The image
+
+[`images/webgame/`](../../images/webgame) builds the game, `webgame-<version>`, and its test client,
+`webgame-client-<version>`, both `FROM scratch` and running as user 65532; `make image-webgame` builds them locally.
+The same image runs the game (no flags) and serves the page (`-page`). To run the conformance suite against it:
+
+```sh
+make build image-webgame image-mockagent
+bin/arena contract test --image arena:webgame-0.1.0 --agent-image arena:mockagent-<version> --ports 7001/both \
+  --client-image arena:webgame-client-0.1.0 [--client-env WEBGAME_TRANSPORT=ws]
+```
+
+The test client reads `GAME_HOST`, `GAME_PORT`, `MATCH_ID`, `PLAYER_ID`, `SEAT` and `SLOT_CERT_SHA256` from the
+suite, and `WEBGAME_TRANSPORT` (`webtransport`, the default, or `ws`).
