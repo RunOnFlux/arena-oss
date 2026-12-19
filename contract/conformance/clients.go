@@ -13,49 +13,49 @@ import (
 	"github.com/runonflux/arena-oss/contract/agentapi"
 )
 
-// startClients runs the build's test client (Options.ClientImage, plan P1.2 D14) for match m twice, on the app's
+// StartClients runs the build's test client (Options.ClientImage, plan P1.2 D14) for match m twice, on the app's
 // network: as the player with a good seat and as the one with a bad seat. It returns the clients' container names
 // (none without a ClientImage).
-func (s *session) startClients(ctx context.Context, m agentapi.MatchContext) ([]string, error) {
-	if s.o.ClientImage == "" {
+func (d *Docker) StartClients(ctx context.Context, m agentapi.MatchContext) ([]string, error) {
+	if d.o.ClientImage == "" {
 		return nil, nil
 	}
-	pin, err := s.remote.CertSHA256(ctx)
+	pin, err := d.remote.CertSHA256(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var names []string
 	for i, p := range m.Players {
-		name := fmt.Sprintf("arenaclient%d_%s", i+1, s.o.App)
-		s.created = append(s.created, name)
-		args := []string{"run", "-d", "--name", name, "--network", s.net, "--label", "org.fluxarena.conformance=" + s.o.App,
-			"-e", "GAME_HOST=" + s.game, "-e", "GAME_PORT=" + strconv.Itoa(m.ContainerPort),
+		name := fmt.Sprintf("arenaclient%d_%s", i+1, d.o.App)
+		d.created = append(d.created, name)
+		args := []string{"run", "-d", "--name", name, "--network", d.net, "--label", "org.fluxarena.conformance=" + d.o.App,
+			"-e", "GAME_HOST=" + d.game, "-e", "GAME_PORT=" + strconv.Itoa(m.ContainerPort),
 			"-e", "MATCH_ID=" + m.MatchId, "-e", "PLAYER_ID=" + p.PlayerId, "-e", "SEAT=" + p.Seat, "-e", "SLOT_CERT_SHA256=" + pin}
-		for _, e := range s.o.ClientEnv {
+		for _, e := range d.o.ClientEnv {
 			args = append(args, "-e", e)
 		}
-		if _, err := s.docker(ctx, append(args, s.o.ClientImage)...); err != nil {
+		if _, err := d.docker(ctx, append(args, d.o.ClientImage)...); err != nil {
 			return nil, err
 		}
 		names = append(names, name)
 	}
-	s.logf("test clients %s joining %s", strings.Join(names, ", "), m.MatchId)
+	d.logf("test clients %s joining %s", strings.Join(names, ", "), m.MatchId)
 	return names, nil
 }
 
-// clientsSaid describes how the test clients ended, for a check that could not run.
-func (s *session) clientsSaid(ctx context.Context, clients []string) string {
+// ClientsSaid describes how the test clients ended, for a check that could not run.
+func (d *Docker) ClientsSaid(ctx context.Context, clients []string) string {
 	if len(clients) == 0 {
 		return "the build names no test client to join as a player (plan P1.2 D14)"
 	}
 	var parts []string
 	for _, c := range clients {
-		state, err := s.docker(ctx, "inspect", "-f", "{{.State.Status}} {{.State.ExitCode}}", c)
+		state, err := d.docker(ctx, "inspect", "-f", "{{.State.Status}} {{.State.ExitCode}}", c)
 		if err != nil {
 			parts = append(parts, fmt.Sprintf("%s: %v", c, err))
 			continue
 		}
-		log, _ := s.docker(ctx, "logs", "--tail", "3", c)
+		log, _ := d.docker(ctx, "logs", "--tail", "3", c)
 		parts = append(parts, fmt.Sprintf("test client %s: %s, said %q", c, state, strings.TrimSpace(log)))
 	}
 	return strings.Join(parts, "; ")
@@ -64,13 +64,13 @@ func (s *session) clientsSaid(ctx context.Context, clients []string) string {
 // gameUser returns the user and group the game image runs as: its config's User ("" is root), with a name looked
 // up in the image's /etc/passwd and /etc/group as Docker does. A user without a group takes the group in
 // /etc/passwd, or 0 for a numeric user that file does not list.
-func (s *session) gameUser(ctx context.Context) (uid, gid int, err error) {
-	spec, err := s.docker(ctx, "image", "inspect", "-f", "{{.Config.User}}", s.o.Image)
+func (d *Docker) gameUser(ctx context.Context) (uid, gid int, err error) {
+	spec, err := d.docker(ctx, "image", "inspect", "-f", "{{.Config.User}}", d.o.Image)
 	if err != nil {
-		if _, perr := s.docker(ctx, "pull", "-q", s.o.Image); perr != nil {
+		if _, perr := d.docker(ctx, "pull", "-q", d.o.Image); perr != nil {
 			return 0, 0, perr
 		}
-		if spec, err = s.docker(ctx, "image", "inspect", "-f", "{{.Config.User}}", s.o.Image); err != nil {
+		if spec, err = d.docker(ctx, "image", "inspect", "-f", "{{.Config.User}}", d.o.Image); err != nil {
 			return 0, 0, err
 		}
 	}
@@ -82,12 +82,12 @@ func (s *session) gameUser(ctx context.Context) (uid, gid int, err error) {
 	_, gerr := strconv.Atoi(group)
 	var passwd, groups []byte
 	if uerr != nil || group == "" {
-		if passwd, err = s.imageFile(ctx, "/etc/passwd"); err != nil && uerr != nil {
+		if passwd, err = d.imageFile(ctx, "/etc/passwd"); err != nil && uerr != nil {
 			return 0, 0, fmt.Errorf("conformance: the image runs as %q but has no /etc/passwd: %w", user, err)
 		}
 	}
 	if group != "" && gerr != nil {
-		if groups, err = s.imageFile(ctx, "/etc/group"); err != nil {
+		if groups, err = d.imageFile(ctx, "/etc/group"); err != nil {
 			return 0, 0, fmt.Errorf("conformance: the image runs as group %q but has no /etc/group: %w", group, err)
 		}
 	}
@@ -142,13 +142,13 @@ func findEntry(file []byte, match func([]string) bool) []string {
 }
 
 // imageFile reads a file of the game image, without running it: `docker cp` from a created container.
-func (s *session) imageFile(ctx context.Context, path string) ([]byte, error) {
-	name := "arenafiles_" + s.o.App
-	if _, err := s.docker(ctx, "create", "--name", name, s.o.Image); err != nil {
+func (d *Docker) imageFile(ctx context.Context, path string) ([]byte, error) {
+	name := "arenafiles_" + d.o.App
+	if _, err := d.docker(ctx, "create", "--name", name, d.o.Image); err != nil {
 		return nil, err
 	}
-	defer func() { _, _ = s.docker(context.WithoutCancel(ctx), "rm", "-f", name) }()
-	out, err := s.dockerBytes(ctx, "cp", name+":"+path, "-") // a tar archive of the one file
+	defer func() { _, _ = d.docker(context.WithoutCancel(ctx), "rm", "-f", name) }()
+	out, err := d.dockerBytes(ctx, "cp", name+":"+path, "-") // a tar archive of the one file
 	if err != nil {
 		return nil, err
 	}

@@ -113,6 +113,7 @@ func run(t *testing.T, o Options) *Report {
 		t.Fatal(err)
 	}
 	t.Log("\n" + r.String())
+	wantObserved(t, r, (&Docker{}).Observing())
 	return r
 }
 
