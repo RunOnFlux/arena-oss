@@ -43,6 +43,7 @@ var liveCannotSee = map[string]struct {
 	why  string
 }{
 	"IgnoreJoinVerdict/client": {4, "players join only through the test client, which the live harness does not run (P2.2 Q1, Q13)"},
+	"ExitOnAgentError":         {10, "it shows only when the agent restarts, and the live harness runs inside the agent"},
 }
 
 // runLive runs the suite with the live harness against the mock game at level with misbehave, its players joining
@@ -160,9 +161,13 @@ func TestLiveHarness(t *testing.T) {
 				if blind, ok := liveCannotSee[name]; ok {
 					t.Logf("the live harness cannot see this misbehaviour: %s", blind.why)
 					notRun := slices.ContainsFunc(r.Checks, func(ch Check) bool { return ch.Item == blind.item && ch.Status == NotRun })
-					if failed := failedItems(r); len(failed) > 0 || !notRun || r.Level != -1 {
-						t.Errorf("failed items %v, level %d, item %d not run %v; want no failure, item %d not run and no level",
-							failed, r.Level, blind.item, notRun, blind.item)
+					want := -1 // a required item not run names no level; advice (item 10) keeps it
+					if len(c.items) == 0 {
+						want = c.level
+					}
+					if failed := failedItems(r); len(failed) > 0 || !notRun || r.Level != want {
+						t.Errorf("failed items %v, level %d, item %d not run %v; want no failure, item %d not run and level %d",
+							failed, r.Level, blind.item, notRun, blind.item, want)
 					}
 					return
 				}

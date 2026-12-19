@@ -191,3 +191,32 @@ func TestResolveUser(t *testing.T) {
 		}
 	}
 }
+
+// TestCheckKept: item 10's advice judged from what the restarted agent observed (plan P2.3 T30; contract 1.1).
+func TestCheckKept(t *testing.T) {
+	t0 := time.Now()
+	id := "m3"
+	beat := func(at time.Duration, ids ...string) mockagent.Timed[agentapi.Heartbeat] {
+		var loads []agentapi.MatchLoad
+		for _, m := range ids {
+			loads = append(loads, agentapi.MatchLoad{MatchId: m, Players: 1})
+		}
+		return mockagent.Timed[agentapi.Heartbeat]{At: t0.Add(at), Body: testkit.Beat(loads...)}
+	}
+	end := []mockagent.Timed[agentapi.MatchEnded]{{At: t0.Add(5), Body: agentapi.MatchEnded{MatchId: id}}}
+	for name, c := range map[string]struct {
+		o    mockagent.Observations
+		want Status
+	}{
+		"kept":             {mockagent.Observations{Heartbeats: []mockagent.Timed[agentapi.Heartbeat]{beat(1, id), beat(6)}, Ended: end}, Pass},
+		"ended at once":    {mockagent.Observations{Heartbeats: []mockagent.Timed[agentapi.Heartbeat]{beat(6)}, Ended: end}, Pass},
+		"hello again":      {mockagent.Observations{Hellos: []mockagent.Timed[agentapi.Hello]{{At: t0}}, Heartbeats: []mockagent.Timed[agentapi.Heartbeat]{beat(6)}, Ended: end}, Fail},
+		"no heartbeat":     {mockagent.Observations{Ended: end}, Fail},
+		"end lost":         {mockagent.Observations{Heartbeats: []mockagent.Timed[agentapi.Heartbeat]{beat(1, id)}}, Fail},
+		"dropped too soon": {mockagent.Observations{Heartbeats: []mockagent.Timed[agentapi.Heartbeat]{beat(1)}, Ended: end}, Fail},
+	} {
+		if got, detail := checkKept(c.o, id); got != c.want {
+			t.Errorf("%s: %s (%s), want %s", name, got, detail, c.want)
+		}
+	}
+}

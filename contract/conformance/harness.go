@@ -29,6 +29,9 @@ type Harness interface {
 	// they did, for a check that could not run.
 	StartClients(ctx context.Context, m agentapi.MatchContext) ([]string, error)
 	ClientsSaid(ctx context.Context, clients []string) string
+	// RestartAgent restarts the agent at once, as a crash does, and returns when it answers again (item 10, contract
+	// 1.1's advice; arena plan P2.3 T30). Only a harness whose Observing names AgentRestart is asked.
+	RestartAgent(ctx context.Context) error
 	// GameLog is the game's last log lines, for a report that did not pass.
 	GameLog(ctx context.Context) string
 	// Observing says how this harness observes what it shows.
@@ -97,10 +100,15 @@ type Observing struct {
 	ControlPort string
 	// Exit is how a level 0 game's exit and its code are seen (item 9).
 	Exit string
+	// AgentRestart is how the agent is restarted during a match (item 10); empty when the harness cannot, as on a
+	// test node, where the harness runs inside the agent.
+	AgentRestart string
 }
 
 // How the checks that do not depend on the harness observe the game.
 const (
 	viaAgentAPI = "the game's calls to the agent API, as the agent received them"
 	viaControl  = "control API calls from the agent's container"
+	// notObserved is a check the harness cannot make, such as item 10 on a test node.
+	notObserved = "not observed: this harness cannot make the check"
 )

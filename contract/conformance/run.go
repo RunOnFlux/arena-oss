@@ -73,8 +73,9 @@ type session struct {
 	report *Report
 	agent  Agent
 
-	started        time.Time // when the game started
-	game, agentURL string    // the game's host as the agent reaches it; AGENT_URL
+	started        time.Time             // when the game started
+	game, agentURL string                // the game's host as the agent reaches it; AGENT_URL
+	last           agentapi.MatchContext // the last match handed out
 }
 
 func (s *session) logf(format string, args ...any) { logf(s.o.Log, format, args...) }
@@ -213,6 +214,11 @@ func caps(h agentapi.Hello) []string {
 
 // match hands out match n: two players, one whose seat the agent accepts and one whose seat it refuses.
 func (s *session) match(ctx context.Context, n int) (agentapi.MatchContext, error) {
+	return s.matchFor(ctx, n, s.o.MatchLength)
+}
+
+// matchFor is match with a maxDurationS of length.
+func (s *session) matchFor(ctx context.Context, n int, length time.Duration) (agentapi.MatchContext, error) {
 	id := fmt.Sprintf("m_%s_%d", s.o.App, n)
 	seat, err := s.agent.Seat(ctx, id, goodPlayer)
 	if err != nil {
@@ -220,11 +226,12 @@ func (s *session) match(ctx context.Context, n int) (agentapi.MatchContext, erro
 	}
 	m, err := s.agent.Allocate(ctx, agentapi.MatchContext{
 		MatchId: id, MatchToken: "conformance", Port: s.o.Ports[0].Number, ContainerPort: s.o.Ports[0].Number,
-		MaxDurationS: int(s.o.MatchLength / time.Second),
+		MaxDurationS: int(length / time.Second),
 		Players:      []agentapi.Player{{PlayerId: goodPlayer, Seat: seat}, {PlayerId: badPlayer, Seat: badSeat}},
 	})
 	if err == nil {
 		s.logf("match %s handed out", id)
+		s.last = m
 	}
 	return m, err
 }
@@ -271,7 +278,7 @@ func (s *session) level0(ctx context.Context) error {
 	return nil
 }
 
-// level1 is items 1 (control port), 2, 3, 4, 5 and 8 for a game that said hello.
+// level1 is items 1 (control port), 2, 3, 4, 5 and 8 for a game that said hello, then item 10's advice.
 func (s *session) level1(ctx context.Context, h agentapi.Hello) error {
 	s.add(9, "agent", "the game reaches the agent at AGENT_URL", viaAgentAPI, Pass, "hello reached %s", s.agentURL)
 	endpoints, err := ControlEndpoints(h.Level, caps(h))
@@ -351,9 +358,86 @@ func (s *session) level1(ctx context.Context, h agentapi.Hello) error {
 	status, detail = checkHeartbeats(beats, s.o.Heartbeat, s.o.HeartbeatSlack, s.o.MinHeartbeats)
 	s.add(3, "heartbeats", fmt.Sprintf("heartbeats every %s ± %s", s.o.Heartbeat, s.o.HeartbeatSlack), viaAgentAPI, status, "%s", detail)
 
-	if len(endpoints) > 0 { // last: a game that ignores the secret may act on these calls
-		return s.checkControl(ctx, h, port, endpoints)
+	if len(endpoints) > 0 { // a game that ignores the secret may act on these calls
+		if err := s.checkControl(ctx, h, port, endpoints); err != nil {
+			return err
+		}
 	}
+	return s.checkAgentRestart(ctx) // last: the agent forgets what it observed
+}
+
+// checkAgentRestart is item 10, contract 1.1's advice (agent.yaml, Agent restarts): the suite restarts the agent's
+// container at once, as a crash does, while the game plays a match, and the game keeps it: it does not exit or say
+// hello again, its heartbeats reach the restarted agent and list the match until match/ended, and match/ended reaches
+// the restarted agent.
+func (s *session) checkAgentRestart(ctx context.Context) error {
+	const what = "the game keeps its match through an agent restart"
+	if st, err := s.h.Game(ctx); err != nil {
+		return err
+	} else if st.exited() {
+		s.advise(10, "agent restart", what, s.how.AgentRestart, NotRun, "the game exited before (code %d)", st.ExitCode)
+		return nil
+	}
+	if s.how.AgentRestart == "" {
+		s.advise(10, "agent restart", what, notObserved, NotRun, "the %s harness cannot restart the agent", s.how.Harness)
+		return nil
+	}
+	// The match before must be over: a slot's port holds one match at a time.
+	prev := s.last
+	_, over, err := s.waitFor(ctx, prev.AllocatedAt.Add(s.o.MatchLength+s.o.ExitWithin), func(o mockagent.Observations) bool {
+		return slices.ContainsFunc(o.Ended, func(e mockagent.Timed[agentapi.MatchEnded]) bool { return e.Body.MatchId == prev.MatchId })
+	})
+	if err != nil {
+		return err
+	}
+	if !over {
+		s.advise(10, "agent restart", what, s.how.AgentRestart, NotRun, "%s did not end by its maxDurationS, so no match could follow it", prev.MatchId)
+		return nil
+	}
+	// Long enough that the restart, which takes a few seconds, falls within the match.
+	length := s.o.MatchLength + s.o.ExitWithin
+	m, err := s.matchFor(ctx, 3, length)
+	if err != nil {
+		return err
+	}
+	_, ok, err := s.waitFor(ctx, m.AllocatedAt.Add(s.o.ConfirmWithin), func(o mockagent.Observations) bool {
+		return slices.ContainsFunc(o.Readies, func(r mockagent.Timed[agentapi.Ready]) bool {
+			return r.Body.MatchId != nil && *r.Body.MatchId == m.MatchId
+		})
+	})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		s.advise(10, "agent restart", what, s.how.AgentRestart, NotRun, "%s was not confirmed within %s", m.MatchId, s.o.ConfirmWithin)
+		return nil
+	}
+	s.logf("restarting the agent during %s", m.MatchId)
+	if err := s.h.RestartAgent(ctx); err != nil {
+		return err
+	}
+	back := time.Now()
+	ended := func(o mockagent.Observations) bool {
+		return slices.ContainsFunc(o.Ended, func(e mockagent.Timed[agentapi.MatchEnded]) bool { return e.Body.MatchId == m.MatchId })
+	}
+	beat := back.Add(2 * (s.o.Heartbeat + s.o.HeartbeatSlack)) // a heartbeat is due by then
+	deadline := m.AllocatedAt.Add(length + s.o.ExitWithin)
+	if deadline.Before(beat) {
+		deadline = beat
+	}
+	o, _, err := s.waitFor(ctx, deadline, func(o mockagent.Observations) bool { return ended(o) && len(o.Heartbeats) > 0 })
+	if err != nil {
+		return err
+	}
+	st, err := s.h.Game(ctx)
+	if err != nil {
+		return err
+	}
+	status, detail := checkKept(o, m.MatchId)
+	if st.exited() {
+		status, detail = Fail, fmt.Sprintf("the game exited with code %d after the agent restarted: its match is lost", st.ExitCode)
+	}
+	s.advise(10, "agent restart", what, s.how.AgentRestart, status, "%s", detail)
 	return nil
 }
 
@@ -493,6 +577,12 @@ func (s *session) checkControl(ctx context.Context, h agentapi.Hello, port int, 
 func (s *session) add(item int, name, what, observed string, st Status, detail string, args ...any) {
 	s.report.Checks = append(s.report.Checks, Check{Item: item, Name: name, What: what, Observed: observed, Status: st,
 		Detail: fmt.Sprintf(detail, args...)})
+}
+
+// advise adds a check of advice (Check.Advice).
+func (s *session) advise(item int, name, what, observed string, st Status, detail string, args ...any) {
+	s.add(item, name, what, observed, st, detail, args...)
+	s.report.Checks[len(s.report.Checks)-1].Advice = true
 }
 
 // firstRun is the heartbeats of the game's first run, for a harness that does not see the game's process: on a node

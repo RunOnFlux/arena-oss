@@ -10,7 +10,7 @@ package testkit
 import "slices"
 
 // Contract is the contract version the test doubles speak.
-const Contract = "1.0"
+const Contract = "1.1"
 
 // Major is the contract major version they support.
 const Major = 1

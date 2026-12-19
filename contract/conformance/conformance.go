@@ -1,6 +1,8 @@
 // Package conformance is the Arena Contract's conformance suite for levels 0 and 1 (FluxArena Architecture ›
-// Conformance and certification, items 1–5, 8 and 9; arena plan P1.2 T02, D11–D13). The suite steers an agent, plays
-// matches, and reports each check, how it was observed, and the level the game is certified for.
+// Conformance and certification, items 1–5, 8 and 9; arena plan P1.2 T02, D11–D13), and item 10, contract 1.1's
+// advice that a game keeps its matches through an agent restart (arena plan P2.3 T30), checked by restarting the
+// agent during a match. The suite steers an agent, plays matches, and reports each check, how it was observed, and the
+// level the game is certified for.
 //
 // It runs behind a Harness (arena plan P2.2 D4), which runs the game and shows the suite what the agent API does not.
 // Run uses the Docker harness, as `arena contract test` does: it starts a game image the way a Flux slot runs it, as
@@ -177,6 +179,10 @@ type Check struct {
 	Observed string `json:"observed"` // how the suite observed it, which depends on the harness (arena plan P2.2 D4)
 	Status   Status `json:"status"`   // its outcome
 	Detail   string `json:"detail"`   // what the suite saw
+	// Advice marks a check of what the contract advises rather than requires: reported, but no level depends on it,
+	// since a minor version of the contract adds no requirement (Architecture › Handshake, capabilities and
+	// versioning). Item 10, matches kept through an agent restart, is advice in contract 1.1.
+	Advice bool `json:"advice,omitempty"`
 }
 
 // Report is the outcome of a run.
@@ -190,10 +196,10 @@ type Report struct {
 	GameLog  string  `json:"gameLog,omitempty"` // the game's last log lines, when a check did not pass
 }
 
-// Passed reports whether every check passed.
+// Passed reports whether every check passed, advice aside.
 func (r *Report) Passed() bool {
 	for _, c := range r.Checks {
-		if c.Status != Pass {
+		if c.Status != Pass && !c.Advice {
 			return false
 		}
 	}
@@ -205,7 +211,11 @@ func (r *Report) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s: hello level %d, accepted level %d (%s harness)\n", r.Image, r.Declared, r.Accepted, r.Harness)
 	for _, c := range r.Checks {
-		fmt.Fprintf(&b, "  %-7s item %d %-14s %s: %s [observed: %s]\n", c.Status, c.Item, c.Name, c.What, c.Detail, c.Observed)
+		what := c.What
+		if c.Advice {
+			what += " (advice: no level depends on it)"
+		}
+		fmt.Fprintf(&b, "  %-7s item %d %-14s %s: %s [observed: %s]\n", c.Status, c.Item, c.Name, what, c.Detail, c.Observed)
 	}
 	switch {
 	case r.Level >= 0 && r.Accepted > MaxLevel:
@@ -213,7 +223,7 @@ func (r *Report) String() string {
 	case r.Level >= 0:
 		fmt.Fprintf(&b, "passes level %d\n", r.Level)
 	default:
-		fmt.Fprintf(&b, "does not pass: %d check(s) failed or could not run\n", len(r.Checks)-r.passed())
+		fmt.Fprintf(&b, "does not pass: %d check(s) failed or could not run\n", r.required()-r.passed())
 	}
 	if r.GameLog != "" {
 		fmt.Fprintf(&b, "the game's last log lines:\n%s\n", r.GameLog)
@@ -221,10 +231,21 @@ func (r *Report) String() string {
 	return b.String()
 }
 
+// passed counts the required checks that passed, required those that are not advice.
 func (r *Report) passed() int {
 	n := 0
 	for _, c := range r.Checks {
-		if c.Status == Pass {
+		if c.Status == Pass && !c.Advice {
+			n++
+		}
+	}
+	return n
+}
+
+func (r *Report) required() int {
+	n := 0
+	for _, c := range r.Checks {
+		if !c.Advice {
 			n++
 		}
 	}

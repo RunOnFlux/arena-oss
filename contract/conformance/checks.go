@@ -3,6 +3,7 @@ package conformance
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/runonflux/arena-oss/contract/agentapi"
@@ -83,4 +84,24 @@ func unauthenticated(e Endpoint, r mockagent.CallReply, within time.Duration) (i
 		return 2, fmt.Sprintf("%s (%s): nothing serves it: %d", call, e.Capability, r.Status)
 	}
 	return 5, fmt.Sprintf("%s: answered %d without the slot secret; expected 401", call, r.Status)
+}
+
+// checkKept judges what a restarted agent observed of matchID (item 10, advice): no hello, a heartbeat, every heartbeat
+// before match/ended listing the match, and match/ended itself.
+func checkKept(o mockagent.Observations, matchID string) (Status, string) {
+	end := slices.IndexFunc(o.Ended, func(e mockagent.Timed[agentapi.MatchEnded]) bool { return e.Body.MatchId == matchID })
+	switch {
+	case len(o.Hellos) > 0:
+		return Fail, "the game said hello again after the agent restarted: a hello is a new process, and the agent ends its matches"
+	case len(o.Heartbeats) == 0:
+		return Fail, "no heartbeat reached the restarted agent"
+	case end < 0:
+		return Fail, fmt.Sprintf("match/ended for %s never reached the restarted agent: retry a call the agent did not answer", matchID)
+	}
+	for _, h := range o.Heartbeats {
+		if _, listed := testkit.Players(h.Body, matchID); !listed && h.At.Before(o.Ended[end].At) {
+			return Fail, fmt.Sprintf("a heartbeat before match/ended did not list %s: the restarted agent ends it as agent_restarted", matchID)
+		}
+	}
+	return Pass, fmt.Sprintf("kept %s: %d heartbeat(s) and match/ended reached the restarted agent", matchID, len(o.Heartbeats))
 }

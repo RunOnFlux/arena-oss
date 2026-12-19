@@ -108,7 +108,7 @@ type Heartbeat struct {
 	// Cpu CPU the process used since the last heartbeat, in cores (1.0 = one core fully busy).
 	Cpu *float32 `json:"cpu,omitempty"`
 
-	// Matches Every match the process holds now, each with its players; empty between matches. A process that runs several matches at once lists each of them.
+	// Matches Every match the process holds now, each with its players; empty between matches. A process that runs several matches at once lists each of them. A match stays listed until `match/ended` for it has been answered (1.1), so an agent that restarted meanwhile does not end it as no longer held.
 	Matches []MatchLoad `json:"matches"`
 
 	// TickMs The mean server tick duration since the last heartbeat, in milliseconds.
@@ -499,7 +499,9 @@ type ClientInterface interface {
 	//
 	// Every `heartbeatMs` from the `hello` reply (5 s by default), listing every match the process holds. Three
 	// missed heartbeats (15 s) while it holds a match trip the agent's watchdog. On `restart: true` the game exits
-	// with code 0 once its current matches end, and FluxOS restarts the container at once.
+	// with code 0 once its current matches end, and FluxOS restarts the container at once. After the agent
+	// restarts, the first heartbeat it receives says which of the matches it held the game still holds: those
+	// listed are re-adopted, the others end with reason `agent_restarted` (see Agent restarts above).
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -510,7 +512,9 @@ type ClientInterface interface {
 	//
 	// Every `heartbeatMs` from the `hello` reply (5 s by default), listing every match the process holds. Three
 	// missed heartbeats (15 s) while it holds a match trip the agent's watchdog. On `restart: true` the game exits
-	// with code 0 once its current matches end, and FluxOS restarts the container at once.
+	// with code 0 once its current matches end, and FluxOS restarts the container at once. After the agent
+	// restarts, the first heartbeat it receives says which of the matches it held the game still holds: those
+	// listed are re-adopted, the others end with reason `agent_restarted` (see Agent restarts above).
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -519,7 +523,9 @@ type ClientInterface interface {
 
 	// HelloWithBody Declare the game's contract version, level and capabilities (level 1).
 	//
-	// Called once per process start, before `ready`. The agent answers with the level and capabilities it accepted:
+	// Called once per process start, before `ready`, and never again in that process, not even after the agent
+	// restarts: a `hello` means a new process, so the agent ends the matches it holds with reason `game_restarted`.
+	// The agent answers with the level and capabilities it accepted:
 	// the highest level whose required capabilities are all declared and certified for the build. Without a `hello`
 	// within 60 s of the container starting, the slot runs the game at level 0.
 	//
@@ -530,7 +536,9 @@ type ClientInterface interface {
 
 	// Hello Declare the game's contract version, level and capabilities (level 1).
 	//
-	// Called once per process start, before `ready`. The agent answers with the level and capabilities it accepted:
+	// Called once per process start, before `ready`, and never again in that process, not even after the agent
+	// restarts: a `hello` means a new process, so the agent ends the matches it holds with reason `game_restarted`.
+	// The agent answers with the level and capabilities it accepted:
 	// the highest level whose required capabilities are all declared and certified for the build. Without a `hello`
 	// within 60 s of the container starting, the slot runs the game at level 0.
 	//
@@ -748,7 +756,9 @@ func (c *Client) PostEvents(ctx context.Context, body PostEventsJSONRequestBody,
 //
 // Every `heartbeatMs` from the `hello` reply (5 s by default), listing every match the process holds. Three
 // missed heartbeats (15 s) while it holds a match trip the agent's watchdog. On `restart: true` the game exits
-// with code 0 once its current matches end, and FluxOS restarts the container at once.
+// with code 0 once its current matches end, and FluxOS restarts the container at once. After the agent
+// restarts, the first heartbeat it receives says which of the matches it held the game still holds: those
+// listed are re-adopted, the others end with reason `agent_restarted` (see Agent restarts above).
 //
 // Takes any type of body and a specified content type.
 //
@@ -769,7 +779,9 @@ func (c *Client) HeartbeatWithBody(ctx context.Context, contentType string, body
 //
 // Every `heartbeatMs` from the `hello` reply (5 s by default), listing every match the process holds. Three
 // missed heartbeats (15 s) while it holds a match trip the agent's watchdog. On `restart: true` the game exits
-// with code 0 once its current matches end, and FluxOS restarts the container at once.
+// with code 0 once its current matches end, and FluxOS restarts the container at once. After the agent
+// restarts, the first heartbeat it receives says which of the matches it held the game still holds: those
+// listed are re-adopted, the others end with reason `agent_restarted` (see Agent restarts above).
 //
 // Takes a body of the `application/json` content type.
 //
@@ -788,7 +800,9 @@ func (c *Client) Heartbeat(ctx context.Context, body HeartbeatJSONRequestBody, r
 
 // HelloWithBody Declare the game's contract version, level and capabilities (level 1).
 //
-// Called once per process start, before `ready`. The agent answers with the level and capabilities it accepted:
+// Called once per process start, before `ready`, and never again in that process, not even after the agent
+// restarts: a `hello` means a new process, so the agent ends the matches it holds with reason `game_restarted`.
+// The agent answers with the level and capabilities it accepted:
 // the highest level whose required capabilities are all declared and certified for the build. Without a `hello`
 // within 60 s of the container starting, the slot runs the game at level 0.
 //
@@ -809,7 +823,9 @@ func (c *Client) HelloWithBody(ctx context.Context, contentType string, body io.
 
 // Hello Declare the game's contract version, level and capabilities (level 1).
 //
-// Called once per process start, before `ready`. The agent answers with the level and capabilities it accepted:
+// Called once per process start, before `ready`, and never again in that process, not even after the agent
+// restarts: a `hello` means a new process, so the agent ends the matches it holds with reason `game_restarted`.
+// The agent answers with the level and capabilities it accepted:
 // the highest level whose required capabilities are all declared and certified for the build. Without a `hello`
 // within 60 s of the container starting, the slot runs the game at level 0.
 //
@@ -1620,7 +1636,9 @@ type ClientWithResponsesInterface interface {
 	//
 	// Every `heartbeatMs` from the `hello` reply (5 s by default), listing every match the process holds. Three
 	// missed heartbeats (15 s) while it holds a match trip the agent's watchdog. On `restart: true` the game exits
-	// with code 0 once its current matches end, and FluxOS restarts the container at once.
+	// with code 0 once its current matches end, and FluxOS restarts the container at once. After the agent
+	// restarts, the first heartbeat it receives says which of the matches it held the game still holds: those
+	// listed are re-adopted, the others end with reason `agent_restarted` (see Agent restarts above).
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -1631,7 +1649,9 @@ type ClientWithResponsesInterface interface {
 	//
 	// Every `heartbeatMs` from the `hello` reply (5 s by default), listing every match the process holds. Three
 	// missed heartbeats (15 s) while it holds a match trip the agent's watchdog. On `restart: true` the game exits
-	// with code 0 once its current matches end, and FluxOS restarts the container at once.
+	// with code 0 once its current matches end, and FluxOS restarts the container at once. After the agent
+	// restarts, the first heartbeat it receives says which of the matches it held the game still holds: those
+	// listed are re-adopted, the others end with reason `agent_restarted` (see Agent restarts above).
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -1640,7 +1660,9 @@ type ClientWithResponsesInterface interface {
 
 	// HelloWithBodyWithResponse Declare the game's contract version, level and capabilities (level 1).
 	//
-	// Called once per process start, before `ready`. The agent answers with the level and capabilities it accepted:
+	// Called once per process start, before `ready`, and never again in that process, not even after the agent
+	// restarts: a `hello` means a new process, so the agent ends the matches it holds with reason `game_restarted`.
+	// The agent answers with the level and capabilities it accepted:
 	// the highest level whose required capabilities are all declared and certified for the build. Without a `hello`
 	// within 60 s of the container starting, the slot runs the game at level 0.
 	//
@@ -1651,7 +1673,9 @@ type ClientWithResponsesInterface interface {
 
 	// HelloWithResponse Declare the game's contract version, level and capabilities (level 1).
 	//
-	// Called once per process start, before `ready`. The agent answers with the level and capabilities it accepted:
+	// Called once per process start, before `ready`, and never again in that process, not even after the agent
+	// restarts: a `hello` means a new process, so the agent ends the matches it holds with reason `game_restarted`.
+	// The agent answers with the level and capabilities it accepted:
 	// the highest level whose required capabilities are all declared and certified for the build. Without a `hello`
 	// within 60 s of the container starting, the slot runs the game at level 0.
 	//
@@ -2406,7 +2430,9 @@ func (c *ClientWithResponses) PostEventsWithResponse(ctx context.Context, body P
 //
 // Every `heartbeatMs` from the `hello` reply (5 s by default), listing every match the process holds. Three
 // missed heartbeats (15 s) while it holds a match trip the agent's watchdog. On `restart: true` the game exits
-// with code 0 once its current matches end, and FluxOS restarts the container at once.
+// with code 0 once its current matches end, and FluxOS restarts the container at once. After the agent
+// restarts, the first heartbeat it receives says which of the matches it held the game still holds: those
+// listed are re-adopted, the others end with reason `agent_restarted` (see Agent restarts above).
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -2423,7 +2449,9 @@ func (c *ClientWithResponses) HeartbeatWithBodyWithResponse(ctx context.Context,
 //
 // Every `heartbeatMs` from the `hello` reply (5 s by default), listing every match the process holds. Three
 // missed heartbeats (15 s) while it holds a match trip the agent's watchdog. On `restart: true` the game exits
-// with code 0 once its current matches end, and FluxOS restarts the container at once.
+// with code 0 once its current matches end, and FluxOS restarts the container at once. After the agent
+// restarts, the first heartbeat it receives says which of the matches it held the game still holds: those
+// listed are re-adopted, the others end with reason `agent_restarted` (see Agent restarts above).
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -2438,7 +2466,9 @@ func (c *ClientWithResponses) HeartbeatWithResponse(ctx context.Context, body He
 
 // HelloWithBodyWithResponse Declare the game's contract version, level and capabilities (level 1).
 //
-// Called once per process start, before `ready`. The agent answers with the level and capabilities it accepted:
+// Called once per process start, before `ready`, and never again in that process, not even after the agent
+// restarts: a `hello` means a new process, so the agent ends the matches it holds with reason `game_restarted`.
+// The agent answers with the level and capabilities it accepted:
 // the highest level whose required capabilities are all declared and certified for the build. Without a `hello`
 // within 60 s of the container starting, the slot runs the game at level 0.
 //
@@ -2455,7 +2485,9 @@ func (c *ClientWithResponses) HelloWithBodyWithResponse(ctx context.Context, con
 
 // HelloWithResponse Declare the game's contract version, level and capabilities (level 1).
 //
-// Called once per process start, before `ready`. The agent answers with the level and capabilities it accepted:
+// Called once per process start, before `ready`, and never again in that process, not even after the agent
+// restarts: a `hello` means a new process, so the agent ends the matches it holds with reason `game_restarted`.
+// The agent answers with the level and capabilities it accepted:
 // the highest level whose required capabilities are all declared and certified for the build. Without a `hello`
 // within 60 s of the container starting, the slot runs the game at level 0.
 //
@@ -4343,98 +4375,107 @@ func (sh *strictHandler) GetSlot(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

@@ -48,7 +48,7 @@ sample is level 1:
 | Step | Call | When | Sample (`game/game.go`) |
 | --- | --- | --- | --- |
 | 1. Listen | none | On start, before anything else | `Run`, `listen` (`game/transport.go`) |
-| 2. Hello | `POST /v1/hello` `{"contract":"1.0","level":1}` | Within 60 s of the agent's start, or the agent runs your game at level 0. Retry while the agent is not up yet: it may start after your game | `hello` |
+| 2. Hello | `POST /v1/hello` `{"contract":"1.1","level":1}` | Within 60 s of the agent's start, or the agent runs your game at level 0. Retry while the agent is not up yet: it may start after your game | `hello` |
 | 3. Heartbeats | `POST /v1/heartbeat` `{"matches":[{"matchId":"...","players":2}]}` (the list may be empty) | Every `heartbeatMs` of the hello reply (5 s). Three missed while you hold a match trip the watchdog: the match ends and the game is asked to restart. The reply carries `drain` (take no more matches) and `restart` (exit 0 once the match ends) | `heartbeats` |
 | 4. Ready | `POST /v1/ready` `{}` | Once you can take a match | `Run` |
 | 5. Wait for a match | `GET /v1/allocation?wait=30` | A long poll: `200` with the match context, or `204`: call again at once | `Run` |
@@ -57,6 +57,15 @@ sample is level 1:
 | 8. Report leavers | `POST /v1/players/left` `{"matchId","playerId","reason"}` | When a player hangs up or goes silent | `leave` |
 | 9. End the match | `POST /v1/match/ended` `{"matchId","reason","durationS","results"}` | When the game is over, and **never later than `maxDurationS` after `allocatedAt`** | `play` |
 | 10. Next | the reply's `next` | `reset`: take the next match in memory (back to step 5); `exit` or `restart`: exit with code 0, and FluxOS starts the container again | `Run` |
+
+**When the agent restarts** (contract 1.1). The agent runs in its own container, which FluxOS may restart while your
+game plays, or which may crash. For a few seconds its API refuses connections or drops a call in flight; then it is
+back with the matches it held, and keeps those your next heartbeat lists. To keep your players' match through it:
+retry a call that did not reach the agent (the long poll too) instead of exiting; keep sending heartbeats; list a match
+in them until `match/ended` for it has been answered; and never say hello again in the same process, since a hello
+means a new process, whose predecessor's matches are over (`game_restarted`). A match the agent held that your
+heartbeat does not list ends with reason `agent_restarted`. A level 0 game needs nothing: the agent reads its files
+again. `arena contract test` checks this as advice, by restarting the agent during a match; the sample does all four.
 
 The match context (`GET /v1/allocation`, also written to `.arena/match.json`) holds what a match needs: `matchId`,
 `players` (each `playerId` with its `seat`, and `team`, `partyId`, `attrs` when the matchmaker set them), `port`,

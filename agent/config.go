@@ -35,7 +35,8 @@ type Config struct {
 	// (GAME_PORTS and PUBLIC_PORTS).
 	GamePorts, PublicPorts []int
 	// StateDir is the agent's own volume (/var/lib/agent: /agent is the binary, arena plan P1.3 D68), which the game
-	// never sees: the agent's key lives there.
+	// never sees: the agent's key lives there, and the matches it holds, which it re-adopts after a restart (arena
+	// plan P2.3 T30; gameapi's state.go).
 	StateDir string
 	// Version is the agent's version, announced.
 	Version string

@@ -34,7 +34,7 @@ namespace FluxArena.Contract.Agent.Hello
         {
         }
         /// <summary>
-        /// Called once per process start, before `ready`. The agent answers with the level and capabilities it accepted:the highest level whose required capabilities are all declared and certified for the build. Without a `hello`within 60 s of the container starting, the slot runs the game at level 0.
+        /// Called once per process start, before `ready`, and never again in that process, not even after the agentrestarts: a `hello` means a new process, so the agent ends the matches it holds with reason `game_restarted`.The agent answers with the level and capabilities it accepted:the highest level whose required capabilities are all declared and certified for the build. Without a `hello`within 60 s of the container starting, the slot runs the game at level 0.
         /// </summary>
         /// <returns>A <see cref="global::FluxArena.Contract.Agent.Models.HelloReply"/></returns>
         /// <param name="body">The game&apos;s handshake (also published as `hello.schema.json`). Only capabilities the game serves may bedeclared; the conformance suite checks each.</param>
@@ -61,7 +61,7 @@ namespace FluxArena.Contract.Agent.Hello
             return await RequestAdapter.SendAsync<global::FluxArena.Contract.Agent.Models.HelloReply>(requestInfo, global::FluxArena.Contract.Agent.Models.HelloReply.CreateFromDiscriminatorValue, errorMapping, cancellationToken).ConfigureAwait(false);
         }
         /// <summary>
-        /// Called once per process start, before `ready`. The agent answers with the level and capabilities it accepted:the highest level whose required capabilities are all declared and certified for the build. Without a `hello`within 60 s of the container starting, the slot runs the game at level 0.
+        /// Called once per process start, before `ready`, and never again in that process, not even after the agentrestarts: a `hello` means a new process, so the agent ends the matches it holds with reason `game_restarted`.The agent answers with the level and capabilities it accepted:the highest level whose required capabilities are all declared and certified for the build. Without a `hello`within 60 s of the container starting, the slot runs the game at level 0.
         /// </summary>
         /// <returns>A <see cref="RequestInformation"/></returns>
         /// <param name="body">The game&apos;s handshake (also published as `hello.schema.json`). Only capabilities the game serves may bedeclared; the conformance suite checks each.</param>

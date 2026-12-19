@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Arena Contract — agent API
-  version: 1.0.0
+  version: 1.1.0
   summary: The API the game calls on its agent (game → agent).
   description: |
-    Arena Contract 1.0, agent API (FluxArena Architecture › Game server contract › Agent API). The game finds the agent
+    Arena Contract 1.1, agent API (FluxArena Architecture › Game server contract › Agent API). The game finds the agent
     at `AGENT_URL`, or at `http://fluxagent_${FLUX_APP_NAME}:7070` when `AGENT_URL` is unset (arena plan P1.2 D2).
 
     HTTP/1.1 with JSON bodies. There is no authentication: the API is reachable only from the app's bridge network,
@@ -12,6 +12,16 @@ info:
     the contract only add optional fields, endpoints and capabilities.
 
     Levels: level 1 games call every endpoint marked level 1; `events` needs level 2, `capacity` level 3.
+
+    Agent restarts (1.1): the agent runs in its own container, which may restart while the game runs (FluxOS
+    restarts it, or it crashed); for a few seconds its API refuses connections or drops a call in flight. The game's
+    matches go on: the agent keeps the matches it holds in its own volume and, once it is back, re-adopts those the
+    game's next heartbeat lists; a match it held that the heartbeat does not list ends with reason `agent_restarted`.
+    So a game that keeps its matches through an agent restart (a) retries a call that did not reach the agent
+    (connection refused or reset, or no answer) until it is answered, a long-poll included; (b) keeps sending
+    heartbeats; (c) lists a match in its heartbeats until `match/ended` for it has been answered; and (d) never says
+    `hello` again in the same process. A game that exits instead loses its matches, as it did in 1.0. A level 0 game
+    needs nothing: the agent re-reads its files.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -39,7 +49,9 @@ paths:
       tags: [lifecycle]
       summary: Declare the game's contract version, level and capabilities (level 1).
       description: |
-        Called once per process start, before `ready`. The agent answers with the level and capabilities it accepted:
+        Called once per process start, before `ready`, and never again in that process, not even after the agent
+        restarts: a `hello` means a new process, so the agent ends the matches it holds with reason `game_restarted`.
+        The agent answers with the level and capabilities it accepted:
         the highest level whose required capabilities are all declared and certified for the build. Without a `hello`
         within 60 s of the container starting, the slot runs the game at level 0.
       requestBody:
@@ -107,7 +119,9 @@ paths:
       description: |
         Every `heartbeatMs` from the `hello` reply (5 s by default), listing every match the process holds. Three
         missed heartbeats (15 s) while it holds a match trip the agent's watchdog. On `restart: true` the game exits
-        with code 0 once its current matches end, and FluxOS restarts the container at once.
+        with code 0 once its current matches end, and FluxOS restarts the container at once. After the agent
+        restarts, the first heartbeat it receives says which of the matches it held the game still holds: those
+        listed are re-adopted, the others end with reason `agent_restarted` (see Agent restarts above).
       requestBody:
         description: The game's liveness and load.
         required: true
@@ -462,7 +476,8 @@ components:
           type: array
           description: >
             Every match the process holds now, each with its players; empty between matches. A process that runs
-            several matches at once lists each of them.
+            several matches at once lists each of them. A match stays listed until `match/ended` for it has been
+            answered (1.1), so an agent that restarted meanwhile does not end it as no longer held.
           items: { $ref: "#/components/schemas/MatchLoad" }
         tickMs:
           type: number

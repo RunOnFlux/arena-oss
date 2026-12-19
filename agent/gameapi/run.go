@@ -84,7 +84,7 @@ func (s *Slot) level0Tick(ctx context.Context, now time.Time) {
 			}
 		}
 		if changed || exited {
-			s.cfg.Changed()
+			s.changed()
 		}
 		return
 	}
@@ -130,8 +130,10 @@ func (s *Slot) watchdog(now time.Time) {
 		s.mu.Unlock()
 		return
 	}
-	if s.lastBeat.After(since) {
-		since = s.lastBeat
+	for _, t := range []time.Time{s.lastBeat, s.restoredAt} { // a restarted agent gives the game a full watchdog time
+		if t.After(since) {
+			since = t
+		}
 	}
 	if s.tripped || now.Sub(since) < s.tun.watchdog {
 		s.mu.Unlock()

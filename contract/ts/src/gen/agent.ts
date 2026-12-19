@@ -15,7 +15,9 @@ export interface paths {
         put?: never;
         /**
          * Declare the game's contract version, level and capabilities (level 1).
-         * @description Called once per process start, before `ready`. The agent answers with the level and capabilities it accepted:
+         * @description Called once per process start, before `ready`, and never again in that process, not even after the agent
+         *     restarts: a `hello` means a new process, so the agent ends the matches it holds with reason `game_restarted`.
+         *     The agent answers with the level and capabilities it accepted:
          *     the highest level whose required capabilities are all declared and certified for the build. Without a `hello`
          *     within 60 s of the container starting, the slot runs the game at level 0.
          */
@@ -81,7 +83,9 @@ export interface paths {
          * Report liveness and load; receive the drain and restart flags (level 1).
          * @description Every `heartbeatMs` from the `hello` reply (5 s by default), listing every match the process holds. Three
          *     missed heartbeats (15 s) while it holds a match trip the agent's watchdog. On `restart: true` the game exits
-         *     with code 0 once its current matches end, and FluxOS restarts the container at once.
+         *     with code 0 once its current matches end, and FluxOS restarts the container at once. After the agent
+         *     restarts, the first heartbeat it receives says which of the matches it held the game still holds: those
+         *     listed are re-adopted, the others end with reason `agent_restarted` (see Agent restarts above).
          */
         post: operations["heartbeat"];
         delete?: never;
@@ -368,7 +372,7 @@ export interface components {
         };
         /** @description The game's liveness and load, sent every `heartbeatMs`. */
         Heartbeat: {
-            /** @description Every match the process holds now, each with its players; empty between matches. A process that runs several matches at once lists each of them. */
+            /** @description Every match the process holds now, each with its players; empty between matches. A process that runs several matches at once lists each of them. A match stays listed until `match/ended` for it has been answered (1.1), so an agent that restarted meanwhile does not end it as no longer held. */
             matches: components["schemas"]["MatchLoad"][];
             /** @description The mean server tick duration since the last heartbeat, in milliseconds. */
             tickMs?: number;

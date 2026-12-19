@@ -214,6 +214,12 @@ func (l *Live) ClientsSaid(context.Context, []string) string {
 	return "the live harness runs no test client (arena plan P2.2 Q1, Q13)"
 }
 
+// RestartAgent: the live harness runs inside the agent, which cannot restart itself; Observing names no AgentRestart,
+// so item 10 is reported not run.
+func (l *Live) RestartAgent(context.Context) error {
+	return errors.New("conformance: the live harness cannot restart the agent")
+}
+
 // GameLog is Log's lines, if any.
 func (l *Live) GameLog(context.Context) string {
 	if l.Log == nil {

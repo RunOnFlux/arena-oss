@@ -49,6 +49,7 @@ type Misbehaviour struct {
 	NoReset               bool          // exits after a match although told to reset [8]
 	IgnoreMaxDuration     bool          // plays MatchDuration, past the match's maxDurationS [8]
 	NonZeroExit           bool          // a level 0 game exits with code 1 after its match [9]
+	ExitOnAgentError      bool          // gives up when a call or heartbeat does not reach the agent, as while it restarts [10, advice]
 }
 
 // Config configures the mock game. Zero values take the defaults named on each field.
@@ -157,6 +158,8 @@ type Game struct {
 	draining     bool
 	restartAfter bool
 	restartNow   chan struct{}
+	agentLost    chan struct{} // closed when a heartbeat did not reach the agent (ExitOnAgentError)
+	lostOnce     sync.Once
 	stopped      bool
 	broadcasts   []string
 	logLevel     string
@@ -178,11 +181,15 @@ func New(cfg Config) (*Game, error) {
 			return nil, fmt.Errorf("mockgame: transport %q for port %d", t, p)
 		}
 	}
-	agent, err := agentapi.NewClientWithResponses(strings.TrimSuffix(cfg.AgentURL, "/") + "/v1")
+	var opts []agentapi.ClientOption
+	if !cfg.Misbehave.ExitOnAgentError { // retry a call the agent did not answer, as contract 1.1 advises
+		opts = append(opts, agentapi.WithHTTPClient(&http.Client{Transport: retrying{next: http.DefaultTransport, every: cfg.Poll}}))
+	}
+	agent, err := agentapi.NewClientWithResponses(strings.TrimSuffix(cfg.AgentURL, "/")+"/v1", opts...)
 	if err != nil {
 		return nil, err
 	}
-	g := &Game{cfg: cfg, agent: agent, endRoom: make(chan string, 1), restartNow: make(chan struct{})}
+	g := &Game{cfg: cfg, agent: agent, endRoom: make(chan string, 1), restartNow: make(chan struct{}), agentLost: make(chan struct{})}
 	g.caps = testkit.Capabilities(cfg.Level)
 	if cfg.Level == 1 && cfg.Misbehave.OverclaimCapabilities {
 		g.caps = []string{"snapshot", "spectate"}
@@ -328,6 +335,13 @@ func firstPlayer(m agentapi.MatchContext) string {
 func (g *Game) runIntegrated(ctx context.Context) (int, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	go func() { // ExitOnAgentError: an agent out of reach ends the process, and its match with it
+		select {
+		case <-g.agentLost:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 	reply, err := g.hello(ctx)
 	if err != nil {
 		return 1, err
@@ -437,6 +451,9 @@ func (g *Game) heartbeats(ctx context.Context, every time.Duration) {
 		}
 		g.mu.Unlock()
 		resp, err := g.agent.HeartbeatWithResponse(ctx, hb)
+		if err != nil && g.cfg.Misbehave.ExitOnAgentError && ctx.Err() == nil {
+			g.lostOnce.Do(func() { close(g.agentLost) })
+		}
 		if err != nil || resp.JSON200 == nil {
 			continue
 		}

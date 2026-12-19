@@ -33,6 +33,9 @@ type Config struct {
 	SlotID string
 	// DataDir is the game's volume as the agent sees it (/game in a slot); .arena/ is made there.
 	DataDir string
+	// StateDir, when set, is the agent's own volume (/var/lib/agent), where it keeps the matches it holds so that it
+	// re-adopts them after a restart (state.go); empty keeps nothing.
+	StateDir string
 	// GameHost is where the game container answers (GAME_HOST, fluxgame_<app>); level 0 readiness probes it.
 	GameHost string
 	// Ports are the slot's match ports.
@@ -147,8 +150,10 @@ const (
 type match struct {
 	ctx       agentapi.MatchContext
 	confirmed bool
+	taken     bool // the game took it through GET /v1/allocation
 	players   int
-	timer     *time.Timer // fails the match when it is not confirmed in time
+	timer     *time.Timer // fails the match when it is not confirmed in time; nil when taken back confirmed
+	restored  bool        // taken back after a restart; the game's first heartbeat has not listed it yet (state.go)
 }
 
 // Slot is the game's side of one slot.
@@ -160,9 +165,12 @@ type Slot struct {
 
 	logs *logs // the game's logs and crash dumps; see logs.go
 
+	saveMu sync.Mutex // orders the writes of the state file (state.go)
+
 	mu        sync.Mutex
 	tun       tunables            // the settings in force
-	sc        *natsapi.SlotConfig // nil until fleet sent it
+	sc        *natsapi.SlotConfig // nil until fleet sent it, or the one saved before a restart until fleet sends it
+	applied   bool                // fleet sent the slot config since the agent started: the slot may take matches
 	uid, gid  int                 // the game's user, who owns .arena/
 	helloed   bool                // a game process said hello
 	level     int                 // the level accepted at the last hello
@@ -178,6 +186,11 @@ type Slot struct {
 	lastBeat  time.Time
 	tripped   bool // the watchdog fired for the current silence
 	events    []time.Time
+	saver     saver
+	// restoredAt is when matches were taken back after a restart, which the watchdog counts from; adopting is true
+	// until the game's first heartbeat since then (state.go).
+	restoredAt time.Time
+	adopting   bool
 }
 
 // New returns the slot's game side; it serves nothing until Handler is mounted and Run runs.
@@ -195,6 +208,7 @@ func New(cfg Config) (*Slot, error) {
 	}
 	s := &Slot{cfg: cfg, started: cfg.Now(), root: root, matches: map[string]*match{}, offered: make(chan struct{}),
 		tun: cfg.tunables()}
+	s.restore()
 	s.logs = newLogs(s)
 	s.handler = agentapi.HandlerFromMuxWithBaseURL(agentapi.NewStrictHandler(&server{s: s}, nil), http.NewServeMux(), "/v1")
 	return s, nil
@@ -224,17 +238,32 @@ func (s *Slot) Apply(sc *natsapi.SlotConfig) error {
 		return err
 	}
 	s.mu.Lock()
-	s.sc = sc
+	s.sc, s.applied = sc, true
 	s.tun = s.cfg.tunables().with(sc.GetSettings())
 	s.mu.Unlock()
-	s.cfg.Changed()
+	s.changed()
 	return nil
+}
+
+// changed saves the slot's state for a restart and announces it.
+func (s *Slot) changed() {
+	s.save()
+	s.cfg.Changed()
 }
 
 // Allocate hands m to the game, or says why not: one of the reasons above. The game takes it through GET
 // /v1/allocation or .arena/match.json; its confirmation, or its failure after ConfirmWithin, arrives as a match
-// event.
+// event. An accepted match is saved before Allocate returns, so an agent that restarts at once still holds it.
 func (s *Slot) Allocate(m *natsapi.Match) (agentapi.MatchContext, string) {
+	ctx, reason := s.allocate(m)
+	if reason == "" {
+		s.save()
+		go s.cfg.Changed()
+	}
+	return ctx, reason
+}
+
+func (s *Slot) allocate(m *natsapi.Match) (agentapi.MatchContext, string) {
 	ctx, err := contextOf(m)
 	if err != nil {
 		return ctx, BadRequest
@@ -242,7 +271,7 @@ func (s *Slot) Allocate(m *natsapi.Match) (agentapi.MatchContext, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
-	case s.sc == nil:
+	case !s.applied:
 		return ctx, NoConfig
 	case s.drain:
 		return ctx, Draining
@@ -271,7 +300,6 @@ func (s *Slot) Allocate(m *natsapi.Match) (agentapi.MatchContext, string) {
 	s.pending = append(s.pending, ctx)
 	close(s.offered)
 	s.offered = make(chan struct{})
-	go s.cfg.Changed()
 	return ctx, ""
 }
 
@@ -328,7 +356,7 @@ func (s *Slot) SetDrain(on bool) error {
 	s.mu.Lock()
 	s.drain = on
 	s.mu.Unlock()
-	defer s.cfg.Changed()
+	defer s.changed()
 	return s.flagFile(drainFile, on, "")
 }
 
@@ -338,7 +366,7 @@ func (s *Slot) RequestRestart(now bool) error {
 	s.mu.Lock()
 	s.restart = true
 	s.mu.Unlock()
-	defer s.cfg.Changed()
+	defer s.changed()
 	content := ""
 	if now {
 		content = "now"
@@ -355,8 +383,11 @@ func (s *Slot) confirm(matchID string) {
 		return
 	}
 	m.confirmed = true
-	m.timer.Stop()
+	if m.timer != nil {
+		m.timer.Stop()
+	}
 	s.mu.Unlock()
+	s.save() // before the event: an agent that restarts after reporting it knows it too
 	s.emit(matchID, &natsapi.MatchEvent{Event: &natsapi.MatchEvent_Confirmed_{Confirmed: &natsapi.MatchEvent_Confirmed{}}})
 	s.cfg.Changed()
 }
@@ -373,6 +404,7 @@ func (s *Slot) unconfirmed(matchID string) {
 	within := s.tun.confirm
 	s.mu.Unlock()
 	s.cfg.Log.Warn("the game did not confirm a match", "match", matchID, "within", within)
+	s.save()
 	s.emit(matchID, &natsapi.MatchEvent{Event: &natsapi.MatchEvent_Failed_{Failed: &natsapi.MatchEvent_Failed{Reason: "not_confirmed"}}})
 	s.cfg.Changed()
 }
@@ -386,6 +418,7 @@ func (s *Slot) end(matchID, reason string, durationS int, results json.RawMessag
 	}
 	s.forget(matchID)
 	s.mu.Unlock()
+	s.save() // before the event, so an agent that restarts after reporting the end does not hold the match again
 	s.emit(matchID, &natsapi.MatchEvent{Event: &natsapi.MatchEvent_Ended_{Ended: &natsapi.MatchEvent_Ended{
 		Reason: reason, DurationS: uint32(max(durationS, 0)), ResultsJson: results, Next: next}}})
 	s.cfg.Changed()
@@ -393,7 +426,7 @@ func (s *Slot) end(matchID, reason string, durationS int, results json.RawMessag
 
 // forget drops matchID from what the slot holds, from the long-poll queue and from match.json. s.mu is held.
 func (s *Slot) forget(matchID string) {
-	if m := s.matches[matchID]; m != nil {
+	if m := s.matches[matchID]; m != nil && m.timer != nil {
 		m.timer.Stop()
 	}
 	delete(s.matches, matchID)
@@ -422,7 +455,10 @@ func (s *Slot) next() agentapi.MatchEndedReplyNext {
 func (s *Slot) State() *natsapi.Game {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	g := &natsapi.Game{Level: int32(s.level), Draining: s.drain, ConfigVersion: s.sc.GetVersion()}
+	g := &natsapi.Game{Level: int32(s.level), Draining: s.drain}
+	if s.applied { // a config saved before a restart is not announced as the one in force
+		g.ConfigVersion = s.sc.GetVersion()
+	}
 	if !s.lastBeat.IsZero() {
 		g.LastHeartbeat = timestamppb.New(s.lastBeat)
 	}
@@ -434,7 +470,7 @@ func (s *Slot) State() *natsapi.Game {
 	}
 	slices.SortFunc(g.Matches, func(a, b *natsapi.RunningMatch) int { return int(a.PublicPort) - int(b.PublicPort) })
 	free := len(busy) < len(s.cfg.Ports) && (!s.level0 || len(s.matches) == 0)
-	g.Ready = s.sc != nil && s.gameReady && !s.drain && !s.restart && free && s.termGuard(0) == ""
+	g.Ready = s.applied && s.gameReady && !s.drain && !s.restart && free && s.termGuard(0) == ""
 	return g
 }
 

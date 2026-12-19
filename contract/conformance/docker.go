@@ -33,11 +33,12 @@ type Docker struct {
 // Observing is how the Docker harness observes.
 func (d *Docker) Observing() Observing {
 	return Observing{
-		Harness:     "docker",
-		Ports:       "the sockets in the game's network namespace, listed by a sidecar container",
-		Reach:       "a TCP connection from the agent's container; a UDP port by its socket on every address",
-		ControlPort: "hello's controlPort, compared with the build's ports, the only ones a slot publishes",
-		Exit:        "the container's exit code",
+		Harness:      "docker",
+		Ports:        "the sockets in the game's network namespace, listed by a sidecar container",
+		Reach:        "a TCP connection from the agent's container; a UDP port by its socket on every address",
+		ControlPort:  "hello's controlPort, compared with the build's ports, the only ones a slot publishes",
+		Exit:         "the container's exit code",
+		AgentRestart: "`docker restart --time 0` of the agent's container",
 	}
 }
 
@@ -130,6 +131,24 @@ func (d *Docker) Start(ctx context.Context, o Options) (Started, error) {
 		return Started{}, err
 	}
 	return Started{Agent: d.remote, At: at, GameHost: d.game, AgentURL: agentURL}, nil
+}
+
+// RestartAgent restarts the agent's container at once (`docker restart --time 0`) and waits until it answers again.
+func (d *Docker) RestartAgent(ctx context.Context) error {
+	if _, err := d.docker(ctx, "restart", "--time", "0", d.agent); err != nil {
+		return err
+	}
+	d.remote.Close() // its connections went with the old process
+	for deadline := time.Now().Add(d.o.PortsWithin); ; {
+		if _, err := d.remote.Observed(ctx); err == nil {
+			return nil
+		} else if time.Now().After(deadline) {
+			return fmt.Errorf("conformance: the agent did not start again: %w", err)
+		}
+		if err := sleep(ctx, poll); err != nil {
+			return err
+		}
+	}
 }
 
 // Close removes the containers, the network and the volume.
