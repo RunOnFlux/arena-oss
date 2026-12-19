@@ -1,0 +1,68 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// TestPageServes (arena plan P2.G T13): the page, its script and config.json from the flags; nothing else.
+func TestPageServes(t *testing.T) {
+	cfg := pageConfig{API: ":9000", ClientKey: "ck_test_secret", Queue: "default", Regions: []string{"eu", "na"}}
+	srv := httptest.NewServer(pageHandler(cfg))
+	defer srv.Close()
+	get := func(path string) (int, string, string) {
+		t.Helper()
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, resp.Header.Get("Content-Type"), string(b)
+	}
+
+	code, typ, body := get("/")
+	if code != http.StatusOK || !strings.HasPrefix(typ, "text/html") || !strings.Contains(body, `<canvas id="field"`) ||
+		!strings.Contains(body, `<script src="game.js">`) {
+		t.Errorf("/: %d %s %.200s", code, typ, body)
+	}
+	code, typ, body = get("/game.js")
+	if code != http.StatusOK || !strings.Contains(typ, "javascript") {
+		t.Errorf("/game.js: %d %s", code, typ)
+	}
+	// The calls and messages the page makes are the API's and the wire's.
+	for _, s := range []string{`"/v1/auth/players/anonymous"`, `"/v1/matchmaking/tickets"`, "HOST_ASSIGNED", "serverCertificateHashes",
+		`type: "join"`, `type: "input"`, `type: "ping"`, `"state"`, `"pong"`, `"ended"`} {
+		if !strings.Contains(body, s) {
+			t.Errorf("game.js has no %s", s)
+		}
+	}
+
+	code, typ, body = get("/config.json")
+	var got pageConfig
+	if code != http.StatusOK || typ != "application/json" || json.Unmarshal([]byte(body), &got) != nil {
+		t.Fatalf("/config.json: %d %s %s", code, typ, body)
+	}
+	if got.API != cfg.API || got.ClientKey != cfg.ClientKey || got.Queue != cfg.Queue || strings.Join(got.Regions, ",") != "eu,na" {
+		t.Errorf("config.json %+v, want %+v", got, cfg)
+	}
+
+	if code, _, _ := get("/missing.js"); code != http.StatusNotFound {
+		t.Errorf("/missing.js: %d", code)
+	}
+	resp, err := http.Post(srv.URL+"/config.json", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("POST /config.json: %d", resp.StatusCode)
+	}
+}

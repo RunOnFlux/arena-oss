@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FluxArena sample web game</title>
+<style>
+  body { font: 15px/1.4 system-ui, sans-serif; margin: 0; padding: 1rem; background: #111; color: #eee; }
+  main { max-width: 820px; margin: auto; }
+  h1 { font-size: 1.2rem; margin: 0 0 .5rem; }
+  .bar { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin-bottom: .5rem; }
+  button, select { font: inherit; padding: .3rem .8rem; }
+  canvas { width: 100%; background: #1d2330; border-radius: 6px; display: block; }
+  dl { display: flex; gap: .4rem 1.2rem; margin: .5rem 0; flex-wrap: wrap; }
+  dt { color: #9aa; } dd { margin: 0; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+  <h1>FluxArena sample web game</h1>
+  <div class="bar">
+    <button id="play" type="button">Play</button>
+    <label id="regionPick" hidden>Region <select id="region"><option value="">any</option></select></label>
+    <span id="status" role="status">Press Play: you are signed in as a guest and matched with other players.</span>
+  </div>
+  <canvas id="field" width="800" height="600" aria-label="The field: move your dot with the arrow keys or WASD"></canvas>
+  <dl>
+    <dt>Transport</dt><dd id="transport">-</dd>
+    <dt>Round trip</dt><dd id="rtt">-</dd>
+    <dt>Match</dt><dd id="match">-</dd>
+    <dt>Players</dt><dd id="players">-</dd>
+  </dl>
+</main>
+<script src="game.js"></script>
+</body>
+</html>

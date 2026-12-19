@@ -1,0 +1,131 @@
+# Web game
+
+FluxArena's sample web game: players open a page, sign in as guests, are matched, and move dots in a shared field.
+The browser connects straight to the game server, by WebTransport when it can and by WebSocket (`ws://`) otherwise,
+with no proxy in between. The server implements Arena Contract level 1, like the [echo game](../echo-game), and adds
+what a browser game needs: two transports on one port and the slot's TLS certificate. Read it as a reference for your
+own game:
+
+| File | What it holds |
+| --- | --- |
+| `game/game.go` | The contract's loop and the match: the part every game has |
+| `game/transport.go` | WebSocket on TCP and WebTransport on UDP, both on port 7001 at `/play` |
+| `game/cert.go` | The slot certificate: where it is, when it changes, which one to serve |
+| `wire/wire.go` | The players' protocol |
+| `web/` | The page: plain HTML and JavaScript, no framework |
+| `main.go`, `page.go` | The binary: the game server, or with `-page` the page |
+
+## What it shows
+
+| Step | Contract call | Where |
+| --- | --- | --- |
+| Listen on port 7001, TCP and UDP, on `0.0.0.0` | none: the agent and players come from outside the container | `game/transport.go`, `listen` |
+| Declare level 1 to the agent at `AGENT_URL` | `POST /v1/hello` | `hello` |
+| Report liveness and the player count; obey drain and restart | `POST /v1/heartbeat` | `heartbeats` |
+| Report ready, wait for a match, confirm it | `POST /v1/ready`, `GET /v1/allocation` | `Run`, `play` |
+| Admit a player only with a seat the agent accepts | `POST /v1/players/joined` | `join` |
+| Move the dots and send the field 20 times a second | none | `step` |
+| Report a player who hung up or went silent for 10 s | `POST /v1/players/left` | `session`, `leave` |
+| End the match when everyone left, or by `maxDurationS` after `allocatedAt` | `POST /v1/match/ended` | `play` |
+| Take the next match in memory (`reset`), or exit with code 0 (`exit`, `restart`) | the reply to `match/ended` | `Run` |
+
+## Ports
+
+One container port, 7001. FluxOS publishes every container port for TCP and for UDP, so the game serves both
+transports on it:
+
+| Transport | Side | URL a player connects to |
+| --- | --- | --- |
+| WebTransport (HTTP/3) | UDP | `https://<node ip>:<public port>/play`, the slot certificate pinned by its SHA-256 |
+| WebSocket | TCP | `ws://<node ip>:<public port>/play` |
+
+Players never see 7001: fleet maps it to a public port per deployment, and a player learns the URLs and the hashes from
+its assignment. The game accepts any `Origin`: it sets no cookie and trusts no browser credential, and admits a player
+only with a seat the agent accepts.
+
+## The players' protocol
+
+JSON messages, defined in `wire/wire.go`: one per WebSocket text message, or one per line on the one bidirectional
+WebTransport stream the player opens. It is this game's own: the contract says nothing about how players talk to a
+game, only that the game asks the agent about each player's seat.
+
+| From | Message | Meaning |
+| --- | --- | --- |
+| player | `{"type":"join","matchId":"m1","playerId":"p1","seat":"<join token>"}` | The first message: join the match with the seat from the assignment |
+| game | `{"type":"joined","matchId":"m1","playerId":"p1","width":800,"height":600,"tickHz":20}` | Admitted; the field's size and how many states a second follow |
+| game | `{"type":"refused","reason":"bad_signature"}` | Refused, then hung up on: the agent's reason, `no_match` (not this match yet: try again shortly), `agent_unavailable` (try again) or `not_joined` |
+| player | `{"type":"input","dx":1,"dy":0}` | The direction held, each from -1 to 1, sent when it changes |
+| game | `{"type":"state","tick":42,"dots":[{"id":"p1","x":120.5,"y":80}]}` | Every dot, after each tick |
+| player | `{"type":"ping","t":1234.5}` | Any value of the player's clock; also keeps the player in the match (silent for 10 s has left) |
+| game | `{"type":"pong","t":1234.5}` | The same `t`: now minus `t` is the round trip |
+| game | `{"type":"ended","matchId":"m1","reason":"max_duration"}` | The match is over; the game hangs up |
+
+A player leaves by hanging up. A player who joins again on a new connection (a reloaded page) keeps its seat and its
+dot, and the old connection is dropped.
+
+## The certificate
+
+WebTransport needs TLS. Each deployment of a game server gets its own certificate, minted by FluxArena: ECDSA P-256,
+self-signed, no host name, valid 13 days, so a browser accepts it pinned by its SHA-256
+([`serverCertificateHashes`](https://www.w3.org/TR/webtransport/#dom-webtransportoptions-servercertificatehashes)),
+which players get in their assignment. The agent writes it to the game's volume:
+
+| File | What |
+| --- | --- |
+| `/data/.arena/tls/cert.pem` | The certificate, PEM |
+| `/data/.arena/tls/key.pem` | Its private key, PEM, mode 0600, owned by the game's user |
+| `/data/.arena/tls/cert.next.pem`, `key.next.pem` | The next pair, from day 10 of the current certificate until it is promoted |
+
+The files may appear after the game starts and change while it runs, so the game reads the folder every second and
+loads a pair once its certificate and key match (`game/cert.go`). Rotation: while `cert.next.pem` exists, assignments
+carry both hashes and clients accept either. The game serves `cert.pem` until `cert.next.pem` has existed for 24 hours
+(longer than any match), then the next pair; at once if `cert.pem` has expired. When the next pair is promoted the
+agent rewrites `cert.pem` and removes the `next` files, and the game serves the same certificate from `cert.pem`. No
+restart, ever.
+
+WebSocket uses no certificate: `ws://` is plain.
+
+## The page
+
+`web-game -page <address>` serves `web/` and a `config.json` made from its flags, and runs no game:
+
+```sh
+web-game -page :8080 -api https://api.example.com -client-key ck_... [-queue default] [-regions eu,na]
+```
+
+`-api` is the FluxArena API's URL, or `:<port>` for the page's own host on that port. The client key is the game's
+(`ck_...`), made to ship in game clients. The page (`web/game.js`) then:
+
+1. signs in as a guest: `POST /v1/auth/players/anonymous` with `Authorization: Bearer <client key>` and
+   `{"deviceId": "..."}`, a random ID kept for the tab, so two tabs are two players; the answer's `tokens` hold
+   `playerId` and `accessToken`;
+2. queues a ticket: `POST /v1/matchmaking/tickets` with `Authorization: Bearer <access token>` and
+   `{"queue": "default", "players": [{"playerId": "..."}]}`, then reads it, `GET /v1/matchmaking/tickets/<ticketId>`,
+   every second until its `state` is `TICKET_STATE_HOST_ASSIGNED`. A region the player picks from `-regions` is sent
+   as its only latency, `"latenciesMs": {"eu": 1}`;
+3. reads the ticket's `assignment` in one function, `connectOptions`: the `matchId`, the player's `joinToken` from
+   `seats`, and from `transports` the `webtransport` entry (`url`, `certSha256`, and `nextCertSha256` around a
+   rotation) and the `ws` entry (`url`);
+4. connects by WebTransport, pinned by the hashes, if the browser has it and the page is a secure context (an
+   `https://` page or `http://localhost`); otherwise, or when WebTransport does not connect within 4 s, by `ws://`;
+5. joins with the seat, retrying while the answer is `no_match`, and plays. It shows the transport and the round trip.
+
+`?transport=ws` or `?transport=webtransport` in the page's URL forces one transport.
+
+Browsers allow `ws://` and calls to an `http://` API only from a page that is itself on `http://`; an `https://` page
+needs `wss://` and an `https://` API, which this sample does not use.
+
+## Run it locally
+
+The tests run the game against the conformance kit's mock agent, in-process:
+
+```sh
+go test ./examples/web-game/...
+```
+
+| Test | What |
+| --- | --- |
+| `TestWebGame/*` | Seats, the field to every player, a leave, a silent player, the end at `maxDurationS`, the next match, a rejoin, exit |
+| `TestWebGameTransports` | A Go client pinning the hash plays over WebTransport and one over WebSocket in the same match |
+| `TestCertRotation` | A certificate that appears after the start, the next one served only after its wait, the promoted one |
+| `TestPageServes` | The page, its script and `config.json` |

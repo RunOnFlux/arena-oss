@@ -79,6 +79,7 @@ tells you which level it passes.
 | Conformance suite and `arena contract test` | [`contract/conformance/`](contract/conformance), [`cli/`](cli) | Available |
 | The agent that runs beside every game server | [`agent/`](agent) | Available |
 | Echo game: a level 1 example in one readable file | [`examples/echo-game/`](examples/echo-game) | Available |
+| Web game: a browser game over WebTransport and WebSocket, with its page | [`examples/web-game/`](examples/web-game) | Available |
 | Dockerfiles of our images (agent, mock agent, sample game) | [`images/`](images) | Available |
 | Arena Server, an open-source Go game-server framework | [`framework/`](framework) | Coming |
 | Engine SDKs: Unity, web, TypeScript server, Go | [`sdk/`](sdk) | Coming |
@@ -91,7 +92,7 @@ You need Go (the version is in [`tools/versions.env`](tools/versions.env)) and D
 dev container.
 
 ```sh
-make build                                                   # the CLI, the agent and the example game into bin/
+make build                                                   # the CLI, the agent and the example games into bin/
 go test ./examples/echo-game -run TestPassesConformance -v   # the echo game through the conformance suite
 ```
 
