@@ -34,7 +34,7 @@ FluxOS maps every container port for TCP and for UDP. So one declared port serve
 transport at once:
 
 ```go
-tcp, _ := net.Listen("tcp", ":7001")        // WebSocket (and tcp-tls)
+tcp, _ := net.Listen("tcp", ":7001")        // WebSocket and tcp-tls
 udp, _ := net.ListenPacket("udp", ":7001")  // WebTransport (HTTP/3)
 ```
 
@@ -165,10 +165,21 @@ conf := &tls.Config{
 conn, err := tls.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)), conf)
 ```
 
-The sample's test client pins the same way for WebTransport
-([`examples/web-game/client`](../examples/web-game/client), `pinned`). The server side uses the same `GetCertificate`
-as WebTransport; on a port that also serves `ws`, look at the first byte (`0x16` is TLS). The sample does not serve
-`tcp-tls` yet.
+The sample's test client does exactly this ([`examples/web-game/client`](../examples/web-game/client), `pinned`,
+`dialTLS`). The server side uses the same `GetCertificate` as WebTransport. On a port that also serves `ws`, read each
+connection's first byte and hand it on with that byte (the sample, `game/transport.go`, `split`):
+
+```go
+r := bufio.NewReader(c)
+first, err := r.Peek(1)
+conn := &peekedConn{Conn: c, r: r} // reads come from r, so nothing is lost
+if first[0] == 0x16 {               // a TLS handshake record
+	t := tls.Server(conn, &tls.Config{GetCertificate: certs.get, MinVersion: tls.VersionTLS13})
+	// ... t.HandshakeContext, then your protocol (the sample: one JSON message per line)
+} else {
+	toHTTP.give(conn) // a listener the WebSocket server accepts from
+}
+```
 
 ## UDP
 

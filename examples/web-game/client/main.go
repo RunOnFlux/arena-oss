@@ -4,14 +4,14 @@
 //
 //	GAME_HOST, GAME_PORT        where the game listens (its container name and the match's container port)
 //	MATCH_ID, PLAYER_ID, SEAT   the match, the player and the player's seat (the join token of its assignment)
-//	SLOT_CERT_SHA256            the slot certificate's SHA-256 (hex), which WebTransport pins; around a rotation an
-//	                            assignment carries two, and a comma-separated list pins either
+//	SLOT_CERT_SHA256            the slot certificate's SHA-256 (hex), which WebTransport and tcp-tls pin; around
+//	                            a rotation an assignment carries two, and a comma-separated list pins either
 //
-// and WEBGAME_TRANSPORT, webtransport (the default) or ws, and WEBGAME_CLIENT_WITHIN, how long it tries to be answered
-// (default 2m). It joins, retrying while the game is not running the match yet, and once admitted checks that the
-// game sends the field and answers a ping, keeps the connection alive and waits for the end of the match. It exits 0
-// when the game answered the join (admitted or refused: the suite decides which was right) and, if admitted, ended the
-// match; 1 otherwise.
+// and WEBGAME_TRANSPORT, webtransport (the default), ws or tcp-tls, and WEBGAME_CLIENT_WITHIN, how long it tries to be
+// answered (default 2m). It joins, retrying while the game is not running the match yet, and once admitted checks
+// that the game sends the field and answers a ping, keeps the connection alive and waits for the end of the match. It
+// exits 0 when the game answered the join (admitted or refused: the suite decides which was right) and, if admitted,
+// ended the match; 1 otherwise.
 package main
 
 import (
@@ -49,6 +49,7 @@ const (
 const (
 	webTransport = "webtransport"
 	webSocket    = "ws"
+	tcpTLS       = "tcp-tls"
 )
 
 func main() {
@@ -69,8 +70,8 @@ func run() error {
 	if v := os.Getenv("WEBGAME_TRANSPORT"); v != "" {
 		transport = v
 	}
-	if transport != webTransport && transport != webSocket {
-		return fmt.Errorf("WEBGAME_TRANSPORT: %q is not %s or %s", transport, webTransport, webSocket)
+	if transport != webTransport && transport != webSocket && transport != tcpTLS {
+		return fmt.Errorf("WEBGAME_TRANSPORT: %q is not %s, %s or %s", transport, webTransport, webSocket, tcpTLS)
 	}
 	var pins []string
 	for _, h := range strings.Split(os.Getenv("SLOT_CERT_SHA256"), ",") {
@@ -78,8 +79,8 @@ func run() error {
 			pins = append(pins, h)
 		}
 	}
-	if transport == webTransport && len(pins) == 0 {
-		return errors.New("SLOT_CERT_SHA256 is not set: WebTransport pins the slot certificate")
+	if transport != webSocket && len(pins) == 0 {
+		return errors.New("SLOT_CERT_SHA256 is not set: " + transport + " pins the slot certificate")
 	}
 	limit := within
 	if v := os.Getenv("WEBGAME_CLIENT_WITHIN"); v != "" {
@@ -93,8 +94,11 @@ func run() error {
 	defer cancel()
 	addr := net.JoinHostPort(env["GAME_HOST"], env["GAME_PORT"])
 	dial := func(ctx context.Context) (conn, error) {
-		if transport == webSocket {
+		switch transport {
+		case webSocket:
 			return dialWS(ctx, "ws://"+addr+path)
+		case tcpTLS:
+			return dialTLS(ctx, addr, pins)
 		}
 		return dialWT(ctx, "https://"+addr+path, pins)
 	}
@@ -276,6 +280,38 @@ func (c *wtConn) Recv(within time.Duration) (wire.Message, error) {
 }
 
 func (c *wtConn) Close() { c.close() }
+
+// dialTLS connects by tcp-tls: TLS on the game port's TCP side, accepting only a certificate whose SHA-256 is one of
+// pins, then one wire message per line.
+func dialTLS(ctx context.Context, addr string, pins []string) (conn, error) {
+	c, err := (&tls.Dialer{Config: pinned(pins)}).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	return &tlsConn{c: c, r: bufio.NewReaderSize(c, wire.MaxSize)}, nil
+}
+
+type tlsConn struct {
+	c net.Conn
+	r *bufio.Reader
+}
+
+func (c *tlsConn) Send(m wire.Message) error {
+	_ = c.c.SetWriteDeadline(time.Now().Add(answer))
+	_, err := c.c.Write(append(wire.Encode(m), '\n'))
+	return err
+}
+
+func (c *tlsConn) Recv(within time.Duration) (wire.Message, error) {
+	_ = c.c.SetReadDeadline(time.Now().Add(within))
+	line, err := c.r.ReadSlice('\n')
+	if err != nil {
+		return wire.Message{}, err
+	}
+	return wire.Decode(line)
+}
+
+func (c *tlsConn) Close() { _ = c.c.Close() }
 
 // pinned is the TLS a client uses with the slot certificate: self-signed and with no host name, so it is accepted by
 // its SHA-256 (hex, of the DER), one of pins, instead of by a CA.

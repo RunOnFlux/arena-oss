@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -24,15 +25,21 @@ import (
 //     wss: the slot has no certificate a browser trusts by name, and a page on http:// may open ws://.
 //   - WebTransport (HTTP/3) on the UDP side: https://<node ip>:<public port>/play, the slot certificate pinned by its
 //     SHA-256 (serverCertificateHashes), one line of JSON per message on the one bidirectional stream the player opens.
+//   - TLS on the TCP side (tcp-tls), for native clients: the slot certificate, which the client pins by its SHA-256,
+//     then one line of JSON per message. It shares the TCP side with WebSocket: a connection whose first byte is a TLS
+//     handshake record (0x16) is TLS, anything else (an HTTP request: "GET ...") goes to the WebSocket server.
 //
-// Both accept any Origin: the game sets no cookie and trusts no browser credential, and a player is admitted only with
+// All accept any Origin: the game sets no cookie and trusts no browser credential, and a player is admitted only with
 // a seat the agent accepts.
 
-// Path is where players connect, on both transports.
+// Path is where players connect by WebSocket and by WebTransport (tcp-tls has no path).
 const Path = "/play"
 
 // readHeader bounds reading an HTTP request's headers.
 const readHeader = 10 * time.Second
+
+// tlsRecord is the first byte of a TLS connection: a handshake record (the ClientHello).
+const tlsRecord = 0x16
 
 // hangUp is how long the game keeps a WebTransport session after its last message, for the player to read it and
 // hang up: closing the session at once could drop what is still unsent.
@@ -46,15 +53,19 @@ type conn interface {
 	Write(wire.Message) error
 	// Close hangs up, after what was written has been sent.
 	Close()
-	// Transport is "ws" or "webtransport", for the logs.
+	// Transport is "ws", "webtransport" or "tcp-tls", for the logs.
 	Transport() string
 }
 
 // listen serves the game's port on every interface, and returns what stops it.
 func (g *game) listen(ctx context.Context) (func(), error) {
 	addr := net.JoinHostPort("", strconv.Itoa(g.cfg.Port))
+	certs := newCerts(g.cfg.TLSDir, or(g.cfg.NextCertAfter, nextCertAfter), g.cfg.Log)
+	tlsConf := func(protos ...string) *tls.Config {
+		return &tls.Config{GetCertificate: certs.get, NextProtos: protos, MinVersion: tls.VersionTLS13}
+	}
 
-	// The TCP side: WebSocket.
+	// The TCP side: WebSocket, and TLS for tcp-tls, told apart by the first byte (split).
 	tcp, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
@@ -62,27 +73,124 @@ func (g *game) listen(ctx context.Context) (func(), error) {
 	wsMux := http.NewServeMux()
 	wsMux.HandleFunc(Path, g.webSocket)
 	ws := &http.Server{Handler: wsMux, ReadHeaderTimeout: readHeader, BaseContext: func(net.Listener) context.Context { return ctx }}
-	go func() { _ = ws.Serve(tcp) }()
+	toHTTP := &handoff{Listener: tcp, conns: make(chan net.Conn), done: make(chan struct{})}
+	go func() { _ = ws.Serve(toHTTP) }()
+	go g.split(ctx, tcp, toHTTP, tlsConf())
 
 	// The UDP side: WebTransport over HTTP/3, with the slot certificate (cert.go).
 	udp, err := net.ListenPacket("udp", addr)
 	if err != nil {
 		_ = ws.Close()
+		_ = tcp.Close()
 		return nil, err
 	}
-	certs := newCerts(g.cfg.TLSDir, or(g.cfg.NextCertAfter, nextCertAfter), g.cfg.Log)
 	go certs.watch(ctx, or(g.cfg.CertPoll, certPoll))
 	wtMux := http.NewServeMux()
 	wt := &webtransport.Server{
-		H3: &http3.Server{Handler: wtMux, TLSConfig: &tls.Config{GetCertificate: certs.get,
-			NextProtos: []string{http3.NextProtoH3}, MinVersion: tls.VersionTLS13}},
+		H3:          &http3.Server{Handler: wtMux, TLSConfig: tlsConf(http3.NextProtoH3)},
 		CheckOrigin: func(*http.Request) bool { return true }, // any Origin: see above
 	}
 	wtMux.HandleFunc(Path, func(w http.ResponseWriter, r *http.Request) { g.webTransport(ctx, wt, w, r) })
 	go func() { _ = wt.Serve(udp) }()
 
-	return func() { _ = ws.Close(); _ = wt.Close(); _ = udp.Close() }, nil
+	return func() { _ = ws.Close(); _ = tcp.Close(); toHTTP.close(); _ = wt.Close(); _ = udp.Close() }, nil
 }
+
+// split accepts the TCP side's connections and reads each one's first byte: a TLS handshake record is a tcp-tls
+// player, served here; anything else is handed to the WebSocket server as it came, the byte included.
+func (g *game) split(ctx context.Context, tcp net.Listener, toHTTP *handoff, conf *tls.Config) {
+	for {
+		c, err := tcp.Accept()
+		if err != nil {
+			return // the listener was closed
+		}
+		go func() {
+			_ = c.SetReadDeadline(time.Now().Add(readHeader))
+			r := bufio.NewReaderSize(c, wire.MaxSize)
+			first, err := r.Peek(1)
+			_ = c.SetReadDeadline(time.Time{})
+			if err != nil {
+				_ = c.Close()
+				return
+			}
+			peeked := &peekedConn{Conn: c, r: r}
+			if first[0] != tlsRecord {
+				toHTTP.give(peeked)
+				return
+			}
+			t := tls.Server(peeked, conf)
+			hs, cancel := context.WithTimeout(ctx, readHeader)
+			defer cancel()
+			if err := t.HandshakeContext(hs); err != nil {
+				_ = c.Close()
+				return
+			}
+			g.session(ctx, &tlsConn{c: t, r: bufio.NewReaderSize(t, wire.MaxSize), idle: g.cfg.IdleAfter})
+		}()
+	}
+}
+
+// peekedConn is a connection whose first bytes were read into r: reads come from r.
+type peekedConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (p *peekedConn) Read(b []byte) (int, error) { return p.r.Read(b) }
+
+// handoff is the listener the WebSocket server accepts from: the TCP side's connections that are not TLS.
+type handoff struct {
+	net.Listener // for Addr; split accepts from it
+	conns        chan net.Conn
+	done         chan struct{}
+	once         sync.Once
+}
+
+func (h *handoff) Accept() (net.Conn, error) {
+	select {
+	case c := <-h.conns:
+		return c, nil
+	case <-h.done:
+		return nil, net.ErrClosed
+	}
+}
+
+func (h *handoff) give(c net.Conn) {
+	select {
+	case h.conns <- c:
+	case <-h.done:
+		_ = c.Close()
+	}
+}
+
+func (h *handoff) Close() error { h.close(); return nil }
+func (h *handoff) close()       { h.once.Do(func() { close(h.done) }) }
+
+// tlsConn is a tcp-tls player: one JSON message per line, as on a WebTransport stream.
+type tlsConn struct {
+	c    *tls.Conn
+	r    *bufio.Reader
+	idle time.Duration
+}
+
+func (c *tlsConn) Read() (wire.Message, error) {
+	_ = c.c.SetReadDeadline(time.Now().Add(c.idle))
+	line, err := c.r.ReadSlice('\n') // fails for a line longer than wire.MaxSize
+	if err != nil {
+		return wire.Message{}, err
+	}
+	return wire.Decode(line)
+}
+
+func (c *tlsConn) Write(m wire.Message) error {
+	_ = c.c.SetWriteDeadline(time.Now().Add(writeWait))
+	_, err := c.c.Write(append(wire.Encode(m), '\n'))
+	return err
+}
+
+// Close sends TLS's close_notify after what was written, then hangs up.
+func (c *tlsConn) Close()            { _ = c.c.Close() }
+func (c *tlsConn) Transport() string { return "tcp-tls" }
 
 // webSocket upgrades a request on the TCP side to a WebSocket and serves the player.
 func (g *game) webSocket(w http.ResponseWriter, r *http.Request) {

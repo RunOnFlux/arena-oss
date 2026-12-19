@@ -1,6 +1,6 @@
-// Command web-game is FluxArena's sample web game (arena plan P2.G T11-T13): players move dots in a shared field from
-// a browser, connected straight to the game server by WebTransport or WebSocket. Package game is the server, a
-// Contract level 1 game; wire is the players' protocol; web/ is the page (README.md).
+// Command web-game is FluxArena's sample web game (arena plan P2.G T11-T13, T16): players move dots in a shared field
+// from a browser, connected straight to the game server by WebTransport or WebSocket (or TLS, from native clients).
+// Package game is the server, a Contract level 1 game; wire is the players' protocol; web/ is the page (README.md).
 //
 // In a slot it runs with no flags: the agent at AGENT_URL, the container port 7001 (TCP and UDP), the slot
 // certificate in /data/.arena/tls, as user 65532. With -page it serves the page instead, and runs no game:
@@ -31,7 +31,7 @@ const data = "/data"
 
 func main() {
 	fs := flag.NewFlagSet("web-game", flag.ExitOnError)
-	gamePort := fs.Int("port", port, "the container port the game serves, on TCP (WebSocket) and UDP (WebTransport)")
+	gamePort := fs.Int("port", port, "the container port the game serves, on TCP (WebSocket, TLS) and UDP (WebTransport)")
 	dataDir := fs.String("data", data, "the game's volume; the slot certificate is in its .arena/tls")
 	page := fs.String("page", "", "serve the page on this address (such as :8080) instead of running the game")
 	api := fs.String("api", "", "with -page: the FluxArena API's URL, or :<port> for the page's own host on that port")

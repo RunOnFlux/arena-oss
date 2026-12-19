@@ -3,14 +3,14 @@
 FluxArena's sample web game: players open a page, sign in as guests, are matched, and move dots in a shared field.
 The browser connects straight to the game server, by WebTransport when it can and by WebSocket (`ws://`) otherwise,
 with no proxy in between. The server implements Arena Contract level 1, like the [echo game](../echo-game), and adds
-what a browser game needs: two transports on one port and the slot's TLS certificate. Read it as a reference for your
+what a browser game needs: its transports on one port and the slot's TLS certificate. Read it as a reference for your
 own game, with the guides in [`docs/`](../../docs) ([game server](../../docs/game-server.md),
 [transports](../../docs/transports.md), [player flow](../../docs/player-flow.md), [deploying](../../docs/deploy.md)):
 
 | File | What it holds |
 | --- | --- |
 | `game/game.go` | The contract's loop and the match: the part every game has |
-| `game/transport.go` | WebSocket on TCP and WebTransport on UDP, both on port 7001 at `/play` |
+| `game/transport.go` | WebSocket and TLS (`tcp-tls`) on TCP, WebTransport on UDP, all on port 7001 |
 | `game/cert.go` | The slot certificate: where it is, when it changes, which one to serve |
 | `wire/wire.go` | The players' protocol |
 | `web/` | The page: plain HTML and JavaScript, no framework |
@@ -33,13 +33,17 @@ own game, with the guides in [`docs/`](../../docs) ([game server](../../docs/gam
 
 ## Ports
 
-One container port, 7001. FluxOS publishes every container port for TCP and for UDP, so the game serves both
-transports on it:
+One container port, 7001. FluxOS publishes every container port for TCP and for UDP, so the game serves every
+transport on it:
 
 | Transport | Side | URL a player connects to |
 | --- | --- | --- |
 | WebTransport (HTTP/3) | UDP | `https://<node ip>:<public port>/play`, the slot certificate pinned by its SHA-256 |
 | WebSocket | TCP | `ws://<node ip>:<public port>/play` |
+| TLS (`tcp-tls`), for native clients | TCP | `<node ip>:<public port>`, the slot certificate pinned by its SHA-256; one JSON message per line |
+
+WebSocket and TLS share the TCP side: the game reads each connection's first byte, and a TLS handshake record
+(`0x16`) is TLS while anything else (`GET /play ...`) goes to the WebSocket server (`game/transport.go`, `split`).
 
 Players never see 7001: fleet maps it to a public port per deployment, and a player learns the URLs and the hashes from
 its assignment. The game accepts any `Origin`: it sets no cookie and trusts no browser credential, and admits a player
@@ -128,10 +132,10 @@ go test ./examples/web-game/...
 | Test | What |
 | --- | --- |
 | `TestWebGame/*` | Seats, the field to every player, a leave, a silent player, the end at `maxDurationS`, the next match, a rejoin, exit |
-| `TestWebGameTransports` | A Go client pinning the hash plays over WebTransport and one over WebSocket in the same match |
+| `TestWebGameTransports/*` | Go clients pinning the hash play over WebTransport, and over TLS on TCP, each with one over WebSocket in the same match; a wrong hash does not connect |
 | `TestCertRotation` | A certificate that appears after the start, the next one served only after its wait, the promoted one |
 | `TestPageServes` | The page, its script and `config.json` |
-| `TestPassesConformance` | The game as an image passes the conformance suite at level 1 on `7001/both`, its test client joining by WebTransport and by WebSocket (needs Docker) |
+| `TestPassesConformance` | The game as an image passes the conformance suite at level 1 on `7001/both`, its test client joining by WebTransport, by WebSocket and by TLS on TCP (needs Docker) |
 
 ## The image
 
@@ -142,8 +146,8 @@ The same image runs the game (no flags) and serves the page (`-page`). To run th
 ```sh
 make build image-webgame image-mockagent
 bin/arena contract test --image arena:webgame-0.1.0 --agent-image arena:mockagent-<version> --ports 7001/both \
-  --client-image arena:webgame-client-0.1.0 [--client-env WEBGAME_TRANSPORT=ws]
+  --client-image arena:webgame-client-0.1.0 [--client-env WEBGAME_TRANSPORT=ws|tcp-tls]
 ```
 
 The test client reads `GAME_HOST`, `GAME_PORT`, `MATCH_ID`, `PLAYER_ID`, `SEAT` and `SLOT_CERT_SHA256` from the
-suite, and `WEBGAME_TRANSPORT` (`webtransport`, the default, or `ws`).
+suite, and `WEBGAME_TRANSPORT` (`webtransport`, the default, `ws` or `tcp-tls`).

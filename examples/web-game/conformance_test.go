@@ -13,12 +13,13 @@ import (
 )
 
 // TestPassesConformance is arena plan P2.G T14's done-when: the web game, as an image, passes the conformance suite
-// at level 1 on its one port, 7001 for TCP and UDP, with its test client (client/) joining by WebTransport, pinning
-// the slot certificate the mock agent wrote to the game's volume, and by WebSocket. The images are built here, FROM
-// scratch, running as a non-root user as images/webgame does; the suite's times are scaled down.
+// at level 1 on its one port, 7001 for TCP and UDP, with its test client (client/) joining by each transport:
+// WebTransport and TLS on TCP (T16), both pinning the slot certificate the mock agent wrote to the game's volume, and
+// WebSocket. The images are built here, FROM scratch, running as a non-root user as images/webgame does; the suite's
+// times are scaled down.
 func TestPassesConformance(t *testing.T) {
 	images := buildImages(t)
-	for _, transport := range []string{"webtransport", "ws"} {
+	for _, transport := range []string{"webtransport", "ws", "tcp-tls"} {
 		t.Run(transport, func(t *testing.T) {
 			o := conformance.Options{
 				Image: images["game"], AgentImage: images["agent"], ClientImage: images["client"],

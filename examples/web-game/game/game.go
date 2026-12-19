@@ -6,8 +6,9 @@
 //     heartbeats and report ready; wait for a match, confirm it, admit each player whose seat the agent accepts; move
 //     the dots TickHz times a second and send every player the field; end the match when every player has left, or
 //     at maxDurationS, report it and take the next match in memory, or exit.
-//   - transport.go: the one container port (7001) serves WebSocket on its TCP side and WebTransport (HTTP/3) on its
-//     UDP side, both at /play. A player's connection is a conn, whatever carries it.
+//   - transport.go: the one container port (7001) serves WebSocket at /play and TLS (tcp-tls) on its TCP side, told
+//     apart by the first byte, and WebTransport (HTTP/3) at /play on its UDP side. A player's connection is a conn,
+//     whatever carries it.
 //   - cert.go: WebTransport's TLS certificate is the slot's, which the agent writes to /data/.arena/tls; the game
 //     reloads it when it changes and switches to the next one a day after it appears.
 //
@@ -53,7 +54,7 @@ const (
 type Config struct {
 	// AgentURL is the agent's API.
 	AgentURL string
-	// Port is the container port, served on TCP (WebSocket) and UDP (WebTransport), on every interface.
+	// Port is the container port, served on TCP (WebSocket, TLS) and UDP (WebTransport), on every interface.
 	Port int
 	// TLSDir holds the slot certificate the agent writes: cert.pem and key.pem, and cert.next.pem and key.next.pem
 	// before a rotation (cert.go).

@@ -26,7 +26,7 @@ as the sample does (`main.go`, `-data`).
 
 Your build declares 1 to 5 container ports (7001 if you declare none). For each one, FluxArena takes a public port on
 the node and FluxOS maps it to yours, **for TCP and for UDP alike**. So one container port can serve a UDP protocol
-and a TCP protocol at once; the sample serves WebTransport on UDP 7001 and WebSocket on TCP 7001.
+and a TCP protocol at once; the sample serves WebTransport on UDP 7001, and WebSocket and TLS on TCP 7001.
 
 - Listen on every interface (`0.0.0.0` or `::`), never `127.0.0.1`: the agent and the players come from outside your
   container.

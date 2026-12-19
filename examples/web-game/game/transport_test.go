@@ -3,6 +3,8 @@ package game
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,9 +19,9 @@ import (
 	"github.com/runonflux/arena-oss/examples/web-game/wire"
 )
 
-// The game's two transports and its certificate (arena plan P2.G T12): a Go client that pins the slot certificate's
-// hash, as browsers do with serverCertificateHashes, plays over WebTransport and over WebSocket on the same port; the
-// game follows the certificate files the agent writes without restarting.
+// The game's transports and its certificate (arena plan P2.G T12, T16): a Go client that pins the slot certificate's
+// hash, as browsers do with serverCertificateHashes, plays over WebTransport, over TLS on TCP and over WebSocket on the
+// same port; the game follows the certificate files the agent writes without restarting.
 
 // dialWT opens a WebTransport session to the game, accepting only the certificate whose SHA-256 is pin, and the
 // stream the player speaks on.
@@ -75,17 +77,48 @@ func (c *wtClient) recv(within time.Duration) (wire.Message, error) {
 
 func (c *wtClient) close() { c.closeFn() }
 
-// TestWebGameTransports: one player over WebTransport, pinning the slot certificate's hash, and one over WebSocket
-// play one match on the same port: both are admitted, see both dots and their pongs, and are told the match ended. A
-// client pinning another hash is not connected.
+// TestWebGameTransports plays over each transport on the one port (arena plan P2.G T12, T16):
+//
+//   - webtransport-and-ws: one player over WebTransport, pinning the slot certificate's hash, and one over WebSocket
+//     play one match: both are admitted, see both dots and their pongs, and are told the match ended. A client
+//     pinning another hash is not connected.
+//   - tcp-tls: one player over TLS on the TCP side, pinning the hash, and one over WebSocket on the same TCP port, told
+//     apart by the first byte, play one match. A TLS client pinning another hash is not connected.
 func TestWebGameTransports(t *testing.T) {
-	w := start(t, mockagent.Config{}, func(c *Config) { c.IdleAfter = wait })
-	pin := w.agent.CertSHA256()
-	m := w.allocate(t, "m1", 2*time.Second, "wt", "ws")
-	byWT := mustJoin(t, mustDialWT(t, w.port, pin), m, "wt")
-	byWS := mustJoin(t, dialWS(t, w.port), m, "ws")
-	for _, p := range []*peer{byWT, byWS} {
-		if s := p.stateWith(2); s.Dots[0].ID != "ws" || s.Dots[1].ID != "wt" {
+	t.Run("webtransport-and-ws", func(t *testing.T) {
+		w := start(t, mockagent.Config{}, func(c *Config) { c.IdleAfter = wait })
+		pin := w.agent.CertSHA256()
+		m := w.allocate(t, "m1", 2*time.Second, "wt", "ws")
+		byWT := mustJoin(t, mustDialWT(t, w.port, pin), m, "wt")
+		byWS := mustJoin(t, dialWS(t, w.port), m, "ws")
+		playBoth(t, w, byWT, byWS, "ws", "wt")
+		if _, err := dialWT(t, w.port, otherPin(t)); err == nil {
+			t.Error("a client pinning another certificate connected")
+		}
+		expectEnded(t, byWT, byWS)
+	})
+
+	t.Run("tcp-tls", func(t *testing.T) {
+		w := start(t, mockagent.Config{}, func(c *Config) { c.IdleAfter = wait })
+		pin := w.agent.CertSHA256()
+		m := w.allocate(t, "m1", 2*time.Second, "tls", "ws")
+		byTLS := mustJoin(t, mustDialTLS(t, w.port, pin), m, "tls")
+		byWS := mustJoin(t, dialWS(t, w.port), m, "ws")
+		playBoth(t, w, byTLS, byWS, "tls", "ws")
+		if c, err := dialTLS(t, w.port, otherPin(t)); err == nil {
+			c.close()
+			t.Error("a TLS client pinning another certificate connected")
+		}
+		expectEnded(t, byTLS, byWS)
+	})
+}
+
+// playBoth checks that both players see both dots, sorted by ID, and get their pongs, and that the agent heard both
+// joins.
+func playBoth(t *testing.T, w *web, a, b *peer, first, second string) {
+	t.Helper()
+	for _, p := range []*peer{a, b} {
+		if s := p.stateWith(2); s.Dots[0].ID != first || s.Dots[1].ID != second {
 			t.Errorf("%s: field %+v", p.name, s.Dots)
 		}
 		p.send(wire.Message{Type: wire.Ping, T: 7})
@@ -94,21 +127,71 @@ func TestWebGameTransports(t *testing.T) {
 		}
 	}
 	w.waitFor(t, "joined by both transports", func(o mockagent.Observations) bool { return len(o.Joins) == 2 })
+}
 
-	_, _, otherPin, err := mockwire.SlotCert()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := dialWT(t, w.port, otherPin); err == nil {
-		t.Error("a client pinning another certificate connected")
-	}
-
-	for _, p := range []*peer{byWT, byWS} {
+func expectEnded(t *testing.T, peers ...*peer) {
+	t.Helper()
+	for _, p := range peers {
 		if r := p.expect(wire.Ended); r.Reason != "max_duration" {
 			t.Errorf("%s: %+v, want ended", p.name, r)
 		}
 	}
 }
+
+// otherPin is the hash of a certificate the game does not serve.
+func otherPin(t *testing.T) string {
+	t.Helper()
+	_, _, pin, err := mockwire.SlotCert()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pin
+}
+
+// dialTLS connects by tcp-tls, accepting only the certificate whose SHA-256 is pin.
+func dialTLS(t *testing.T, port int, pin string) (*tlsClient, error) {
+	t.Helper()
+	d := &tls.Dialer{NetDialer: &net.Dialer{Timeout: wait}, Config: mockwire.ClientTLS(pin)}
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	c, err := d.DialContext(ctx, "tcp", "127.0.0.1:"+strconv.Itoa(port))
+	if err != nil {
+		return nil, err
+	}
+	tc := &tlsClient{c: c, r: bufio.NewReader(c)}
+	t.Cleanup(tc.close)
+	return tc, nil
+}
+
+func mustDialTLS(t *testing.T, port int, pin string) messages {
+	t.Helper()
+	c, err := dialTLS(t, port, pin)
+	if err != nil {
+		t.Fatalf("tcp-tls pinned to %.8s: %v", pin, err)
+	}
+	return c
+}
+
+type tlsClient struct {
+	c net.Conn
+	r *bufio.Reader
+}
+
+func (c *tlsClient) send(m wire.Message) error {
+	_, err := c.c.Write(append(wire.Encode(m), '\n'))
+	return err
+}
+
+func (c *tlsClient) recv(within time.Duration) (wire.Message, error) {
+	_ = c.c.SetReadDeadline(time.Now().Add(within))
+	line, err := c.r.ReadBytes('\n')
+	if err != nil {
+		return wire.Message{}, err
+	}
+	return wire.Decode(line)
+}
+
+func (c *tlsClient) close() { _ = c.c.Close() }
 
 // TestCertRotation: the game serves the certificate files the agent writes, without restarting: a pair that appears
 // after the game started; cert.next.pem only once it has existed for NextCertAfter; the promoted pair after that.
