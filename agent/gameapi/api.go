@@ -52,6 +52,7 @@ func (h *server) Hello(_ context.Context, req agentapi.HelloRequestObject) (agen
 	lost := s.held()
 	s.helloed, s.level0, s.level, s.gameReady, s.awaitExit = true, false, level, false, false
 	s.restart, s.lastBeat, s.tripped = false, time.Time{}, false
+	s.adopting = false // the matches taken back after a restart end below with the rest
 	heartbeat := s.tun.heartbeat
 	s.mu.Unlock()
 	for _, id := range lost {
@@ -59,7 +60,7 @@ func (h *server) Hello(_ context.Context, req agentapi.HelloRequestObject) (agen
 	}
 	_ = s.flagFile(restartFile, false, "")
 	s.cfg.Log.Info("the game said hello", "level", level, "capabilities", accepted)
-	s.cfg.Changed()
+	s.changed()
 	sp := secretPath
 	return agentapi.Hello200JSONResponse{SlotId: s.cfg.SlotID, Contract: testkit.Contract, Level: level,
 		Accepted: accepted, HeartbeatMs: int(heartbeat / time.Millisecond), SecretPath: &sp}, nil
@@ -84,7 +85,7 @@ func (h *server) Ready(_ context.Context, req agentapi.ReadyRequestObject) (agen
 	h.s.mu.Lock()
 	h.s.gameReady = true
 	h.s.mu.Unlock()
-	h.s.cfg.Changed()
+	h.s.changed()
 	return agentapi.Ready204Response{}, nil
 }
 
@@ -102,7 +103,11 @@ func (h *server) GetAllocation(ctx context.Context, req agentapi.GetAllocationRe
 		if len(s.pending) > 0 {
 			m := s.pending[0]
 			s.pending = s.pending[1:]
+			if h := s.matches[m.MatchId]; h != nil {
+				h.taken = true
+			}
 			s.mu.Unlock()
+			s.save()
 			return agentapi.GetAllocation200JSONResponse(m), nil
 		}
 		offered := s.offered
@@ -117,18 +122,34 @@ func (h *server) GetAllocation(ctx context.Context, req agentapi.GetAllocationRe
 	}
 }
 
-// Heartbeat keeps the watchdog quiet, records each match's players, and returns the drain and restart flags.
+// Heartbeat keeps the watchdog quiet, records each match's players, and returns the drain and restart flags. The
+// first heartbeat after the agent restarted also settles the matches it took back (contract 1.1): those it does not
+// list end with reason AgentRestarted.
 func (h *server) Heartbeat(_ context.Context, req agentapi.HeartbeatRequestObject) (agentapi.HeartbeatResponseObject, error) {
 	s := h.s
 	s.mu.Lock()
 	s.lastBeat, s.tripped = s.cfg.Now(), false
+	listed := map[string]bool{}
 	for _, l := range req.Body.Matches {
+		listed[l.MatchId] = true
 		if m := s.matches[l.MatchId]; m != nil {
 			m.players = l.Players
 		}
 	}
+	adopting := s.adopting
+	gone := s.adopt(listed)
 	reply := agentapi.Heartbeat200JSONResponse{Drain: s.drain, Restart: s.restart}
 	s.mu.Unlock()
+	if !adopting {
+		return reply, nil
+	}
+	if len(gone) > 0 {
+		s.cfg.Log.Info("matches the game no longer holds after the agent's restart", "matches", gone)
+	}
+	for _, id := range gone {
+		s.end(id, AgentRestarted, 0, nil, "")
+	}
+	s.changed()
 	return reply, nil
 }
 

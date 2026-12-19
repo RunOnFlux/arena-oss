@@ -13,7 +13,9 @@
 //
 // Its second part (T04) is the game side, in gameapi: the agent API on :7070, matches from slot.<id>.allocate,
 // control commands from slot.<id>.control, the slot config from slot.<id>.config, and match events on
-// slot.<id>.match (arena plan P1.2 D20–D23).
+// slot.<id>.match (arena plan P1.2 D20–D23). The matches it holds are kept in its state folder, so that an agent
+// that restarts announces them again from its first announce and re-adopts those the game still holds (arena plan
+// P2.3 T30, D29; contract 1.1).
 //
 // The subjects are arena's (api/nats/subjects.yaml); the payloads are in natsapi.
 package agent

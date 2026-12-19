@@ -29,6 +29,7 @@ const (
 func (a *Agent) newSlot() (*gameapi.Slot, error) {
 	gc := a.cfg.Game
 	gc.SlotID, gc.DataDir, gc.GameHost, gc.Log = a.cfg.SlotID, a.cfg.GameDir, a.cfg.GameHost, a.cfg.Log
+	gc.StateDir = a.cfg.StateDir // the matches it holds, re-adopted after a restart (arena plan P2.3 T30)
 	for i, p := range a.cfg.PublicPorts {
 		gc.Ports = append(gc.Ports, gameapi.Port{Public: p, Container: a.cfg.GamePorts[i]})
 	}

@@ -37,6 +37,9 @@ type DriverConfig struct {
 	HeartbeatMs int
 	// GameUID and GameGID own .arena/ (plan P1.2 D16).
 	GameUID, GameGID int
+	// StateDir, when set, is where the agent keeps the matches it holds, as in a slot, so a driver-mode agent that
+	// restarts re-adopts them too (arena plan P2.3 T30); the conformance suite restarts it during a match.
+	StateDir string
 	// APIAddr serves the agent API, DriverAddr the driver API (loopback only).
 	APIAddr, DriverAddr string
 	Log                 *slog.Logger
@@ -67,7 +70,7 @@ func ServeDriver(ctx context.Context, c DriverConfig) error {
 	if err != nil {
 		return err
 	}
-	slot, err := gameapi.New(gameapi.Config{SlotID: c.SlotID, DataDir: c.GameDir, GameHost: c.GameHost, Ports: c.Ports,
+	slot, err := gameapi.New(gameapi.Config{SlotID: c.SlotID, DataDir: c.GameDir, StateDir: c.StateDir, GameHost: c.GameHost, Ports: c.Ports,
 		HeartbeatEvery: time.Duration(c.HeartbeatMs) * time.Millisecond, Log: c.Log,
 		Keys: func(_ context.Context, kid string) (json.RawMessage, bool) { return raw, kid == driverKid },
 		Events: func(e *natsapi.MatchEvent) {

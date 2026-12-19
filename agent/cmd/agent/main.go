@@ -8,7 +8,8 @@
 //
 // For the conformance suite (arena plan P1.2 T04) it also runs the commands of the suite's mock agent:
 //
-//	agent serve [-slot ID] [-data DIR] [-heartbeat-ms N] [-game-uid N] [-game-gid N] [-agent ADDR] [-driver ADDR]
+//	agent serve [-slot ID] [-data DIR] [-state DIR] [-heartbeat-ms N] [-game-uid N] [-game-gid N] [-agent ADDR]
+//	            [-driver ADDR]
 //	agent pipe ADDR
 //	agent listening
 //
@@ -92,6 +93,7 @@ func serve(ctx context.Context, args []string, log *slog.Logger) error {
 	fs.StringVar(&c.APIAddr, "agent", ":7070", "agent API address (plan P1.2 D1: 7070, not published)")
 	fs.StringVar(&c.DriverAddr, "driver", "127.0.0.1:7090", "driver API address, on loopback")
 	fs.StringVar(&c.GameDir, "data", "/game", "the game's volume as the agent sees it")
+	fs.StringVar(&c.StateDir, "state", "/var/lib/agent", "where the agent keeps the matches it holds across a restart (empty: nowhere)")
 	fs.StringVar(&c.SlotID, "slot", "slot-driver", "slot ID")
 	fs.IntVar(&c.HeartbeatMs, "heartbeat-ms", 0, "heartbeat interval asked for in the hello reply (default 5000)")
 	fs.IntVar(&c.GameUID, "game-uid", 0, "the game's user, who owns .arena/")
