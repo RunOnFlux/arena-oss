@@ -18,7 +18,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"reflect"
 	"strconv"
 	"strings"
 	"syscall"
@@ -78,34 +77,10 @@ func config() (mockgame.Config, error) {
 		}
 		cfg.MatchDuration = d
 	}
-	err := misbehave(&cfg.Misbehave, os.Getenv("MOCKGAME_MISBEHAVE"))
-	return cfg, err
-}
-
-// misbehave sets the Misbehaviour fields named in spec: "NoConfirm,ConfirmDelay=5s".
-func misbehave(m *mockgame.Misbehaviour, spec string) error {
-	v := reflect.ValueOf(m).Elem()
-	for item := range strings.SplitSeq(spec, ",") {
-		if item = strings.TrimSpace(item); item == "" {
-			continue
-		}
-		name, value, hasValue := strings.Cut(item, "=")
-		f := v.FieldByName(name)
-		if !f.IsValid() {
-			return fmt.Errorf("MOCKGAME_MISBEHAVE: no misbehaviour %q", name)
-		}
-		switch {
-		case f.Kind() == reflect.Bool && !hasValue:
-			f.SetBool(true)
-		case f.Type() == reflect.TypeFor[time.Duration]() && hasValue:
-			d, err := time.ParseDuration(value)
-			if err != nil {
-				return fmt.Errorf("MOCKGAME_MISBEHAVE %s: %w", name, err)
-			}
-			f.SetInt(int64(d))
-		default:
-			return fmt.Errorf("MOCKGAME_MISBEHAVE: %q takes %s", name, f.Type())
-		}
+	m, err := mockgame.ParseMisbehaviour(os.Getenv("MOCKGAME_MISBEHAVE"))
+	if err != nil {
+		return cfg, fmt.Errorf("MOCKGAME_MISBEHAVE: %w", err)
 	}
-	return nil
+	cfg.Misbehave = m
+	return cfg, nil
 }
