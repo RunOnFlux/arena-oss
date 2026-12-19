@@ -109,8 +109,7 @@ func readopt(t *testing.T, restartGame bool, duration time.Duration, endReason s
 
 	stop() // the agent's container stops
 	if restartGame {
-		stopGame()
-		game()
+		stopGame() // and the game's process too; its successor starts below, once the agent is back
 	}
 	_ = announces.Unsubscribe()
 	announces, _ = nc.SubscribeSync("slot.s1.announce")
@@ -125,6 +124,9 @@ func readopt(t *testing.T, restartGame bool, duration time.Duration, endReason s
 	first := nextAnnounce(t, announces)
 	if ms := first.GetGame().GetMatches(); len(ms) != 1 || ms[0].GetMatchId() != "m1" || !ms[0].GetConfirmed() {
 		t.Fatalf("first announce after the restart holds %v, want m1 confirmed", ms)
+	}
+	if restartGame {
+		game()
 	}
 	e := nextEvent(t, events)
 	if e.GetEnded().GetReason() != endReason {
