@@ -396,6 +396,40 @@ func TestWebGame(t *testing.T) {
 		}
 	})
 
+	// Seats given after the start (contract 1.2): the players in the match are told of a late joiner, who joins with
+	// the new seat and is seen by all; a player who left and is given their seat again is told as a rejoin and gets
+	// their dot back where it was.
+	t.Run("a late seat and a rejoin", func(t *testing.T) {
+		w := start(t, mockagent.Config{}, func(c *Config) { c.IdleAfter = wait })
+		m := w.allocate(t, "m1", time.Minute, "a")
+		a := mustJoin(t, dialWS(t, w.port), m, "a")
+		late := agentapi.Player{PlayerId: "b", Seat: mockagent.Seat("m1", "b")}
+		if err := w.agent.AddSeats("m1", []agentapi.Player{late}, false); err != nil {
+			t.Fatal(err)
+		}
+		if n := a.expect(wire.Seat); n.PlayerID != "b" || n.Rejoin || n.MatchID != "m1" {
+			t.Fatalf("a was told %+v, want b's late seat", n)
+		}
+		m.Players = append(m.Players, late)
+		b := mustJoin(t, dialWS(t, w.port), m, "b")
+		was, _ := dot(a.stateWith(2), "b")
+		if s := b.stateWith(2); len(s.Dots) != 2 {
+			t.Fatalf("b sees %+v", s.Dots)
+		}
+		b.rw.close()
+		w.waitFor(t, "b left", func(o mockagent.Observations) bool { return len(o.Lefts) == 1 })
+		if err := w.agent.AddSeats("m1", []agentapi.Player{late}, true); err != nil {
+			t.Fatal(err)
+		}
+		if n := a.expect(wire.Seat); n.PlayerID != "b" || !n.Rejoin {
+			t.Fatalf("a was told %+v, want b's rejoin", n)
+		}
+		mustJoin(t, dialWS(t, w.port), m, "b")
+		if now, ok := dot(a.stateWith(2), "b"); !ok || now.X != was.X || now.Y != was.Y {
+			t.Errorf("b's dot %+v after the rejoin, was %+v", now, was)
+		}
+	})
+
 	// When the agent answers match/ended with exit, the game exits 0.
 	t.Run("exit after the match", func(t *testing.T) {
 		w := start(t, mockagent.Config{Next: agentapi.Exit})

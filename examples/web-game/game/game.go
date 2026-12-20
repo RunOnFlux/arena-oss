@@ -5,7 +5,8 @@
 //   - game.go (this file): the contract's loop and the match. Listen, say hello to the agent at AGENT_URL, send
 //     heartbeats and report ready; wait for a match, confirm it, admit each player whose seat the agent accepts; move
 //     the dots TickHz times a second and send every player the field; end the match when every player has left, or
-//     at maxDurationS, report it and take the next match in memory, or exit.
+//     at maxDurationS, report it and take the next match in memory, or exit. During a match it reads the seats given
+//     after the start (contract 1.2: late joiners and rejoins) and tells the players who is coming.
 //   - transport.go: the one container port (7001) serves WebSocket at /play and TLS (tcp-tls) on its TCP side, told
 //     apart by the first byte, and WebTransport (HTTP/3) at /play on its UDP side. A player's connection is a conn,
 //     whatever carries it.
@@ -34,7 +35,7 @@ import (
 // The game's fixed settings. Its container port is part of the image, as any game's is: the build declares it
 // (Architecture › Build settings), fleet maps it to a public port, and players learn that one from their assignment.
 const (
-	contractVersion = "1.1"
+	contractVersion = "1.2"
 	allocationWait  = 30                    // seconds per long-poll, as in the contract's examples
 	retryEvery      = time.Second           // while the agent is not reachable yet
 	tickEvery       = 50 * time.Millisecond // 20 ticks a second: each moves the dots and sends the field
@@ -88,10 +89,11 @@ type room struct {
 	match   agentapi.MatchContext
 	players map[string]*player // admitted, by player ID
 	tick    int64
-	empty   chan struct{} // closed when the last admitted player has left
-	emptied bool          // empty is closed, or about to be
-	ended   chan struct{} // closed when the match is over: every session sends ended and hangs up
-	reason  string        // why it ended, set before ended is closed
+	empty   chan struct{}       // closed when the last admitted player has left
+	emptied bool                // empty is closed, or about to be
+	ended   chan struct{}       // closed when the match is over: every session sends ended and hangs up
+	reason  string              // why it ended, set before ended is closed
+	left    map[string]wire.Dot // where each player who left was, so one who rejoins gets their dot back
 }
 
 // player is an admitted player. Its fields other than out and replaced are guarded by game.mu.
@@ -235,7 +237,8 @@ func (g *game) heartbeats(ctx context.Context, every time.Duration) {
 
 // play runs one match, ticking until it ends, and returns what the agent says to do next.
 func (g *game) play(ctx context.Context, m agentapi.MatchContext) (agentapi.MatchEndedReplyNext, error) {
-	r := &room{match: m, players: map[string]*player{}, empty: make(chan struct{}), ended: make(chan struct{})}
+	r := &room{match: m, players: map[string]*player{}, empty: make(chan struct{}), ended: make(chan struct{}),
+		left: map[string]wire.Dot{}}
 	g.mu.Lock()
 	g.room = r
 	g.mu.Unlock()
@@ -244,6 +247,9 @@ func (g *game) play(ctx context.Context, m agentapi.MatchContext) (agentapi.Matc
 		return "", err
 	}
 	g.cfg.Log.Info("match", "id", m.MatchId, "players", len(m.Players), "publicPort", m.Port)
+	seatsCtx, stopSeats := context.WithCancel(ctx)
+	defer stopSeats()
+	go g.seats(seatsCtx, r)
 
 	// The contract's rule: a match ends no later than maxDurationS after allocatedAt.
 	deadline := time.NewTimer(time.Until(m.AllocatedAt.Add(time.Duration(m.MaxDurationS) * time.Second)))
@@ -394,6 +400,9 @@ func (g *game) join(ctx context.Context, msg wire.Message, transport string) (*r
 	if old := r.players[p.id]; old != nil { // a page reloaded before its old connection was noticed gone
 		p.x, p.y = old.x, old.y
 		close(old.replaced)
+	} else if d, ok := r.left[p.id]; ok { // back after leaving: the dot where it was
+		p.x, p.y = d.X, d.Y
+		delete(r.left, p.id)
 	}
 	r.players[p.id] = p
 	g.cfg.Log.Info("player joined", "player", p.id, "transport", transport)
@@ -421,6 +430,7 @@ func (g *game) leave(ctx context.Context, r *room, p *player) {
 		return
 	}
 	delete(r.players, p.id)
+	r.left[p.id] = wire.Dot{ID: p.id, X: p.x, Y: p.y}
 	last := len(r.players) == 0 && !r.emptied
 	r.emptied = r.emptied || last
 	g.mu.Unlock()
@@ -431,6 +441,39 @@ func (g *game) leave(ctx context.Context, r *room, p *player) {
 	}
 	if last { // only after players/left, so the agent hears the player leave before the match ends
 		close(r.empty)
+	}
+}
+
+// seats reads the seats given in the match after its start (contract 1.2, GET /v1/match/seats) until ctx ends or the
+// agent no longer holds the match, and tells every player who is coming: a late joiner, or a player rejoining. The
+// player itself is admitted as any other, by its seat at players/joined; an agent before contract 1.2 answers 404 at
+// once, and the game then plays on without the news.
+func (g *game) seats(ctx context.Context, r *room) {
+	after := 0
+	for ctx.Err() == nil {
+		wait := g.cfg.AllocationWait
+		resp, err := g.agent.GetSeatsWithResponse(ctx, &agentapi.GetSeatsParams{MatchId: r.match.MatchId, After: &after, Wait: &wait})
+		switch {
+		case err != nil:
+			if sleep(ctx, g.cfg.RetryEvery) != nil {
+				return
+			}
+			continue
+		case resp.StatusCode() == http.StatusNotFound:
+			return
+		case resp.JSON200 == nil: // 204: none came; ask again
+			continue
+		}
+		for _, s := range resp.JSON200.Seats {
+			g.cfg.Log.Info("seat given", "match", r.match.MatchId, "player", s.Player.PlayerId, "rejoin", s.Rejoin)
+			msg := wire.Message{Type: wire.Seat, MatchID: r.match.MatchId, PlayerID: s.Player.PlayerId, Rejoin: s.Rejoin}
+			g.mu.Lock()
+			for _, p := range r.players {
+				p.post(msg)
+			}
+			g.mu.Unlock()
+		}
+		after = resp.JSON200.Next
 	}
 }
 

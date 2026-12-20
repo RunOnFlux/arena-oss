@@ -5,7 +5,9 @@
 //  3. queue a ticket (POST /v1/matchmaking/tickets with the player's token) and poll it until HOST_ASSIGNED;
 //  4. read the assignment: the game server's addresses, its certificate's hashes and this player's seat;
 //  5. connect straight to the game server: WebTransport pinned by the hash first, else WebSocket (ws://);
-//  6. join with the seat and play: the arrow keys or WASD move your dot; the field arrives 20 times a second.
+//  6. join with the seat and play: the arrow keys or WASD move your dot; the field arrives 20 times a second. A
+//     ticket may join a match already running (late join) or give you your seat back (rejoin): the ticket says which,
+//     and the game tells the players in the match who is coming.
 //
 // ?transport=ws or ?transport=webtransport in the page's URL forces one transport.
 "use strict";
@@ -67,7 +69,7 @@ async function findMatch(tokens) {
     await sleep(POLL_MS);
     ({ ticket } = await call("GET", `/v1/matchmaking/tickets/${ticket.ticketId}`, tokens.accessToken));
   }
-  return ticket.assignment;
+  return ticket; // its assignment, and joined: "late_join", "rejoin" or nothing for a new match
 }
 
 // 4. The assignment, read in this one place. Its transports: webtransport (url, certSha256 and, around a certificate
@@ -221,6 +223,7 @@ function run(conn, joined) {
       if (m.type === "state") draw(canvas, m.dots || [], joined.playerId);
       if (m.type === "pong") show("rtt", `${(performance.now() - m.t).toFixed(1)} ms`);
       if (m.type === "ended") finish(`The match is over (${m.reason}). Press Play for another.`);
+      if (m.type === "seat") show("news", m.rejoin ? `${m.playerId} is coming back` : `${m.playerId} is joining late`);
     };
     conn.onclose = () => finish("Disconnected from the game server. Press Play to try again.");
   });
@@ -253,8 +256,10 @@ $("play").addEventListener("click", async () => {
     show("status", "Signing in...");
     const tokens = await signIn();
     show("status", "Looking for players...");
-    const options = connectOptions(await findMatch(tokens), tokens.playerId);
-    show("status", "Connecting to the game server...");
+    const ticket = await findMatch(tokens);
+    const options = connectOptions(ticket.assignment, tokens.playerId);
+    const joining = { late_join: "Joining a match in progress...", rejoin: "Back to your match..." }[ticket.joined];
+    show("status", joining || "Connecting to the game server...");
     await play(options);
   } catch (e) {
     show("status", `Error: ${e.message}`);

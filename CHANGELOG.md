@@ -17,5 +17,9 @@ keeps working unchanged, and an agent before 0.8.0 keeps working with an Arena t
   match. `mockgame` reads them and simulates the late player's join; `Misbehaviour.IgnoreSeats` fails item 11.
 - **Agent 0.8.0** answers `slot.<id>.seats` (`AddSeatsRequest`, `AddSeatsReply`), keeps the seats with its match
   across its own restart, serves them to the game, and reports a player's leave as `MatchEvent.left`.
+- **Web game example:** speaks contract 1.2: it reads the seats given during its match and tells its players who is
+  joining late or coming back (the players' protocol's `seat` message), gives a rejoining player their dot back, and
+  its page says when a ticket joined a match in progress (`joined: late_join`) or gave the seat back (`rejoin`). The
+  echo game stays at contract 1.1, as a game unaware of 1.2.
 - **Testkit:** `mockagent.Agent.AddSeats`, the driver's `POST /seats` and `Remote.AddSeats`, and
   `Observations.SeatReads`.

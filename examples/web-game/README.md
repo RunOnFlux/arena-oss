@@ -28,6 +28,7 @@ own game, with the guides in [`docs/`](../../docs) ([game server](../../docs/gam
 | Admit a player only with a seat the agent accepts | `POST /v1/players/joined` | `join` |
 | Move the dots and send the field 20 times a second | none | `step` |
 | Report a player who hung up or went silent for 10 s | `POST /v1/players/left` | `session`, `leave` |
+| Tell the players of a late joiner or a rejoin (contract 1.2), and give a rejoining player their dot back | `GET /v1/match/seats` | `seats`, `join` |
 | End the match when everyone left, or by `maxDurationS` after `allocatedAt` | `POST /v1/match/ended` | `play` |
 | Take the next match in memory (`reset`), or exit with code 0 (`exit`, `restart`) | the reply to `match/ended` | `Run` |
 
@@ -64,10 +65,12 @@ game, only that the game asks the agent about each player's seat.
 | game | `{"type":"state","tick":42,"dots":[{"id":"p1","x":120.5,"y":80}]}` | Every dot, after each tick |
 | player | `{"type":"ping","t":1234.5}` | Any value of the player's clock; also keeps the player in the match (silent for 10 s has left) |
 | game | `{"type":"pong","t":1234.5}` | The same `t`: now minus `t` is the round trip |
+| game | `{"type":"seat","matchId":"m1","playerId":"p2","rejoin":false}` | A seat was given in the running match: to a late joiner, or with `rejoin` to a player coming back |
 | game | `{"type":"ended","matchId":"m1","reason":"max_duration"}` | The match is over; the game hangs up |
 
 A player leaves by hanging up. A player who joins again on a new connection (a reloaded page) keeps its seat and its
-dot, and the old connection is dropped.
+dot, and the old connection is dropped. A player who left and comes back with the seat Arena gave again (a rejoin)
+finds their dot where it was.
 
 ## The certificate
 
@@ -114,7 +117,9 @@ web-game -page :8080 -api https://api.example.com -client-key ck_... [-queue def
    rotation) and the `ws` entry (`url`);
 4. connects by WebTransport, pinned by the hashes, if the browser has it and the page is a secure context (an
    `https://` page or `http://localhost`); otherwise, or when WebTransport does not connect within 4 s, by `ws://`;
-5. joins with the seat, retrying while the answer is `no_match`, and plays. It shows the transport and the round trip.
+5. joins with the seat, retrying while the answer is `no_match`, and plays. It shows the transport and the round trip,
+   says when the ticket joined a match in progress (`"joined": "late_join"`) or gave the player their seat back
+   (`"rejoin"`), and shows the game's news of other players joining late or coming back.
 
 `?transport=ws` or `?transport=webtransport` in the page's URL forces one transport.
 
@@ -131,7 +136,7 @@ go test ./examples/web-game/...
 
 | Test | What |
 | --- | --- |
-| `TestWebGame/*` | Seats, the field to every player, a leave, a silent player, the end at `maxDurationS`, the next match, a rejoin, exit |
+| `TestWebGame/*` | Seats, the field to every player, a leave, a silent player, the end at `maxDurationS`, the next match, a reconnect, a late seat and a rejoin (contract 1.2), exit |
 | `TestWebGameTransports/*` | Go clients pinning the hash play over WebTransport, and over TLS on TCP, each with one over WebSocket in the same match; a wrong hash does not connect |
 | `TestCertRotation` | A certificate that appears after the start, the next one served only after its wait, the promoted one |
 | `TestPageServes` | The page, its script and `config.json` |

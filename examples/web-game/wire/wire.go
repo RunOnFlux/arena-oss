@@ -27,6 +27,9 @@ const (
 	Pong = "pong"
 	// Ended tells a player the match is over, with a Reason; the game then hangs up (game → player).
 	Ended = "ended"
+	// Seat tells the players that a seat was given in their running match (Arena Contract 1.2): to PlayerID, a late
+	// joiner, or with Rejoin to a player coming back to the seat they held (game → every player).
+	Seat = "seat"
 )
 
 // Reasons the game refuses a player with, besides the agent's own (bad_signature, expired, ...).
@@ -47,10 +50,12 @@ type Message struct {
 	Type string `json:"type"`
 	// join, joined, ended
 	MatchID  string `json:"matchId,omitempty"`
-	PlayerID string `json:"playerId,omitempty"` // join; joined: the player admitted
+	PlayerID string `json:"playerId,omitempty"` // join; joined: the player admitted; seat: the player given it
 	Seat     string `json:"seat,omitempty"`     // join
 	// refused, ended
 	Reason string `json:"reason,omitempty"`
+	// seat: the player is coming back to their own seat
+	Rejoin bool `json:"rejoin,omitempty"`
 	// joined: the field's size, and how many states a second follow
 	Width  int `json:"width,omitempty"`
 	Height int `json:"height,omitempty"`
