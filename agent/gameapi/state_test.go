@@ -3,6 +3,7 @@ package gameapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -413,19 +414,51 @@ func TestReadoptMatches(t *testing.T) {
 			t.Fatalf("%v, want confirmed", e)
 		}
 	})
-	t.Run("drain", func(t *testing.T) {
+	// A drain is fleet's to say again after a restart (arena plan P2.2 Q17, the owner's answer, 2026-12-20): the
+	// agent keeps the match, takes no new one until fleet's config arrives, and drains only when fleet says so. A file
+	// an older agent wrote with the drain in it is read, and its drain ignored.
+	t.Run("drain-not-restored", func(t *testing.T) {
 		r, g, _ := running(t, "m1", time.Now())
 		if err := r.slot().SetDrain(true); err != nil {
 			t.Fatal(err)
 		}
 		r.crash()
+		path := filepath.Join(r.state, stateFile)
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var raw map[string]any
+		if err := json.Unmarshal(b, &raw); err != nil {
+			t.Fatal(err)
+		}
+		raw["game"].(map[string]any)["drain"] = true // as an older agent wrote it
+		if b, err = json.Marshal(raw); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
 		s := r.start()
-		if reply := g.beat("m1"); !reply.Drain {
-			t.Error("the drain was forgotten in the restart")
+		if reply := g.beat("m1"); reply.Drain {
+			t.Error("the drain was restored: fleet's word decides after a restart")
+		}
+		if _, err := os.Stat(filepath.Join(r.dir, ".arena", drainFile)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the old drain flag is still in the game's volume: %v", err)
+		}
+		st := s.State()
+		if st.GetReady() || st.GetDraining() || len(st.GetMatches()) != 1 {
+			t.Errorf("state %v before fleet's config, want m1 held, not ready, not draining", st)
+		}
+		if _, reason := s.Allocate(r.match("m2", 600, time.Now())); reason != NoConfig {
+			t.Errorf("a match before fleet's config: %q, want %s", reason, NoConfig)
 		}
 		r.apply()
-		if st := s.State(); st.GetReady() || !st.GetDraining() {
-			t.Errorf("state %v, want draining", st)
+		if err := s.SetDrain(true); err != nil { // fleet drains it again
+			t.Fatal(err)
+		}
+		if reply := g.beat("m1"); !reply.Drain || !s.State().GetDraining() {
+			t.Errorf("fleet's drain after the restart not in force: %v", s.State())
 		}
 	})
 	t.Run("level0", func(t *testing.T) {
@@ -447,10 +480,20 @@ func TestReadoptMatches(t *testing.T) {
 		if e := r.event("m1"); e.GetConfirmed() == nil {
 			t.Fatalf("%v, want confirmed", e)
 		}
+		if err := r.slot().SetDrain(true); err != nil { // fleet drains it; its drain is not kept (P2.2 Q17)
+			t.Fatal(err)
+		}
 		r.crash()
 		s := r.start()
 		if !held(s.State(), "m1") {
 			t.Fatalf("state %v, want m1 held", s.State())
+		}
+		r.apply() // fleet's config, without a drain until fleet says so again
+		if st := s.State(); st.GetReady() || st.GetDraining() {
+			t.Errorf("state %v, want not ready while its level 0 match is held, and not draining", st)
+		}
+		if _, reason := s.Allocate(r.match("m2", 600, time.Now())); reason == "" {
+			t.Error("a level 0 game holding a match took another")
 		}
 		r.quiet("m1", 300*time.Millisecond) // no heartbeat needed at level 0
 		if err := os.WriteFile(filepath.Join(r.dir, ".arena", "ended"), []byte(`{"winner":"p1"}`), 0o600); err != nil {

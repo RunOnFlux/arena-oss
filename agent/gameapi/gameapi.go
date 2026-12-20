@@ -212,6 +212,10 @@ func New(cfg Config) (*Slot, error) {
 	s := &Slot{cfg: cfg, started: cfg.Now(), root: root, matches: map[string]*match{}, offered: make(chan struct{}),
 		tun: cfg.tunables()}
 	s.restore()
+	// The drain flag a previous agent left for the game is not in force until fleet says so again (P2.2 Q17).
+	if err := s.flagFile(drainFile, false, ""); err != nil {
+		cfg.Log.Warn("gameapi: the old drain flag was not removed", "err", err)
+	}
 	s.logs = newLogs(s)
 	s.handler = agentapi.HandlerFromMuxWithBaseURL(agentapi.NewStrictHandler(&server{s: s}, nil), http.NewServeMux(), "/v1")
 	return s, nil

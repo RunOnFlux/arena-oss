@@ -73,8 +73,10 @@ type savedGame struct {
 	Level0    bool `json:"level0"`
 	GameReady bool `json:"gameReady"`
 	AwaitExit bool `json:"awaitExit"`
-	Drain     bool `json:"drain"`
-	Restart   bool `json:"restart"`
+	// Drain is read from older files and ignored: after a restart the slot drains only when fleet says so again
+	// (arena plan P2.2 Q17, the owner's answer, 2026-12-20). It is no longer written.
+	Drain   bool `json:"drain,omitempty"`
+	Restart bool `json:"restart"`
 }
 
 // savedMatch is one match the slot holds: its context (its players and allocatedAt, its start, among them), whether
@@ -137,7 +139,7 @@ func (s *Slot) save() {
 func (s *Slot) snapshot() savedState {
 	st := savedState{Format: stateFormat, SlotID: s.cfg.SlotID, SavedAt: s.cfg.Now().UTC(), Seq: s.seq,
 		Game: savedGame{Helloed: s.helloed, Level: s.level, Level0: s.level0, GameReady: s.gameReady,
-			AwaitExit: s.awaitExit, Drain: s.drain, Restart: s.restart}, Matches: []savedMatch{}}
+			AwaitExit: s.awaitExit, Restart: s.restart}, Matches: []savedMatch{}}
 	if s.sc != nil {
 		st.SlotConfig, _ = proto.Marshal(s.sc)
 	}
@@ -220,7 +222,10 @@ func (s *Slot) restore() {
 	}
 	g := st.Game
 	s.seq, s.helloed, s.level, s.level0, s.gameReady = st.Seq, g.Helloed, g.Level, g.Level0, g.GameReady
-	s.awaitExit, s.drain, s.restart = g.AwaitExit, g.Drain, g.Restart
+	// A saved drain (g.Drain, older files) is not restored: fleet's word decides, and fleet tells a slot it drains
+	// again when its agent announces undrained (arena plan P2.2 Q17). A move's redeployed agent keeps its volume and
+	// must start undrained (P1.3 F34, D58).
+	s.awaitExit, s.restart = g.AwaitExit, g.Restart
 	s.restoredAt = s.cfg.Now()
 	verify := !s.level0 // a level 0 game sends no heartbeat to check its match against
 	var ids []string
