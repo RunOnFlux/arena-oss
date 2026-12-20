@@ -9,6 +9,9 @@ Arena Contract 1.2 and the agent 0.8.0 (arena plan P2.3 T06, Q16). Additive: a g
 keeps working unchanged, and an agent before 0.8.0 keeps working with an Arena that gives seats after a match starts
 (its game is not told of them, but admits the players by their seats).
 
+- **The sample web game's image is `webgame-0.2.0`** (and `webgame-client-0.2.0`): late joiners, rejoins, the mode picker
+  and the map vote below. Image tags are never moved, so 0.1.0 stays as it was.
+
 - **Contract 1.2, seats after the start.** `GET /v1/match/seats?matchId&after&wait` long-polls the seats given in a
   running match: a late joiner (a queue with late join, backfill) or a player who left and rejoins (a queue with a
   rejoin window, `rejoin: true`), each with the player's `team`, `partyId` and `attrs`. `MatchSeats`, `SeatNotice`

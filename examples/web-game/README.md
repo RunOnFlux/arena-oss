@@ -157,8 +157,8 @@ arguments only, none for the game server on a slot, or `-page :8080 -api <api> -
 
 ```sh
 make build image-webgame image-mockagent
-bin/arena contract test --image arena:webgame-0.1.0 --agent-image arena:mockagent-<version> --ports 7001/both \
-  --client-image arena:webgame-client-0.1.0 [--client-env WEBGAME_TRANSPORT=ws|tcp-tls]
+bin/arena contract test --image arena:webgame-0.2.0 --agent-image arena:mockagent-<version> --ports 7001/both \
+  --client-image arena:webgame-client-0.2.0 [--client-env WEBGAME_TRANSPORT=ws|tcp-tls]
 ```
 
 The test client reads `GAME_HOST`, `GAME_PORT`, `MATCH_ID`, `PLAYER_ID`, `SEAT` and `SLOT_CERT_SHA256` from the
