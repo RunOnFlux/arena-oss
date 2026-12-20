@@ -219,6 +219,9 @@ func TestLauncher(t *testing.T) {
 		if len(procsOf(t, 210001)) == 0 {
 			t.Fatal("no process of the tenancy's user")
 		}
+		if l := a.stdout(t); l != "ready" {
+			t.Fatalf("first line %q", l)
+		}
 		stop := desired(2)
 		stop.Action = ActionStop
 		a.desired <- stop

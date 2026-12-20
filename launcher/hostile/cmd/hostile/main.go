@@ -19,7 +19,7 @@
 //	hostile daemon                 leaves a detached process that ignores SIGTERM, then sleeps
 //	hostile zombies                leaves zombies and orphans, then sleeps
 //	hostile ignore-term            ignores SIGTERM and sleeps
-//	hostile sleep                  sleeps; SIGTERM ends it with code 0
+//	hostile sleep                  prints "ready" and sleeps; SIGTERM ends it with code 0
 //	hostile exit <code>            exits at once with code
 //	hostile hold <seconds>         sleeps that long, then exits 0
 package main
@@ -355,6 +355,7 @@ func zombies() {
 func sleepUntilTerm() {
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, syscall.SIGTERM)
+	fmt.Println("ready") // a test stops the game only after this, so SIGTERM finds the handler
 	<-c
 	os.Exit(0)
 }
