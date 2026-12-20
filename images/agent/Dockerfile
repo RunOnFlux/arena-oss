@@ -13,6 +13,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 COPY agent/ agent/
 COPY contract/agentapi/ contract/agentapi/
+COPY contract/conformance/ contract/conformance/
 COPY contract/controlapi/ contract/controlapi/
 COPY contract/testkit/ contract/testkit/
 RUN CGO_ENABLED=0 GOTOOLCHAIN=local go test ./agent/jointoken/ \
