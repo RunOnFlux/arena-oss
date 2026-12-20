@@ -93,7 +93,7 @@ func TestAgentTestNode(t *testing.T) {
 		}
 		n.waitReady(t, true)
 	})
-	t.Run("draining-runs-none", func(t *testing.T) {
+	t.Run("draining-runs-none-until-undrained", func(t *testing.T) {
 		t.Parallel()
 		n := newTestNode(t, mockgame.Misbehaviour{}, 0, withoutCheck)
 		n.waitReady(t, true)
@@ -107,6 +107,17 @@ func TestAgentTestNode(t *testing.T) {
 		time.Sleep(5 * time.Second) //nolint:mnd // ports_within is 20 s: a running suite reports only later, so look at the hold
 		if n.a.slot.IsTesting() || n.reports() != 0 {
 			t.Fatal("a draining slot started its check")
+		}
+		// Undrained (the redeployed agent kept its drain, or fleet gave the move up), it is held at once and runs
+		// the check it skipped.
+		if e := control(t, n.nc, &natsapi.Control{Command: &natsapi.Control_Drain{Drain: false}}); e != "" {
+			t.Fatal(e)
+		}
+		if !n.a.slot.IsTesting() {
+			t.Fatal("undrained with a check due, the slot is not held from Ready")
+		}
+		if r := n.report(t, 3*time.Minute); r.GetCheckId() != "chk_2" || r.Level == nil {
+			t.Fatalf("report %v, want chk_2 passed", prototext.Format(r))
 		}
 	})
 	t.Run("drained-mid-check", func(t *testing.T) {
@@ -184,6 +195,14 @@ type node struct {
 
 func withoutCheck(n *node) { n.sc.Check = nil }
 
+// fastCheck is check chk_1 with the conformance suite's fast times (its own tests').
+func fastCheck() *natsapi.TestCheck {
+	return &natsapi.TestCheck{CheckId: "chk_1", PortsWithin: durationpb.New(20 * time.Second), HelloWithin: durationpb.New(5 * time.Second),
+		Heartbeat: durationpb.New(time.Second), HeartbeatSlack: durationpb.New(400 * time.Millisecond),
+		ConfirmWithin: durationpb.New(3 * time.Second), ControlWithin: durationpb.New(2 * time.Second),
+		MatchLength: durationpb.New(3 * time.Second), ExitWithin: durationpb.New(5 * time.Second)}
+}
+
 func newTestNode(t *testing.T, mis mockgame.Misbehaviour, drop int, opts ...func(*node)) *node {
 	t.Helper()
 	url := natsServer(t)
@@ -203,10 +222,7 @@ func newTestNode(t *testing.T, mis mockgame.Misbehaviour, drop int, opts ...func
 		GameUid: uint32(os.Getuid()), GameGid: uint32(os.Getgid()), Readiness: natsapi.SlotConfig_READINESS_API, //nolint:gosec // uid and gid
 		Ports: []*natsapi.GamePort{{Number: uint32(cfg.GamePorts[0]), Protocol: natsapi.GamePort_PROTOCOL_BOTH}, //nolint:gosec // a test port
 			{Number: uint32(cfg.GamePorts[1]), Protocol: natsapi.GamePort_PROTOCOL_BOTH}}, //nolint:gosec // a test port
-		Check: &natsapi.TestCheck{CheckId: "chk_1", PortsWithin: durationpb.New(20 * time.Second), HelloWithin: durationpb.New(5 * time.Second),
-			Heartbeat: durationpb.New(time.Second), HeartbeatSlack: durationpb.New(400 * time.Millisecond),
-			ConfirmWithin: durationpb.New(3 * time.Second), ControlWithin: durationpb.New(2 * time.Second),
-			MatchLength: durationpb.New(3 * time.Second), ExitWithin: durationpb.New(5 * time.Second)}}
+		Check: fastCheck()}
 	for _, o := range opts {
 		o(n)
 	}
@@ -334,7 +350,9 @@ func (n *node) addr() string { return n.apiAddr }
 func (n *node) withCheck() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.sc.Version, n.sc.Check = "v2", &natsapi.TestCheck{CheckId: "chk_2", PortsWithin: durationpb.New(20 * time.Second)}
+	c := proto.Clone(fastCheck()).(*natsapi.TestCheck)
+	c.CheckId = "chk_2"
+	n.sc.Version, n.sc.Check = "v2", c
 }
 
 // report waits for the first report.

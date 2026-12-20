@@ -507,6 +507,16 @@ func (s *Slot) IsTesting() bool {
 	return s.testing
 }
 
+// Config is the slot config last applied, or nil.
+func (s *Slot) Config() *natsapi.SlotConfig {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.applied {
+		return nil
+	}
+	return s.sc
+}
+
 // Helloed reports whether the game said hello.
 func (s *Slot) Helloed() bool {
 	s.mu.Lock()

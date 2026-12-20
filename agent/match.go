@@ -122,7 +122,16 @@ func (a *Agent) control(msg *nats.Msg) {
 	if err = proto.Unmarshal(msg.Data, &c); err == nil {
 		switch cmd := c.Command.(type) {
 		case *natsapi.Control_Drain:
-			err = a.slot.SetDrain(cmd.Drain)
+			undrain := !cmd.Drain && a.slot.Draining()
+			if undrain && a.checkDue(a.slot.Config()) {
+				a.slot.Testing(true) // a check it did not run while draining holds it from Ready (testnode.go)
+			}
+			if err = a.slot.SetDrain(cmd.Drain); err == nil && undrain {
+				select { // the config again, so a check skipped while draining runs now
+				case a.reconfigure <- struct{}{}:
+				default:
+				}
+			}
 		case *natsapi.Control_Restart_:
 			err = a.slot.RequestRestart(cmd.Restart.GetNow())
 		case *natsapi.Control_ConfigChanged_:

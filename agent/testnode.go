@@ -98,8 +98,13 @@ func (a *Agent) saveCheck(id string, r checkRun) error {
 // holdForCheck says, before a slot config is applied, whether the slot is held from Ready for its check: one not
 // passed yet, unless the slot drains.
 func (a *Agent) holdForCheck(sc *natsapi.SlotConfig) bool {
+	return !a.slot.Draining() && a.checkDue(sc)
+}
+
+// checkDue says whether sc carries a check that has not passed and been acknowledged.
+func (a *Agent) checkDue(sc *natsapi.SlotConfig) bool {
 	c := sc.GetCheck()
-	if c == nil || a.slot.Draining() {
+	if c == nil {
 		return false
 	}
 	r, ran := a.loadChecks()[c.GetCheckId()]
