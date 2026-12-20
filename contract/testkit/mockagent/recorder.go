@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"sync"
 	"time"
 
@@ -36,6 +38,7 @@ func (r *Recorder) Observed() Observations {
 	o.Logs = append(o.Logs[:0:0], o.Logs...)
 	o.Events = append(o.Events[:0:0], o.Events...)
 	o.Capacity = append(o.Capacity[:0:0], o.Capacity...)
+	o.SeatReads = append(o.SeatReads[:0:0], o.SeatReads...)
 	return o
 }
 
@@ -77,11 +80,11 @@ func (r *Recorder) Wrap(next http.Handler) http.Handler {
 		at := time.Now()
 		c := &capture{ResponseWriter: w}
 		next.ServeHTTP(c, req)
-		r.record(req.Method+" "+req.URL.Path, in, c.status, c.body.Bytes(), at)
+		r.record(req.Method+" "+req.URL.Path, req.URL.Query(), in, c.status, c.body.Bytes(), at)
 	})
 }
 
-func (r *Recorder) record(call string, in []byte, status int, out []byte, at time.Time) {
+func (r *Recorder) record(call string, query url.Values, in []byte, status int, out []byte, at time.Time) {
 	ok := status >= http.StatusOK && status < http.StatusMultipleChoices
 	switch call {
 	case "POST /v1/hello":
@@ -140,6 +143,14 @@ func (r *Recorder) record(call string, in []byte, status int, out []byte, at tim
 		var evs []agentapi.Event
 		if ok && json.Unmarshal(in, &evs) == nil {
 			r.note(func(o *Observations) { o.Events = append(o.Events, evs...) })
+		}
+	case "GET /v1/match/seats":
+		var b agentapi.MatchSeats
+		if status == http.StatusOK && json.Unmarshal(out, &b) == nil {
+			after, _ := strconv.Atoi(query.Get("after"))
+			r.note(func(o *Observations) {
+				o.SeatReads = append(o.SeatReads, Timed[SeatRead]{at, SeatRead{b.MatchId, after, b.Seats}})
+			})
 		}
 	case "POST /v1/capacity":
 		var b agentapi.Capacity

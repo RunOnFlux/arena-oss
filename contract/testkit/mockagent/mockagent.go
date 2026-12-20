@@ -87,6 +87,15 @@ type Observations struct {
 	Logs       []agentapi.LogLine
 	Events     []agentapi.Event
 	Capacity   []Timed[agentapi.Capacity]
+	// SeatReads are the game's GET /v1/match/seats calls that answered seats (contract 1.2).
+	SeatReads []Timed[SeatRead]
+}
+
+// SeatRead is one answered GET /v1/match/seats: the match, the after the game sent, and the seats it got.
+type SeatRead struct {
+	MatchID string
+	After   int
+	Seats   []agentapi.SeatNotice
 }
 
 // Agent is a running mock agent.
@@ -100,6 +109,11 @@ type Agent struct {
 	seq     int64
 	pending []agentapi.MatchContext // allocations not yet taken by GET /v1/allocation
 	offered chan struct{}           // closed and replaced when an allocation is queued
+	// held are the matches handed out and not ended; seats the seats given in each after its allocation (contract
+	// 1.2); seated is closed and replaced when either changes.
+	held    map[string]bool
+	seats   map[string][]agentapi.SeatNotice
+	seated  chan struct{}
 	drain   bool
 	restart bool
 	events  []time.Time
@@ -140,7 +154,8 @@ func New(cfg Config) (*Agent, error) {
 		}
 		cfg.Secret = hex.EncodeToString(b)
 	}
-	a := &Agent{cfg: cfg, changed: make(chan struct{}), offered: make(chan struct{})}
+	a := &Agent{cfg: cfg, changed: make(chan struct{}), offered: make(chan struct{}), held: map[string]bool{},
+		seats: map[string][]agentapi.SeatNotice{}, seated: make(chan struct{})}
 	if cfg.DataDir != "" {
 		if err := os.MkdirAll(a.arena(), 0o755); err != nil {
 			return nil, err
@@ -224,6 +239,7 @@ func (a *Agent) Observed() Observations {
 	o.HelloRaw, o.Taken = slices.Clone(o.HelloRaw), slices.Clone(o.Taken)
 	o.Joins, o.Lefts, o.Ended = slices.Clone(o.Joins), slices.Clone(o.Lefts), slices.Clone(o.Ended)
 	o.Logs, o.Events, o.Capacity = slices.Clone(o.Logs), slices.Clone(o.Events), slices.Clone(o.Capacity)
+	o.SeatReads = slices.Clone(o.SeatReads)
 	return o
 }
 
@@ -255,6 +271,7 @@ func (a *Agent) Allocate(m agentapi.MatchContext) (agentapi.MatchContext, error)
 		m.AllocatedAt = time.Now().UTC()
 	}
 	a.pending = append(a.pending, m)
+	a.held[m.MatchId] = true
 	close(a.offered)
 	a.offered = make(chan struct{})
 	a.mu.Unlock()
@@ -275,6 +292,28 @@ func (a *Agent) Allocate(m agentapi.MatchContext) (agentapi.MatchContext, error)
 		}
 	}
 	return m, nil
+}
+
+// AddSeats gives seats in the held match matchID after its allocation (contract 1.2): new players, or with rejoin
+// players given their seats again. The game reads them through GET /v1/match/seats.
+func (a *Agent) AddSeats(matchID string, players []agentapi.Player, rejoin bool) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.held[matchID] {
+		return fmt.Errorf("mockagent: match %s is not held", matchID)
+	}
+	at := time.Now().UTC()
+	for _, p := range players {
+		a.seats[matchID] = append(a.seats[matchID], agentapi.SeatNotice{Player: p, Rejoin: rejoin, At: at})
+	}
+	a.wakeSeats()
+	return nil
+}
+
+// wakeSeats ends the waits of GET /v1/match/seats. a.mu is held.
+func (a *Agent) wakeSeats() {
+	close(a.seated)
+	a.seated = make(chan struct{})
 }
 
 // Confirmed waits for the game to confirm matchID with ready, and returns how long after allocatedAt it did.
@@ -476,12 +515,52 @@ func (s *server) PlayerLeft(_ context.Context, req agentapi.PlayerLeftRequestObj
 func (s *server) MatchEnded(_ context.Context, req agentapi.MatchEndedRequestObject) (agentapi.MatchEndedResponseObject, error) {
 	s.a.note(func(o *Observations) { o.Ended = append(o.Ended, Timed[agentapi.MatchEnded]{time.Now(), *req.Body}) })
 	s.a.mu.Lock()
+	delete(s.a.held, req.Body.MatchId)
+	s.a.wakeSeats()
 	next := s.a.cfg.Next
 	if s.a.drain || s.a.restart {
 		next = agentapi.Exit
 	}
 	s.a.mu.Unlock()
 	return agentapi.MatchEnded200JSONResponse{Next: next}, nil
+}
+
+// GetSeats answers the seats given in a held match from the after-th on, waiting up to ?wait= (contract 1.2).
+func (s *server) GetSeats(ctx context.Context, req agentapi.GetSeatsRequestObject) (agentapi.GetSeatsResponseObject, error) {
+	p := req.Params
+	after := 0
+	if p.After != nil {
+		after = max(*p.After, 0)
+	}
+	wait := time.Duration(0)
+	if p.Wait != nil {
+		wait = min(time.Duration(*p.Wait)*time.Second, s.a.cfg.MaxWait)
+	}
+	deadline := time.After(wait)
+	for {
+		s.a.mu.Lock()
+		if !s.a.held[p.MatchId] {
+			s.a.mu.Unlock()
+			return agentapi.GetSeats404JSONResponse(errorBody("no_match", "the slot does not hold match "+p.MatchId)), nil
+		}
+		if seats := s.a.seats[p.MatchId]; len(seats) > after {
+			out := agentapi.GetSeats200JSONResponse{MatchId: p.MatchId, Seats: slices.Clone(seats[after:]), Next: len(seats)}
+			s.a.mu.Unlock()
+			s.a.note(func(o *Observations) {
+				o.SeatReads = append(o.SeatReads, Timed[SeatRead]{time.Now(), SeatRead{p.MatchId, after, out.Seats}})
+			})
+			return out, nil
+		}
+		seated := s.a.seated
+		s.a.mu.Unlock()
+		select {
+		case <-seated:
+		case <-deadline:
+			return agentapi.GetSeats204Response{}, nil
+		case <-ctx.Done():
+			return agentapi.GetSeats204Response{}, nil
+		}
+	}
 }
 
 func (s *server) PostLogs(_ context.Context, req agentapi.PostLogsRequestObject) (agentapi.PostLogsResponseObject, error) {

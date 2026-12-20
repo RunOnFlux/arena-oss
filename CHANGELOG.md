@@ -1,0 +1,21 @@
+# Changelog
+
+What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
+Earlier versions are described by their tags' commits.
+
+## v0.5.0 (proposed, not yet tagged)
+
+Arena Contract 1.2 and the agent 0.8.0 (arena plan P2.3 T06, Q16). Additive: a game that speaks contract 1.0 or 1.1
+keeps working unchanged, and an agent before 0.8.0 keeps working with an Arena that gives seats after a match starts
+(its game is not told of them, but admits the players by their seats).
+
+- **Contract 1.2, seats after the start.** `GET /v1/match/seats?matchId&after&wait` long-polls the seats given in a
+  running match: a late joiner (a queue with late join, backfill) or a player who left and rejoins (a queue with a
+  rejoin window, `rejoin: true`), each with the player's `team`, `partyId` and `attrs`. `MatchSeats`, `SeatNotice`
+  are new schemas; `match.json` is unchanged. `POST /v1/players/left` now also starts the rejoin window.
+- **Conformance item 11** (advice, like item 10: no level depends on it): the game reads a seat given during its
+  match. `mockgame` reads them and simulates the late player's join; `Misbehaviour.IgnoreSeats` fails item 11.
+- **Agent 0.8.0** answers `slot.<id>.seats` (`AddSeatsRequest`, `AddSeatsReply`), keeps the seats with its match
+  across its own restart, serves them to the game, and reports a player's leave as `MatchEvent.left`.
+- **Testkit:** `mockagent.Agent.AddSeats`, the driver's `POST /seats` and `Remote.AddSeats`, and
+  `Observations.SeatReads`.

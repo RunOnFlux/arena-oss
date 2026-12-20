@@ -34,7 +34,7 @@ namespace FluxArena.Contract.Agent.Players.Left
         {
         }
         /// <summary>
-        /// Report a player who left, freeing the seat for backfill (level 1).
+        /// The agent passes it on, so a player who dropped may be given their seat again within the match&apos;s rejoin window(1.2; `GET /v1/match/seats`, `rejoin`).
         /// </summary>
         /// <param name="body">A player who left the match.</param>
         /// <param name="cancellationToken">Cancellation token to use when cancelling requests</param>
@@ -58,7 +58,7 @@ namespace FluxArena.Contract.Agent.Players.Left
             await RequestAdapter.SendNoContentAsync(requestInfo, errorMapping, cancellationToken).ConfigureAwait(false);
         }
         /// <summary>
-        /// Report a player who left, freeing the seat for backfill (level 1).
+        /// The agent passes it on, so a player who dropped may be given their seat again within the match&apos;s rejoin window(1.2; `GET /v1/match/seats`, `rejoin`).
         /// </summary>
         /// <returns>A <see cref="RequestInformation"/></returns>
         /// <param name="body">A player who left the match.</param>

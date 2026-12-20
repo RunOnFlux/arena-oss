@@ -75,7 +75,7 @@ tells you which level it passes.
 
 | Part | Where | Status |
 | --- | --- | --- |
-| Arena Contract 1.1: spec, JSON Schemas, Go, TypeScript and C# clients | [`contract/`](contract) | Available |
+| Arena Contract 1.2: spec, JSON Schemas, Go, TypeScript and C# clients | [`contract/`](contract) | Available |
 | Conformance suite and `arena contract test` | [`contract/conformance/`](contract/conformance), [`cli/`](cli) | Available |
 | The agent that runs beside every game server | [`agent/`](agent) | Available |
 | Echo game: a level 1 example in one readable file | [`examples/echo-game/`](examples/echo-game) | Available |

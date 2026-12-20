@@ -144,6 +144,23 @@ func (d *driven) Seat(matchID, playerID string) (string, error) {
 		Match: matchID, IssuedAt: now.Unix(), Expires: now.Add(time.Hour).Unix()})
 }
 
+// AddSeats gives seats in a held match as slot.<id>.seats would (contract 1.2).
+func (d *driven) AddSeats(matchID string, players []agentapi.Player, rejoin bool) error {
+	return addSeats(d.slot, matchID, players, rejoin)
+}
+
+// addSeats gives seats through slot as allocator's slot.<id>.seats does.
+func addSeats(slot *gameapi.Slot, matchID string, players []agentapi.Player, rejoin bool) error {
+	nm, err := matchOf(agentapi.MatchContext{MatchId: matchID, Players: players})
+	if err != nil {
+		return err
+	}
+	if reason := slot.AddSeats(matchID, nm.GetPlayers(), rejoin); reason != "" {
+		return errors.New("the agent refused the seats: " + reason)
+	}
+	return nil
+}
+
 // Allocate hands m to the game as slot.<id>.allocate would. The suite allocates to a game without hello only once
 // its own hello deadline passed, so the game runs at level 0 from then on.
 func (d *driven) Allocate(m agentapi.MatchContext) (agentapi.MatchContext, error) {

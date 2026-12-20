@@ -383,6 +383,11 @@ func (d *checkDriven) Secret() string {
 }
 func (d *checkDriven) RequestRestart(now bool) error { return d.a.slot.RequestRestart(now) }
 
+// AddSeats gives seats in a held match as slot.<id>.seats would (contract 1.2).
+func (d *checkDriven) AddSeats(matchID string, players []agentapi.Player, rejoin bool) error {
+	return addSeats(d.a.slot, matchID, players, rejoin)
+}
+
 func (d *checkDriven) Seat(matchID, playerID string) (string, error) {
 	now := time.Now()
 	return jointoken.Sign(d.key, d.kid, jointoken.Claims{Issuer: jointoken.Issuer, Slot: d.a.cfg.SlotID, Player: playerID,

@@ -177,7 +177,8 @@ type JoinVerdict struct {
 	Ok bool `json:"ok"`
 
 	// Reason Why the player is refused, when `ok` is false. Known in 1.0: `bad_signature`, `expired`, `wrong_match`,
-	// `wrong_player`, `unknown_key`.
+	// `wrong_player`, `unknown_key`. A player given a seat after the start (1.2, `GET /v1/match/seats`) is admitted
+	// the same way.
 	Reason *string `json:"reason,omitempty"`
 }
 
@@ -265,6 +266,17 @@ type MatchLoad struct {
 	Players int `json:"players"`
 }
 
+// MatchSeats Seats given in a running match after its allocation (1.2).
+type MatchSeats struct {
+	MatchId string `json:"matchId"`
+
+	// Next The `after` of the next call; the number of the match's seat notices so far.
+	Next int `json:"next"`
+
+	// Seats The seat notices from `after` on, oldest first.
+	Seats []SeatNotice `json:"seats"`
+}
+
 // Player A player of the match, with the seat token they join with.
 type Player struct {
 	// Attrs Matchmaking attributes, passed through as-is.
@@ -310,6 +322,18 @@ type Ready struct {
 	MatchId *string `json:"matchId,omitempty"`
 }
 
+// SeatNotice One seat given in a running match.
+type SeatNotice struct {
+	// At When the agent was told.
+	At time.Time `json:"at"`
+
+	// Player A player of the match, with the seat token they join with.
+	Player Player `json:"player"`
+
+	// Rejoin The player held this seat already and dropped: it was given again with a fresh seat token. The game keeps the player's place (team, score) and replaces their old connection, if it is still open.
+	Rejoin bool `json:"rejoin"`
+}
+
 // Slot Read-only facts about the slot.
 type Slot struct {
 	Draining bool `json:"draining"`
@@ -343,6 +367,18 @@ type GetConfigParams struct {
 
 // PostEventsJSONBody defines body for PostEvents for application/json ContentType.
 type PostEventsJSONBody = []Event
+
+// GetSeatsParams defines parameters for GetSeats.
+type GetSeatsParams struct {
+	// MatchId The match.
+	MatchId string `form:"matchId" json:"matchId"`
+
+	// After How many of the match's seat notices the game has read; `next` of the last answer.
+	After *int `form:"after,omitempty" json:"after,omitempty"`
+
+	// Wait Seconds to wait for a seat; the contract's examples use 30. The agent may end the wait sooner.
+	Wait *int `form:"wait,omitempty" json:"wait,omitempty"`
+}
 
 // PostCapacityJSONRequestBody defines body for PostCapacity for application/json ContentType.
 type PostCapacityJSONRequestBody = Capacity
@@ -579,6 +615,18 @@ type ClientInterface interface {
 	// Corresponds with POST /match/ended (the `MatchEnded` operationId).
 	MatchEnded(ctx context.Context, body MatchEndedJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetSeats Wait for seats given in a running match after its start (level 1, optional; 1.2).
+	//
+	// Long-poll. Answers the seats given in the match after its allocation, in order, from the `after`-th on (0: all):
+	// a new player joining it (late join), or a player who dropped given their seat again with a fresh seat token
+	// (`rejoin: true`), whom the game treats as the same player coming back, not a new one. `204` when none came
+	// before the wait ended; the game then calls again with the same `after`. `404` once the slot no longer holds the
+	// match. The players join with their seat tokens through `players/joined` as any other; the notice may arrive
+	// just after the player connects. A game that holds several matches polls each.
+	//
+	// Corresponds with GET /match/seats (the `GetSeats` operationId).
+	GetSeats(ctx context.Context, params *GetSeatsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// PlayerJoinedWithBody Check a joining player's seat token (level 1).
 	//
 	// The agent checks the join (seat) token's signature and expiry offline, against the JWKS it caches and
@@ -599,14 +647,20 @@ type ClientInterface interface {
 	// Corresponds with POST /players/joined (the `PlayerJoined` operationId).
 	PlayerJoined(ctx context.Context, body PlayerJoinedJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PlayerLeftWithBody Report a player who left, freeing the seat for backfill (level 1).
+	// PlayerLeftWithBody Report a player who left (level 1).
+	//
+	// The agent passes it on, so a player who dropped may be given their seat again within the match's rejoin window
+	// (1.2; `GET /v1/match/seats`, `rejoin`).
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /players/left (the `PlayerLeft` operationId).
 	PlayerLeftWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PlayerLeft Report a player who left, freeing the seat for backfill (level 1).
+	// PlayerLeft Report a player who left (level 1).
+	//
+	// The agent passes it on, so a player who dropped may be given their seat again within the match's rejoin window
+	// (1.2; `GET /v1/match/seats`, `rejoin`).
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -906,6 +960,28 @@ func (c *Client) MatchEnded(ctx context.Context, body MatchEndedJSONRequestBody,
 	return c.Client.Do(req)
 }
 
+// GetSeats Wait for seats given in a running match after its start (level 1, optional; 1.2).
+//
+// Long-poll. Answers the seats given in the match after its allocation, in order, from the `after`-th on (0: all):
+// a new player joining it (late join), or a player who dropped given their seat again with a fresh seat token
+// (`rejoin: true`), whom the game treats as the same player coming back, not a new one. `204` when none came
+// before the wait ended; the game then calls again with the same `after`. `404` once the slot no longer holds the
+// match. The players join with their seat tokens through `players/joined` as any other; the notice may arrive
+// just after the player connects. A game that holds several matches polls each.
+//
+// Corresponds with GET /match/seats (the `GetSeats` operationId).
+func (c *Client) GetSeats(ctx context.Context, params *GetSeatsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetSeatsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // PlayerJoinedWithBody Check a joining player's seat token (level 1).
 //
 // The agent checks the join (seat) token's signature and expiry offline, against the JWKS it caches and
@@ -946,7 +1022,10 @@ func (c *Client) PlayerJoined(ctx context.Context, body PlayerJoinedJSONRequestB
 	return c.Client.Do(req)
 }
 
-// PlayerLeftWithBody Report a player who left, freeing the seat for backfill (level 1).
+// PlayerLeftWithBody Report a player who left (level 1).
+//
+// The agent passes it on, so a player who dropped may be given their seat again within the match's rejoin window
+// (1.2; `GET /v1/match/seats`, `rejoin`).
 //
 // Takes any type of body and a specified content type.
 //
@@ -963,7 +1042,10 @@ func (c *Client) PlayerLeftWithBody(ctx context.Context, contentType string, bod
 	return c.Client.Do(req)
 }
 
-// PlayerLeft Report a player who left, freeing the seat for backfill (level 1).
+// PlayerLeft Report a player who left (level 1).
+//
+// The agent passes it on, so a player who dropped may be given their seat again within the match's rejoin window
+// (1.2; `GET /v1/match/seats`, `rejoin`).
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1384,6 +1466,80 @@ func NewMatchEndedRequestWithBody(server string, contentType string, body io.Rea
 	return req, nil
 }
 
+// NewGetSeatsRequest constructs an http.Request for the GetSeats method
+func NewGetSeatsRequest(server string, params *GetSeatsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/match/seats"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "matchId", params.MatchId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else {
+			for _, qp := range strings.Split(queryFrag, "&") {
+				rawQueryFragments = append(rawQueryFragments, qp)
+			}
+		}
+
+		if params.After != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "after", *params.After, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Wait != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "wait", *params.Wait, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewPlayerJoinedRequest calls the generic PlayerJoined builder with application/json body
 func NewPlayerJoinedRequest(server string, body PlayerJoinedJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -1716,6 +1872,20 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /match/ended (the `MatchEnded` operationId).
 	MatchEndedWithResponse(ctx context.Context, body MatchEndedJSONRequestBody, reqEditors ...RequestEditorFn) (*MatchEndedResponse, error)
 
+	// GetSeatsWithResponse Wait for seats given in a running match after its start (level 1, optional; 1.2).
+	//
+	// Long-poll. Answers the seats given in the match after its allocation, in order, from the `after`-th on (0: all):
+	// a new player joining it (late join), or a player who dropped given their seat again with a fresh seat token
+	// (`rejoin: true`), whom the game treats as the same player coming back, not a new one. `204` when none came
+	// before the wait ended; the game then calls again with the same `after`. `404` once the slot no longer holds the
+	// match. The players join with their seat tokens through `players/joined` as any other; the notice may arrive
+	// just after the player connects. A game that holds several matches polls each.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /match/seats (the `GetSeats` operationId).
+	GetSeatsWithResponse(ctx context.Context, params *GetSeatsParams, reqEditors ...RequestEditorFn) (*GetSeatsResponse, error)
+
 	// PlayerJoinedWithBodyWithResponse Check a joining player's seat token (level 1).
 	//
 	// The agent checks the join (seat) token's signature and expiry offline, against the JWKS it caches and
@@ -1736,14 +1906,20 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /players/joined (the `PlayerJoined` operationId).
 	PlayerJoinedWithResponse(ctx context.Context, body PlayerJoinedJSONRequestBody, reqEditors ...RequestEditorFn) (*PlayerJoinedResponse, error)
 
-	// PlayerLeftWithBodyWithResponse Report a player who left, freeing the seat for backfill (level 1).
+	// PlayerLeftWithBodyWithResponse Report a player who left (level 1).
+	//
+	// The agent passes it on, so a player who dropped may be given their seat again within the match's rejoin window
+	// (1.2; `GET /v1/match/seats`, `rejoin`).
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /players/left (the `PlayerLeft` operationId).
 	PlayerLeftWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PlayerLeftResponse, error)
 
-	// PlayerLeftWithResponse Report a player who left, freeing the seat for backfill (level 1).
+	// PlayerLeftWithResponse Report a player who left (level 1).
+	//
+	// The agent passes it on, so a player who dropped may be given their seat again within the match's rejoin window
+	// (1.2; `GET /v1/match/seats`, `rejoin`).
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -2155,6 +2331,61 @@ func (r MatchEndedResponse) ContentType() string {
 	return ""
 }
 
+type GetSeatsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *MatchSeats
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetSeatsResponse) GetJSON200() *MatchSeats {
+	return r.JSON200
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetSeatsResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r GetSeatsResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetSeatsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetSeatsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetSeatsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetSeatsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type PlayerJoinedResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -2552,6 +2783,26 @@ func (c *ClientWithResponses) MatchEndedWithResponse(ctx context.Context, body M
 	return ParseMatchEndedResponse(rsp)
 }
 
+// GetSeatsWithResponse Wait for seats given in a running match after its start (level 1, optional; 1.2).
+//
+// Long-poll. Answers the seats given in the match after its allocation, in order, from the `after`-th on (0: all):
+// a new player joining it (late join), or a player who dropped given their seat again with a fresh seat token
+// (`rejoin: true`), whom the game treats as the same player coming back, not a new one. `204` when none came
+// before the wait ended; the game then calls again with the same `after`. `404` once the slot no longer holds the
+// match. The players join with their seat tokens through `players/joined` as any other; the notice may arrive
+// just after the player connects. A game that holds several matches polls each.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /match/seats (the `GetSeats` operationId).
+func (c *ClientWithResponses) GetSeatsWithResponse(ctx context.Context, params *GetSeatsParams, reqEditors ...RequestEditorFn) (*GetSeatsResponse, error) {
+	rsp, err := c.GetSeats(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetSeatsResponse(rsp)
+}
+
 // PlayerJoinedWithBodyWithResponse Check a joining player's seat token (level 1).
 //
 // The agent checks the join (seat) token's signature and expiry offline, against the JWKS it caches and
@@ -2584,7 +2835,10 @@ func (c *ClientWithResponses) PlayerJoinedWithResponse(ctx context.Context, body
 	return ParsePlayerJoinedResponse(rsp)
 }
 
-// PlayerLeftWithBodyWithResponse Report a player who left, freeing the seat for backfill (level 1).
+// PlayerLeftWithBodyWithResponse Report a player who left (level 1).
+//
+// The agent passes it on, so a player who dropped may be given their seat again within the match's rejoin window
+// (1.2; `GET /v1/match/seats`, `rejoin`).
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -2597,7 +2851,10 @@ func (c *ClientWithResponses) PlayerLeftWithBodyWithResponse(ctx context.Context
 	return ParsePlayerLeftResponse(rsp)
 }
 
-// PlayerLeftWithResponse Report a player who left, freeing the seat for backfill (level 1).
+// PlayerLeftWithResponse Report a player who left (level 1).
+//
+// The agent passes it on, so a player who dropped may be given their seat again within the match's rejoin window
+// (1.2; `GET /v1/match/seats`, `rejoin`).
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -2927,6 +3184,49 @@ func ParseMatchEndedResponse(rsp *http.Response) (*MatchEndedResponse, error) {
 	return response, nil
 }
 
+// ParseGetSeatsResponse parses an HTTP response from a GetSeatsWithResponse call
+func ParseGetSeatsResponse(rsp *http.Response) (*GetSeatsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetSeatsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MatchSeats
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParsePlayerJoinedResponse parses an HTTP response from a PlayerJoinedWithResponse call
 func ParsePlayerJoinedResponse(rsp *http.Response) (*PlayerJoinedResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -3077,10 +3377,13 @@ type ServerInterface interface {
 	// MatchEnded Report the end of a match and its results; learn what to do next (level 1).
 	// (POST /match/ended)
 	MatchEnded(w http.ResponseWriter, r *http.Request)
+	// GetSeats Wait for seats given in a running match after its start (level 1, optional; 1.2).
+	// (GET /match/seats)
+	GetSeats(w http.ResponseWriter, r *http.Request, params GetSeatsParams)
 	// PlayerJoined Check a joining player's seat token (level 1).
 	// (POST /players/joined)
 	PlayerJoined(w http.ResponseWriter, r *http.Request)
-	// PlayerLeft Report a player who left, freeing the seat for backfill (level 1).
+	// PlayerLeft Report a player who left (level 1).
 	// (POST /players/left)
 	PlayerLeft(w http.ResponseWriter, r *http.Request)
 	// Ready Report the game ready, or confirm an allocation (level 1).
@@ -3254,6 +3557,65 @@ func (siw *ServerInterfaceWrapper) MatchEnded(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.MatchEnded(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSeats operation middleware
+func (siw *ServerInterfaceWrapper) GetSeats(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetSeatsParams
+
+	// ------------- Required query parameter "matchId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "matchId", r.URL.Query(), &params.MatchId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "matchId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "matchId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "wait" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "wait", r.URL.Query(), &params.Wait, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "wait"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "wait", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSeats(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3445,6 +3807,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/heartbeat", wrapper.Heartbeat)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/players/joined", wrapper.PlayerJoined)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/players/left", wrapper.PlayerLeft)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/match/seats", wrapper.GetSeats)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/match/ended", wrapper.MatchEnded)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/logs", wrapper.PostLogs)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/slot", wrapper.GetSlot)
@@ -3795,6 +4158,67 @@ func (response MatchEndeddefaultJSONResponse) VisitMatchEndedResponse(w http.Res
 	return err
 }
 
+type GetSeatsRequestObject struct {
+	Params GetSeatsParams
+}
+
+type GetSeatsResponseObject interface {
+	VisitGetSeatsResponse(w http.ResponseWriter) error
+}
+
+type GetSeats200JSONResponse MatchSeats
+
+func (response GetSeats200JSONResponse) VisitGetSeatsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSeats204Response struct {
+}
+
+func (response GetSeats204Response) VisitGetSeatsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type GetSeats404JSONResponse Error
+
+func (response GetSeats404JSONResponse) VisitGetSeatsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSeatsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetSeatsdefaultJSONResponse) VisitGetSeatsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PlayerJoinedRequestObject struct {
 	Body *PlayerJoinedJSONRequestBody
 }
@@ -3964,10 +4388,13 @@ type StrictServerInterface interface {
 	// MatchEnded Report the end of a match and its results; learn what to do next (level 1).
 	// (POST /match/ended)
 	MatchEnded(ctx context.Context, request MatchEndedRequestObject) (MatchEndedResponseObject, error)
+	// GetSeats Wait for seats given in a running match after its start (level 1, optional; 1.2).
+	// (GET /match/seats)
+	GetSeats(ctx context.Context, request GetSeatsRequestObject) (GetSeatsResponseObject, error)
 	// PlayerJoined Check a joining player's seat token (level 1).
 	// (POST /players/joined)
 	PlayerJoined(ctx context.Context, request PlayerJoinedRequestObject) (PlayerJoinedResponseObject, error)
-	// PlayerLeft Report a player who left, freeing the seat for backfill (level 1).
+	// PlayerLeft Report a player who left (level 1).
 	// (POST /players/left)
 	PlayerLeft(ctx context.Context, request PlayerLeftRequestObject) (PlayerLeftResponseObject, error)
 	// Ready Report the game ready, or confirm an allocation (level 1).
@@ -4253,6 +4680,32 @@ func (sh *strictHandler) MatchEnded(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// GetSeats operation middleware
+func (sh *strictHandler) GetSeats(w http.ResponseWriter, r *http.Request, params GetSeatsParams) {
+	var request GetSeatsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSeats(ctx, request.(GetSeatsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSeats")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSeatsResponseObject); ok {
+		if err := validResponse.VisitGetSeatsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // PlayerJoined operation middleware
 func (sh *strictHandler) PlayerJoined(w http.ResponseWriter, r *http.Request) {
 	var request PlayerJoinedRequestObject
@@ -4375,107 +4828,121 @@ func (sh *strictHandler) GetSlot(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"yyD6MgNfXDB4rkcWH949/N8BAA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

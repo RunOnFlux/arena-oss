@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/runonflux/arena-oss/agent/jointoken"
+	"github.com/runonflux/arena-oss/agent/natsapi"
 	"github.com/runonflux/arena-oss/contract/agentapi"
 	"github.com/runonflux/arena-oss/contract/testkit"
 )
@@ -188,10 +189,62 @@ func (s *Slot) verifySeat(ctx context.Context, matchID, playerID, seat string) a
 	return agentapi.JoinVerdict{Ok: true}
 }
 
-// PlayerLeft frees the seat; nothing is kept of it yet.
+// PlayerLeft reports the player's leave as a match event, so allocator knows when the player may no longer take
+// their seat back (contract 1.2, rejoin; arena plan P2.3 Q16). A match the slot does not hold reports nothing.
 func (h *server) PlayerLeft(_ context.Context, req agentapi.PlayerLeftRequestObject) (agentapi.PlayerLeftResponseObject, error) {
-	h.s.cfg.Log.Debug("a player left", "match", req.Body.MatchId, "player", req.Body.PlayerId)
+	s, l := h.s, *req.Body
+	s.cfg.Log.Debug("a player left", "match", l.MatchId, "player", l.PlayerId)
+	s.mu.Lock()
+	held := s.matches[l.MatchId] != nil
+	s.mu.Unlock()
+	if held && l.PlayerId != "" {
+		reason := ""
+		if l.Reason != nil {
+			reason = *l.Reason
+		}
+		s.emit(l.MatchId, &natsapi.MatchEvent{Event: &natsapi.MatchEvent_Left{Left: &natsapi.MatchEvent_PlayerLeft{
+			PlayerId: l.PlayerId, Reason: reason}}})
+	}
 	return agentapi.PlayerLeft204Response{}, nil
+}
+
+// GetSeats answers the seats given in a held match after its allocation from the after-th on, waiting up to ?wait=
+// seconds (at most MaxWait) for one (contract 1.2). 404 when the slot does not hold the match, or stops holding it
+// during the wait.
+func (h *server) GetSeats(ctx context.Context, req agentapi.GetSeatsRequestObject) (agentapi.GetSeatsResponseObject, error) {
+	s, p := h.s, req.Params
+	after := 0
+	if p.After != nil {
+		after = max(*p.After, 0)
+	}
+	wait := time.Duration(0)
+	if p.Wait != nil {
+		wait = min(time.Duration(*p.Wait)*time.Second, s.cfg.MaxWait)
+	}
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	for {
+		s.mu.Lock()
+		m := s.matches[p.MatchId]
+		if m == nil {
+			s.mu.Unlock()
+			return agentapi.GetSeats404JSONResponse(errorBody(NoMatch, "the slot does not hold match "+p.MatchId)), nil
+		}
+		if len(m.seats) > after {
+			out := agentapi.GetSeats200JSONResponse{MatchId: p.MatchId, Seats: slices.Clone(m.seats[after:]), Next: len(m.seats)}
+			s.mu.Unlock()
+			return out, nil
+		}
+		seated := s.seated
+		s.mu.Unlock()
+		select {
+		case <-seated:
+		case <-deadline.C:
+			return agentapi.GetSeats204Response{}, nil
+		case <-ctx.Done():
+			return agentapi.GetSeats204Response{}, nil
+		}
+	}
 }
 
 // MatchEnded ends the match and tells the game what to do next.

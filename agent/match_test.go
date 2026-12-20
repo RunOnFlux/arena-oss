@@ -24,7 +24,8 @@ import (
 
 // TestMatchOverNATS (plan P1.2 T04, D21, D23): the agent takes its config from slot.<id>.config, announces the
 // game Ready, accepts a match on slot.<id>.allocate, reports it confirmed and ended on slot.<id>.match, and obeys a
-// drain on slot.<id>.control, refusing the next match.
+// drain on slot.<id>.control, refusing the next match. It takes seats in the running match on slot.<id>.seats
+// (contract 1.2).
 func TestMatchOverNATS(t *testing.T) {
 	url := natsServer(t)
 	nc, err := nats.Connect(url)
@@ -105,6 +106,35 @@ func TestMatchOverNATS(t *testing.T) {
 	}
 	if rep := allocate("m1"); !rep.GetAccepted() {
 		t.Fatalf("m1 refused: %s", rep.GetReason())
+	}
+	// Seats given in the running match on slot.<id>.seats (contract 1.2; arena plan P2.3 T06): accepted for m1, refused
+	// for a match the slot does not hold and for a request that does not parse.
+	seats := func(data []byte) *natsapi.AddSeatsReply {
+		t.Helper()
+		m, err := nc.Request("slot.s1.seats", data, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rep natsapi.AddSeatsReply
+		if err := proto.Unmarshal(m.Data, &rep); err != nil {
+			t.Fatal(err)
+		}
+		return &rep
+	}
+	late := func(id string) []byte {
+		seat, _ := jointoken.Sign(key, "k1", jointoken.Claims{Issuer: jointoken.Issuer, Slot: "s1", Player: "p2", Match: id,
+			Expires: time.Now().Add(time.Hour).Unix()})
+		b, _ := proto.Marshal(&natsapi.AddSeatsRequest{MatchId: id, Players: []*natsapi.Player{{PlayerId: "p2", Seat: seat}}})
+		return b
+	}
+	if rep := seats(late("m1")); !rep.GetAccepted() {
+		t.Errorf("seats in m1: %v", rep)
+	}
+	if rep := seats(late("m9")); rep.GetAccepted() || rep.GetReason() != "no_match" {
+		t.Errorf("seats in a match not held: %v", rep)
+	}
+	if rep := seats([]byte{0xff}); rep.GetAccepted() || rep.GetReason() != "bad_request" {
+		t.Errorf("seats from garbage: %v", rep)
 	}
 	for _, want := range []string{"confirmed", "ended"} {
 		m, err := events.NextMsg(10 * time.Second)

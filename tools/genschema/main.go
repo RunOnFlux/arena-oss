@@ -27,10 +27,10 @@ const (
 
 // published names each published schema's file, component and title.
 var published = []struct{ file, component, title string }{
-	{"match.schema.json", "MatchContext", "Arena Contract 1.1: match.json"},
-	{"hello.schema.json", "Hello", "Arena Contract 1.1: hello"},
-	{"hello-reply.schema.json", "HelloReply", "Arena Contract 1.1: hello reply"},
-	{"config.schema.json", "GameConfig", "Arena Contract 1.1: config.json"},
+	{"match.schema.json", "MatchContext", "Arena Contract 1.2: match.json"},
+	{"hello.schema.json", "Hello", "Arena Contract 1.2: hello"},
+	{"hello-reply.schema.json", "HelloReply", "Arena Contract 1.2: hello reply"},
+	{"config.schema.json", "GameConfig", "Arena Contract 1.2: config.json"},
 }
 
 func main() {

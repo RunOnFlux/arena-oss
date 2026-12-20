@@ -171,8 +171,17 @@ func TestLiveHarness(t *testing.T) {
 					}
 					return
 				}
-				if failed := failedItems(r); !slices.Equal(failed, c.items) || r.Level != -1 {
-					t.Errorf("failed items %v, level %d; want items %v and no level", failed, r.Level, c.items)
+				want := -1 // a game that fails only advice keeps its level
+				if len(c.items) == 0 {
+					want = c.level
+				}
+				if failed := failedItems(r); !slices.Equal(failed, c.items) || r.Level != want {
+					t.Errorf("failed items %v, level %d; want items %v and level %d", failed, r.Level, c.items, want)
+				}
+				if c.advice != nil {
+					if got := failedAdvice(r); !slices.Equal(got, c.advice) {
+						t.Errorf("failed advice %v, want %v", got, c.advice)
+					}
 				}
 			})
 		}

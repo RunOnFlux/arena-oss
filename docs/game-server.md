@@ -48,13 +48,14 @@ sample is level 1:
 | Step | Call | When | Sample (`game/game.go`) |
 | --- | --- | --- | --- |
 | 1. Listen | none | On start, before anything else | `Run`, `listen` (`game/transport.go`) |
-| 2. Hello | `POST /v1/hello` `{"contract":"1.1","level":1}` | Within 60 s of the agent's start, or the agent runs your game at level 0. Retry while the agent is not up yet: it may start after your game | `hello` |
+| 2. Hello | `POST /v1/hello` `{"contract":"1.2","level":1}` | Within 60 s of the agent's start, or the agent runs your game at level 0. Retry while the agent is not up yet: it may start after your game | `hello` |
 | 3. Heartbeats | `POST /v1/heartbeat` `{"matches":[{"matchId":"...","players":2}]}` (the list may be empty) | Every `heartbeatMs` of the hello reply (5 s). Three missed while you hold a match trip the watchdog: the match ends and the game is asked to restart. The reply carries `drain` (take no more matches) and `restart` (exit 0 once the match ends) | `heartbeats` |
 | 4. Ready | `POST /v1/ready` `{}` | Once you can take a match | `Run` |
 | 5. Wait for a match | `GET /v1/allocation?wait=30` | A long poll: `200` with the match context, or `204`: call again at once | `Run` |
 | 6. Confirm it | `POST /v1/ready` `{"matchId":"..."}` | Within 30 s of getting it | `play` |
 | 7. Check each player's seat | `POST /v1/players/joined` `{"matchId","playerId","seat"}` | When a player connects and says who it is. Admit it only on `{"ok":true}`; otherwise `reason` says why (`bad_signature`, `expired`, `wrong_match`, `wrong_player`, `unknown_key`) | `join` |
-| 8. Report leavers | `POST /v1/players/left` `{"matchId","playerId","reason"}` | When a player hangs up or goes silent | `leave` |
+| 8. Report leavers | `POST /v1/players/left` `{"matchId","playerId","reason"}` | When a player hangs up or goes silent. Arena keeps the seat for the queue's rejoin window | `leave` |
+| 8a. Seats after the start (1.2) | `GET /v1/match/seats?matchId=...&after=N&wait=30` | Optional: a long poll during the match, `200` with the seats given since `after` and `next` (call again with `after=next`), `204` when none came, `404` once the match is over | `seats` |
 | 9. End the match | `POST /v1/match/ended` `{"matchId","reason","durationS","results"}` | When the game is over, and **never later than `maxDurationS` after `allocatedAt`** | `play` |
 | 10. Next | the reply's `next` | `reset`: take the next match in memory (back to step 5); `exit` or `restart`: exit with code 0, and FluxOS starts the container again | `Run` |
 
@@ -71,6 +72,15 @@ The match context (`GET /v1/allocation`, also written to `.arena/match.json`) ho
 `players` (each `playerId` with its `seat`, and `team`, `partyId`, `attrs` when the matchmaker set them), `port`,
 `containerPort`, `allocatedAt`, `maxDurationS`, `region`, `config` (the matchmaker's payload, as is) and `seq`, which
 grows with every allocation, so a game that resets in memory tells a new match from one it already read.
+
+**Seats after the start** (contract 1.2). A queue with late join gives seats in a running match to players who queued
+after it started, while it has room, and a queue with a rejoin window gives a player who left a fresh join token for
+the seat they hold. The agent admits these players by their seats at `players/joined` like any other, so a game that
+never reads them keeps working. To know who is coming, with their `team`, `partyId` and `attrs` (to put a late joiner
+on a team, or to keep a rejoining player's place), long-poll `GET /v1/match/seats`: each entry is
+`{"player": {...}, "rejoin": false, "at": "..."}`, where `player` has the shape of the match context's players and
+`rejoin` is true for a player who held the seat already. `arena contract test` checks it as advice (item 11), by giving
+a seat during a match and watching for its read. The sample shows each late joiner and rejoin.
 
 The seat is the player's join token from its assignment ([player-flow.md](player-flow.md)). A player shows it to your
 game over your own protocol, however you like; your game passes it to `players/joined` and never checks it itself.

@@ -63,6 +63,8 @@ type Agent interface {
 	Seat(ctx context.Context, matchID, playerID string) (string, error)
 	// RequestRestart asks the game to exit with code 0: after its match, or at once with now.
 	RequestRestart(ctx context.Context, now bool) error
+	// AddSeats gives seats in a held match after its allocation (contract 1.2, item 11).
+	AddSeats(ctx context.Context, matchID string, players []agentapi.Player, rejoin bool) error
 	// Call makes a control API call from where the agent runs, with the slot secret when req.Secret is set.
 	Call(ctx context.Context, req mockagent.CallRequest) (mockagent.CallReply, error)
 }

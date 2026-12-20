@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Arena Contract — agent API
-  version: 1.1.0
+  version: 1.2.0
   summary: The API the game calls on its agent (game → agent).
   description: |
-    Arena Contract 1.1, agent API (FluxArena Architecture › Game server contract › Agent API). The game finds the agent
+    Arena Contract 1.2, agent API (FluxArena Architecture › Game server contract › Agent API). The game finds the agent
     at `AGENT_URL`, or at `http://fluxagent_${FLUX_APP_NAME}:7070` when `AGENT_URL` is unset (arena plan P1.2 D2).
 
     HTTP/1.1 with JSON bodies. There is no authentication: the API is reachable only from the app's bridge network,
@@ -22,6 +22,12 @@ info:
     heartbeats; (c) lists a match in its heartbeats until `match/ended` for it has been answered; and (d) never says
     `hello` again in the same process. A game that exits instead loses its matches, as it did in 1.0. A level 0 game
     needs nothing: the agent re-reads its files.
+
+    Seats after the start (1.2): a match may take players after it started, while it has room (late join, backfill),
+    and a player who dropped may get their own seat back with a fresh seat token (rejoin). `GET /v1/match/seats` tells
+    the game about each, with the player's team, party and attributes. It is optional: a game that never calls it
+    still admits these players, since `players/joined` checks any seat token issued for the match, and a 1.1 game
+    keeps working unchanged. The match context (`match.json`, `GET /v1/allocation`) stays as allocated.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -160,7 +166,10 @@ paths:
     post:
       operationId: playerLeft
       tags: [players]
-      summary: Report a player who left, freeing the seat for backfill (level 1).
+      summary: Report a player who left (level 1).
+      description: |
+        The agent passes it on, so a player who dropped may be given their seat again within the match's rejoin window
+        (1.2; `GET /v1/match/seats`, `rejoin`).
       requestBody:
         description: The player who left and why.
         required: true
@@ -168,7 +177,48 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/PlayerLeft" }
       responses:
-        "204": { description: The seat is free for backfill. }
+        "204": { description: Recorded. }
+        default: { $ref: "#/components/responses/Error" }
+  /match/seats:
+    get:
+      operationId: getSeats
+      tags: [players]
+      summary: Wait for seats given in a running match after its start (level 1, optional; 1.2).
+      description: |
+        Long-poll. Answers the seats given in the match after its allocation, in order, from the `after`-th on (0: all):
+        a new player joining it (late join), or a player who dropped given their seat again with a fresh seat token
+        (`rejoin: true`), whom the game treats as the same player coming back, not a new one. `204` when none came
+        before the wait ended; the game then calls again with the same `after`. `404` once the slot no longer holds the
+        match. The players join with their seat tokens through `players/joined` as any other; the notice may arrive
+        just after the player connects. A game that holds several matches polls each.
+      parameters:
+        - name: matchId
+          in: query
+          required: true
+          description: The match.
+          schema: { type: string }
+        - name: after
+          in: query
+          required: false
+          description: How many of the match's seat notices the game has read; `next` of the last answer.
+          schema: { type: integer, minimum: 0 }
+        - name: wait
+          in: query
+          required: false
+          description: Seconds to wait for a seat; the contract's examples use 30. The agent may end the wait sooner.
+          schema: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: The seats given since `after`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MatchSeats" }
+        "204": { description: No seat before the wait ended. }
+        "404":
+          description: The slot does not hold the match (it ended, or never was).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         default: { $ref: "#/components/responses/Error" }
   /match/ended:
     post:
@@ -528,7 +578,8 @@ components:
           type: string
           description: |
             Why the player is refused, when `ok` is false. Known in 1.0: `bad_signature`, `expired`, `wrong_match`,
-            `wrong_player`, `unknown_key`.
+            `wrong_player`, `unknown_key`. A player given a seat after the start (1.2, `GET /v1/match/seats`) is admitted
+            the same way.
     PlayerLeft:
       type: object
       description: A player who left the match.
@@ -554,6 +605,35 @@ components:
         results:
           type: object
           description: The game's results, passed to the `results` service.
+    MatchSeats:
+      type: object
+      description: Seats given in a running match after its allocation (1.2).
+      required: [matchId, seats, next]
+      properties:
+        matchId: { type: string }
+        seats:
+          type: array
+          description: The seat notices from `after` on, oldest first.
+          items: { $ref: "#/components/schemas/SeatNotice" }
+        next:
+          type: integer
+          minimum: 0
+          description: The `after` of the next call; the number of the match's seat notices so far.
+    SeatNotice:
+      type: object
+      description: One seat given in a running match.
+      required: [player, rejoin, at]
+      properties:
+        player: { $ref: "#/components/schemas/Player" }
+        rejoin:
+          type: boolean
+          description: >
+            The player held this seat already and dropped: it was given again with a fresh seat token. The game keeps
+            the player's place (team, score) and replaces their old connection, if it is still open.
+        at:
+          type: string
+          format: date-time
+          description: When the agent was told.
     MatchEndedReply:
       type: object
       description: What the game does after a match.

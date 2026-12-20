@@ -1,7 +1,8 @@
 // Package conformance is the Arena Contract's conformance suite for levels 0 and 1 (FluxArena Architecture ›
-// Conformance and certification, items 1–5, 8 and 9; arena plan P1.2 T02, D11–D13), and item 10, contract 1.1's
+// Conformance and certification, items 1–5, 8 and 9; arena plan P1.2 T02, D11–D13), item 10, contract 1.1's
 // advice that a game keeps its matches through an agent restart (arena plan P2.3 T30), checked by restarting the
-// agent during a match. The suite steers an agent, plays matches, and reports each check, how it was observed, and the
+// agent during a match, and item 11, contract 1.2's advice that a game reads the seats given in a running match
+// (arena plan P2.3 T06, Q16), checked by giving one during the first match. The suite steers an agent, plays matches, and reports each check, how it was observed, and the
 // level the game is certified for.
 //
 // It runs behind a Harness (arena plan P2.2 D4), which runs the game and shows the suite what the agent API does not.
@@ -181,7 +182,8 @@ type Check struct {
 	Detail   string `json:"detail"`   // what the suite saw
 	// Advice marks a check of what the contract advises rather than requires: reported, but no level depends on it,
 	// since a minor version of the contract adds no requirement (Architecture › Handshake, capabilities and
-	// versioning). Item 10, matches kept through an agent restart, is advice in contract 1.1.
+	// versioning). Item 10, matches kept through an agent restart, is advice in contract 1.1; item 11, seats read after
+	// a match starts, in contract 1.2.
 	Advice bool `json:"advice,omitempty"`
 }
 

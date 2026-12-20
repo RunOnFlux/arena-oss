@@ -17,7 +17,7 @@ namespace FluxArena.Contract.Agent.Models
         public IDictionary<string, object> AdditionalData { get; set; }
         /// <summary>The ok property</summary>
         public bool? Ok { get; set; }
-        /// <summary>Why the player is refused, when `ok` is false. Known in 1.0: `bad_signature`, `expired`, `wrong_match`,`wrong_player`, `unknown_key`.</summary>
+        /// <summary>Why the player is refused, when `ok` is false. Known in 1.0: `bad_signature`, `expired`, `wrong_match`,`wrong_player`, `unknown_key`. A player given a seat after the start (1.2, `GET /v1/match/seats`) is admittedthe same way.</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
         public string? Reason { get; set; }

@@ -154,6 +154,8 @@ type match struct {
 	players   int
 	timer     *time.Timer // fails the match when it is not confirmed in time; nil when taken back confirmed
 	restored  bool        // taken back after a restart; the game's first heartbeat has not listed it yet (state.go)
+	// seats are the seats given in the match after its allocation, in order (contract 1.2, GET /v1/match/seats).
+	seats []agentapi.SeatNotice
 }
 
 // Slot is the game's side of one slot.
@@ -180,6 +182,7 @@ type Slot struct {
 	matches   map[string]*match
 	pending   []agentapi.MatchContext // allocations the game has not taken through GET /v1/allocation
 	offered   chan struct{}           // closed and replaced when an allocation is queued
+	seated    chan struct{}           // closed and replaced when a seat is given in a held match, or a match ends
 	seq       int64
 	drain     bool
 	restart   bool // asked the game to exit with code 0 after its matches
@@ -210,7 +213,7 @@ func New(cfg Config) (*Slot, error) {
 		return nil, err
 	}
 	s := &Slot{cfg: cfg, started: cfg.Now(), root: root, matches: map[string]*match{}, offered: make(chan struct{}),
-		tun: cfg.tunables()}
+		seated: make(chan struct{}), tun: cfg.tunables()}
 	s.restore()
 	// The drain flag a previous agent left for the game is not in force until fleet says so again (P2.2 Q17).
 	if err := s.flagFile(drainFile, false, ""); err != nil {
@@ -321,6 +324,70 @@ func (s *Slot) allocate(m *natsapi.Match) (agentapi.MatchContext, string) {
 	return ctx, ""
 }
 
+// The reasons AddSeats refuses (agent.v1.AddSeatsReply).
+const (
+	// NoMatch: the slot does not hold the match.
+	NoMatch = "no_match"
+)
+
+// AddSeats tells the game about seats given in a match the slot holds, after its allocation (contract 1.2; arena
+// plan P2.3 T06, Q16): new players (late join), or with rejoin players who held a seat and dropped, given it again
+// with a fresh token. The game reads them through GET /v1/match/seats; one that does not still admits the players by
+// their seats. It answers "" or why not: NoMatch or BadRequest. The seats are saved before AddSeats returns.
+func (s *Slot) AddSeats(matchID string, players []*natsapi.Player, rejoin bool) string {
+	if matchID == "" || len(players) == 0 {
+		return BadRequest
+	}
+	notices := make([]agentapi.SeatNotice, 0, len(players))
+	at := s.cfg.Now().UTC()
+	for _, p := range players {
+		pl, err := playerOf(p)
+		if err != nil || pl.PlayerId == "" || pl.Seat == "" {
+			return BadRequest
+		}
+		notices = append(notices, agentapi.SeatNotice{Player: pl, Rejoin: rejoin, At: at})
+	}
+	s.mu.Lock()
+	m := s.matches[matchID]
+	if m == nil {
+		s.mu.Unlock()
+		return NoMatch
+	}
+	m.seats = append(m.seats, notices...)
+	s.wake()
+	s.mu.Unlock()
+	s.save()
+	s.cfg.Log.Info("seats given in a running match", "match", matchID, "players", len(notices), "rejoin", rejoin)
+	return ""
+}
+
+// wake ends the waits of GET /v1/match/seats, which look again. s.mu is held.
+func (s *Slot) wake() {
+	close(s.seated)
+	s.seated = make(chan struct{})
+}
+
+// playerOf is p as the contract's Player.
+func playerOf(p *natsapi.Player) (agentapi.Player, error) {
+	pl := agentapi.Player{PlayerId: p.GetPlayerId(), Seat: p.GetSeat()}
+	if p.GetPartyId() != "" {
+		party := p.GetPartyId()
+		pl.PartyId = &party
+	}
+	if p.Team != nil {
+		t := int(p.GetTeam())
+		pl.Team = &t
+	}
+	if len(p.GetAttrsJson()) > 0 {
+		var a map[string]any
+		if err := json.Unmarshal(p.GetAttrsJson(), &a); err != nil {
+			return pl, fmt.Errorf("player %s attrs: %w", p.GetPlayerId(), err)
+		}
+		pl.Attrs = &a
+	}
+	return pl, nil
+}
+
 // contextOf is m as the contract's match context, without the fields the agent adds.
 func contextOf(m *natsapi.Match) (agentapi.MatchContext, error) {
 	if m.GetMatchId() == "" || m.GetPort() == 0 || m.GetContainerPort() == 0 || m.GetMaxDurationS() == 0 {
@@ -348,17 +415,9 @@ func contextOf(m *natsapi.Match) (agentapi.MatchContext, error) {
 		c.Config = &cfg
 	}
 	for _, p := range m.GetPlayers() {
-		pl := agentapi.Player{PlayerId: p.GetPlayerId(), Seat: p.GetSeat(), PartyId: str(p.GetPartyId())}
-		if p.Team != nil {
-			t := int(p.GetTeam())
-			pl.Team = &t
-		}
-		if len(p.GetAttrsJson()) > 0 {
-			var a map[string]any
-			if err := json.Unmarshal(p.GetAttrsJson(), &a); err != nil {
-				return c, fmt.Errorf("player %s attrs: %w", p.GetPlayerId(), err)
-			}
-			pl.Attrs = &a
+		pl, err := playerOf(p)
+		if err != nil {
+			return c, err
 		}
 		c.Players = append(c.Players, pl)
 	}
@@ -450,6 +509,7 @@ func (s *Slot) forget(matchID string) {
 	delete(s.matches, matchID)
 	s.pending = slices.DeleteFunc(s.pending, func(c agentapi.MatchContext) bool { return c.MatchId == matchID })
 	s.removeMatch(matchID)
+	s.wake() // a wait for the match's seats ends with 404
 }
 
 func (s *Slot) emit(matchID string, e *natsapi.MatchEvent) {

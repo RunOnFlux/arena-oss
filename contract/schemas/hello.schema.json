@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Arena Contract 1.1: hello",
+  "title": "Arena Contract 1.2: hello",
   "type": "object",
   "description": "The game's handshake (also published as `hello.schema.json`). Only capabilities the game serves may be\ndeclared; the conformance suite checks each.\n",
   "required": ["contract", "level"],

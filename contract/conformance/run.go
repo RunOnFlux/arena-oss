@@ -34,6 +34,8 @@ const (
 	goodPlayer = "p_admitted"
 	badPlayer  = "p_badseat"
 	badSeat    = "not-a-seat-token"
+	// latePlayer is given a seat in the first match after it started (item 11, contract 1.2).
+	latePlayer = "p_late"
 )
 
 // Run checks the game image o.Image with the Docker harness, as `arena contract test` does, and returns the report.
@@ -324,6 +326,9 @@ func (s *session) level1(ctx context.Context, h agentapi.Hello) error {
 	} else {
 		s.add(3, "confirm", confirmWhat+s.o.ConfirmWithin.String(), viaAgentAPI, Fail, "%s not confirmed within %s", m1.MatchId, s.o.ConfirmWithin)
 	}
+	if err := s.checkSeats(ctx, m1); err != nil {
+		return err
+	}
 
 	ended := func(id string) func(mockagent.Observations) bool {
 		return func(o mockagent.Observations) bool {
@@ -438,6 +443,58 @@ func (s *session) checkAgentRestart(ctx context.Context) error {
 		status, detail = Fail, fmt.Sprintf("the game exited with code %d after the agent restarted: its match is lost", st.ExitCode)
 	}
 	s.advise(10, "agent restart", what, s.how.AgentRestart, status, "%s", detail)
+	return nil
+}
+
+// checkSeats is item 11, contract 1.2's advice (agent.yaml, Seats after the start): a seat given in the running match
+// after its start reaches the game, which reads it through GET /v1/match/seats within ConfirmWithin. A game that does
+// not still admits such a player by their seat, so no level depends on it.
+func (s *session) checkSeats(ctx context.Context, m agentapi.MatchContext) error {
+	const what = "the game reads a seat given in its running match"
+	o, err := s.agent.Observed(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(o.Readies, func(r mockagent.Timed[agentapi.Ready]) bool {
+		return r.Body.MatchId != nil && *r.Body.MatchId == m.MatchId
+	}) {
+		s.advise(11, "late seat", what, viaAgentAPI, NotRun, "%s was not confirmed", m.MatchId)
+		return nil
+	}
+	seat, err := s.agent.Seat(ctx, m.MatchId, latePlayer)
+	if err != nil {
+		return err
+	}
+	team := 1
+	attrs := map[string]any{"conformance": true}
+	given := time.Now()
+	if err := s.agent.AddSeats(ctx, m.MatchId, []agentapi.Player{{PlayerId: latePlayer, Seat: seat, Team: &team, Attrs: &attrs}}, false); err != nil {
+		if strings.Contains(err.Error(), "404") {
+			s.advise(11, "late seat", what, viaAgentAPI, NotRun, "the agent gives no seats after the start (before contract 1.2)")
+			return nil
+		}
+		return err
+	}
+	read := func(o mockagent.Observations) bool {
+		return slices.ContainsFunc(o.SeatReads, func(r mockagent.Timed[mockagent.SeatRead]) bool {
+			return r.Body.MatchID == m.MatchId && slices.ContainsFunc(r.Body.Seats, func(n agentapi.SeatNotice) bool {
+				return n.Player.PlayerId == latePlayer
+			})
+		})
+	}
+	o, ok, err := s.waitFor(ctx, given.Add(s.o.ConfirmWithin), read)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		s.advise(11, "late seat", what, viaAgentAPI, Fail, "%s's seat in %s was not read within %s: the game learns nothing of a late player's team, party or attributes, though it still admits them by their seat",
+			latePlayer, m.MatchId, s.o.ConfirmWithin)
+		return nil
+	}
+	at := o.SeatReads[slices.IndexFunc(o.SeatReads, func(r mockagent.Timed[mockagent.SeatRead]) bool {
+		return r.Body.MatchID == m.MatchId
+	})].At
+	s.advise(11, "late seat", what, viaAgentAPI, Pass, "read %s's seat %s after it was given", latePlayer, round(at.Sub(given)))
 	return nil
 }
 

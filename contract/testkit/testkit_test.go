@@ -511,3 +511,52 @@ func TestLevels(t *testing.T) {
 		}
 	}
 }
+
+// TestMocksSeatsAfterStart (contract 1.2; arena plan P2.3 T06, Q16): the mock agent gives seats in a running match,
+// the mock game reads them through GET /v1/match/seats with their team and attributes, and its late player joins with
+// the new seat; a rejoin is read as one and leaves the room as it was. With IgnoreSeats the game reads none.
+func TestMocksSeatsAfterStart(t *testing.T) {
+	for _, ignore := range []bool{false, true} {
+		t.Run(map[bool]string{false: "read", true: "ignored"}[ignore], func(t *testing.T) {
+			p := startFor(t, 1, mockgame.Misbehaviour{IgnoreSeats: ignore}, mockagent.Config{}, 2*time.Second)
+			p.waitFor(t, "hello and ready", func(o mockagent.Observations) bool { return o.Level == 1 && ready(o) })
+			m, err := p.agent.Allocate(matchOf("m1", "p1"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.agent.Confirmed(ctx(t), "m1", m.AllocatedAt); err != nil {
+				t.Fatal(err)
+			}
+			p.waitRoom(t, "p1")
+			team := 2
+			attrs := map[string]any{"skill": 3.0}
+			late := agentapi.Player{PlayerId: "p2", Seat: mockagent.Seat("m1", "p2"), Team: &team, Attrs: &attrs}
+			if err := p.agent.AddSeats("m1", []agentapi.Player{late}, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.agent.AddSeats("m9", []agentapi.Player{late}, false); err == nil {
+				t.Error("seats in a match the agent does not hold were given")
+			}
+			if ignore {
+				time.Sleep(300 * time.Millisecond)
+				if o := p.agent.Observed(); len(o.SeatReads) != 0 || len(p.game.Seats()) != 0 {
+					t.Errorf("IgnoreSeats read seats: %+v", o.SeatReads)
+				}
+				return
+			}
+			p.waitRoom(t, "p1", "p2")
+			if s := p.game.Seats(); len(s) != 1 || s[0].Player.Team == nil || *s[0].Player.Team != 2 || (*s[0].Player.Attrs)["skill"] != 3.0 || s[0].Rejoin {
+				t.Fatalf("the game's seats %+v", s)
+			}
+			if err := p.agent.AddSeats("m1", []agentapi.Player{{PlayerId: "p1", Seat: mockagent.Seat("m1", "p1")}}, true); err != nil {
+				t.Fatal(err)
+			}
+			p.waitFor(t, "the rejoin read", func(o mockagent.Observations) bool {
+				return slices.ContainsFunc(o.SeatReads, func(r mockagent.Timed[mockagent.SeatRead]) bool {
+					return r.Body.After == 1 && len(r.Body.Seats) == 1 && r.Body.Seats[0].Rejoin
+				})
+			})
+			p.waitRoom(t, "p1", "p2")
+		})
+	}
+}

@@ -23,6 +23,7 @@ const (
 	configSubject   = "slot.%s.config"
 	secretsSubject  = "slot.%s.secrets"
 	matchSubject    = "slot.%s.match"
+	seatsSubject    = "slot.%s.seats"
 )
 
 // newSlot makes the game side of the agent.
@@ -93,8 +94,28 @@ func (a *Agent) subscribe(nc *nats.Conn) error {
 	if _, err := nc.Subscribe(fmt.Sprintf(allocateSubject, a.cfg.SlotID), a.allocate); err != nil {
 		return err
 	}
+	if _, err := nc.Subscribe(fmt.Sprintf(seatsSubject, a.cfg.SlotID), a.seats); err != nil {
+		return err
+	}
 	_, err := nc.Subscribe(fmt.Sprintf(controlSubject, a.cfg.SlotID), a.control)
 	return err
+}
+
+// seats answers an AddSeatsRequest at once (contract 1.2; arena plan P2.3 T06, Q16): the game is told of the seats
+// given in a match the slot holds, or the reason it is not.
+func (a *Agent) seats(msg *nats.Msg) {
+	var req natsapi.AddSeatsRequest
+	rep := &natsapi.AddSeatsReply{}
+	if err := proto.Unmarshal(msg.Data, &req); err != nil {
+		rep.Reason = gameapi.BadRequest
+	} else if reason := a.slot.AddSeats(req.GetMatchId(), req.GetPlayers(), req.GetRejoin()); reason != "" {
+		rep.Reason = reason
+	} else {
+		rep.Accepted = true
+	}
+	a.cfg.Log.Info("seats", "match", req.GetMatchId(), "players", len(req.GetPlayers()), "rejoin", req.GetRejoin(),
+		"accepted", rep.Accepted, "reason", rep.Reason)
+	a.respond(msg, rep)
 }
 
 // allocate answers an AllocateRequest at once: accepted, or refused with the reason.

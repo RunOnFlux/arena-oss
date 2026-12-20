@@ -124,8 +124,37 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Report a player who left, freeing the seat for backfill (level 1). */
+        /**
+         * Report a player who left (level 1).
+         * @description The agent passes it on, so a player who dropped may be given their seat again within the match's rejoin window
+         *     (1.2; `GET /v1/match/seats`, `rejoin`).
+         */
         post: operations["playerLeft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/match/seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Wait for seats given in a running match after its start (level 1, optional; 1.2).
+         * @description Long-poll. Answers the seats given in the match after its allocation, in order, from the `after`-th on (0: all):
+         *     a new player joining it (late join), or a player who dropped given their seat again with a fresh seat token
+         *     (`rejoin: true`), whom the game treats as the same player coming back, not a new one. `204` when none came
+         *     before the wait ended; the game then calls again with the same `after`. `404` once the slot no longer holds the
+         *     match. The players join with their seat tokens through `players/joined` as any other; the notice may arrive
+         *     just after the player connects. A game that holds several matches polls each.
+         */
+        get: operations["getSeats"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -404,7 +433,8 @@ export interface components {
             ok: boolean;
             /**
              * @description Why the player is refused, when `ok` is false. Known in 1.0: `bad_signature`, `expired`, `wrong_match`,
-             *     `wrong_player`, `unknown_key`.
+             *     `wrong_player`, `unknown_key`. A player given a seat after the start (1.2, `GET /v1/match/seats`) is admitted
+             *     the same way.
              */
             reason?: string;
         };
@@ -423,6 +453,25 @@ export interface components {
             durationS?: number;
             /** @description The game's results, passed to the `results` service. */
             results?: Record<string, unknown>;
+        };
+        /** @description Seats given in a running match after its allocation (1.2). */
+        MatchSeats: {
+            matchId: string;
+            /** @description The seat notices from `after` on, oldest first. */
+            seats: components["schemas"]["SeatNotice"][];
+            /** @description The `after` of the next call; the number of the match's seat notices so far. */
+            next: number;
+        };
+        /** @description One seat given in a running match. */
+        SeatNotice: {
+            player: components["schemas"]["Player"];
+            /** @description The player held this seat already and dropped: it was given again with a fresh seat token. The game keeps the player's place (team, score) and replaces their old connection, if it is still open. */
+            rejoin: boolean;
+            /**
+             * Format: date-time
+             * @description When the agent was told.
+             */
+            at: string;
         };
         /** @description What the game does after a match. */
         MatchEndedReply: {
@@ -667,12 +716,56 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The seat is free for backfill. */
+            /** @description Recorded. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSeats: {
+        parameters: {
+            query: {
+                /** @description The match. */
+                matchId: string;
+                /** @description How many of the match's seat notices the game has read; `next` of the last answer. */
+                after?: number;
+                /** @description Seconds to wait for a seat; the contract's examples use 30. The agent may end the wait sooner. */
+                wait?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The seats given since `after`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchSeats"];
+                };
+            };
+            /** @description No seat before the wait ended. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The slot does not hold the match (it ended, or never was). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
             };
             default: components["responses"]["Error"];
         };

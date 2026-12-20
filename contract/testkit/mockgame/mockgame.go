@@ -50,6 +50,7 @@ type Misbehaviour struct {
 	IgnoreMaxDuration     bool          // plays MatchDuration, past the match's maxDurationS [8]
 	NonZeroExit           bool          // a level 0 game exits with code 1 after its match [9]
 	ExitOnAgentError      bool          // gives up when a call or heartbeat does not reach the agent, as while it restarts [10, advice]
+	IgnoreSeats           bool          // never reads the seats given after a match starts (contract 1.2) [11, advice]
 }
 
 // Config configures the mock game. Zero values take the defaults named on each field.
@@ -143,6 +144,8 @@ type room struct {
 	// kicked are the players staff kicked from this match: a simulated join whose verdict comes after the kick does
 	// not bring them back.
 	kicked map[string]bool
+	// Seats are the seats given after the match started, as GET /v1/match/seats told them (contract 1.2).
+	Seats []agentapi.SeatNotice
 }
 
 // Game is a mock game server. Create it with New and run it with Run.
@@ -496,23 +499,17 @@ func (g *Game) match(ctx context.Context, m agentapi.MatchContext) (agentapi.Mat
 		if g.cfg.Joins == JoinsClients {
 			break // players join by connecting (players.go)
 		}
-		resp, err := g.agent.PlayerJoinedWithResponse(ctx, agentapi.PlayerJoined{MatchId: m.MatchId, PlayerId: p.PlayerId, Seat: p.Seat})
-		if err != nil {
+		if err := g.simulateJoin(ctx, m.MatchId, p); err != nil {
 			return "", err
 		}
-		if resp.JSON200 == nil || (!resp.JSON200.Ok && !g.cfg.Misbehave.IgnoreJoinVerdict) {
-			continue // refused: never in the room, so no heartbeat counts it
-		}
-		// Admitted as its verdict comes, as a real game counts a player; a kick that came meanwhile holds.
-		g.mu.Lock()
-		if r := g.room; r != nil && r.Match.MatchId == m.MatchId && !r.kicked[p.PlayerId] && !slices.Contains(r.Players, p.PlayerId) {
-			r.Players = append(r.Players, p.PlayerId)
-			slices.Sort(r.Players)
-		}
-		g.mu.Unlock()
 	}
+	seatsCtx, stopSeats := context.WithCancel(ctx)
+	seatsDone := make(chan struct{})
+	go func() { defer close(seatsDone); g.readSeats(seatsCtx, m.MatchId) }()
 	began := time.Now()
 	reason := g.play(ctx, m, false)
+	stopSeats()
+	<-seatsDone
 	g.finish()
 	results := map[string]any{"winner": firstPlayer(m)}
 	durationS := int(time.Since(began).Seconds())
@@ -527,6 +524,82 @@ func (g *Game) match(ctx context.Context, m agentapi.MatchContext) (agentapi.Mat
 		return "", fmt.Errorf("mockgame: match/ended: %s", resp.Status())
 	}
 	return resp.JSON200.Next, nil
+}
+
+// simulateJoin has p join the match with its seat, as a player connecting would: in the room once the agent admits it.
+func (g *Game) simulateJoin(ctx context.Context, matchID string, p agentapi.Player) error {
+	resp, err := g.agent.PlayerJoinedWithResponse(ctx, agentapi.PlayerJoined{MatchId: matchID, PlayerId: p.PlayerId, Seat: p.Seat})
+	if err != nil {
+		return err
+	}
+	if resp.JSON200 == nil || (!resp.JSON200.Ok && !g.cfg.Misbehave.IgnoreJoinVerdict) {
+		return nil // refused: never in the room, so no heartbeat counts it
+	}
+	// Admitted as its verdict comes, as a real game counts a player; a kick that came meanwhile holds.
+	g.mu.Lock()
+	if r := g.room; r != nil && r.Match.MatchId == matchID && !r.kicked[p.PlayerId] && !slices.Contains(r.Players, p.PlayerId) {
+		r.Players = append(r.Players, p.PlayerId)
+		slices.Sort(r.Players)
+	}
+	g.mu.Unlock()
+	return nil
+}
+
+// readSeats long-polls the seats given in the match after its start until ctx ends or the agent no longer holds it
+// (contract 1.2): each is kept in the room, and with simulated joins its player joins with the new seat. A rejoin is
+// the same player again: it keeps its place in the room. A call that fails is tried again after Poll.
+func (g *Game) readSeats(ctx context.Context, matchID string) {
+	if g.cfg.Misbehave.IgnoreSeats {
+		return
+	}
+	after, wait := 0, g.cfg.AllocationWait
+	for ctx.Err() == nil {
+		resp, err := g.agent.GetSeatsWithResponse(ctx, &agentapi.GetSeatsParams{MatchId: matchID, After: &after, Wait: &wait})
+		switch {
+		case ctx.Err() != nil:
+			return
+		case err != nil:
+			_ = sleepCtx(ctx, g.cfg.Poll)
+			continue
+		case resp.StatusCode() == http.StatusNotFound:
+			return
+		case resp.JSON200 == nil:
+			continue // 204: no seat before the wait ended
+		}
+		after = resp.JSON200.Next
+		g.mu.Lock()
+		if r := g.room; r != nil && r.Match.MatchId == matchID {
+			r.Seats = append(r.Seats, resp.JSON200.Seats...)
+		}
+		g.mu.Unlock()
+		if g.cfg.Joins == JoinsClients {
+			continue // players join by connecting (players.go)
+		}
+		for _, n := range resp.JSON200.Seats {
+			if err := g.simulateJoin(ctx, matchID, n.Player); err != nil && ctx.Err() == nil {
+				g.cfg.Log.Warn("a late seat's join", "err", err)
+			}
+		}
+	}
+}
+
+// Seats returns the seats the current match was given after it started, as the game read them.
+func (g *Game) Seats() []agentapi.SeatNotice {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.room == nil {
+		return nil
+	}
+	return slices.Clone(g.room.Seats)
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
 }
 
 // start opens m's room. At level 0 the match context's players are in it at once (there is no agent to ask);

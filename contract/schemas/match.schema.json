@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Arena Contract 1.1: match.json",
+  "title": "Arena Contract 1.2: match.json",
   "type": "object",
   "description": "The current match (also published as `match.schema.json`). The agent writes it to\n`/data/.arena/match.json` (via `match.json.tmp` and a rename) and returns it from `GET /v1/allocation`.\n",
   "required": ["contract", "seq", "slotId", "matchId", "matchToken", "port", "containerPort", "players", "allocatedAt", "maxDurationS"],

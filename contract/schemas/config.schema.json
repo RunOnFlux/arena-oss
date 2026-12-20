@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Arena Contract 1.1: config.json",
+  "title": "Arena Contract 1.2: config.json",
   "type": "object",
   "description": "The build's game configuration and secrets (also published as `config.schema.json`, the shape of\n`/data/.arena/config.json`).\n",
   "required": ["version", "settings", "secrets"],
