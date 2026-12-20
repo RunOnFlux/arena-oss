@@ -30,18 +30,28 @@ func TestPageServes(t *testing.T) {
 
 	code, typ, body := get("/")
 	if code != http.StatusOK || !strings.HasPrefix(typ, "text/html") || !strings.Contains(body, `<canvas id="field"`) ||
-		!strings.Contains(body, `<script src="game.js">`) {
+		!strings.Contains(body, `<script type="module" src="game.js">`) {
 		t.Errorf("/: %d %s %.200s", code, typ, body)
 	}
 	code, typ, body = get("/game.js")
 	if code != http.StatusOK || !strings.Contains(typ, "javascript") {
 		t.Errorf("/game.js: %d %s", code, typ)
 	}
-	// The calls and messages the page makes are the API's and the wire's.
-	for _, s := range []string{`"/v1/auth/players/anonymous"`, `"/v1/matchmaking/tickets"`, "HOST_ASSIGNED", "serverCertificateHashes",
-		`type: "join"`, `type: "input"`, `type: "ping"`, `"state"`, `"pong"`, `"ended"`} {
+	// The calls and messages the page makes are the API's and the wire's; matchmaking goes through the Web SDK's
+	// module, served beside it (arena plan P2.3 T06).
+	for _, s := range []string{`"/v1/auth/players/anonymous"`, `"./sdk/matchmaking.js"`, "createTicket", "queueOptions", "mm.vote(",
+		"serverCertificateHashes", `type: "join"`, `type: "input"`, `type: "ping"`, `"state"`, `"pong"`, `"ended"`, `"seat"`} {
 		if !strings.Contains(body, s) {
 			t.Errorf("game.js has no %s", s)
+		}
+	}
+	code, typ, body = get("/sdk/matchmaking.js")
+	if code != http.StatusOK || !strings.Contains(typ, "javascript") {
+		t.Errorf("/sdk/matchmaking.js: %d %s", code, typ)
+	}
+	for _, s := range []string{"/v1/matchmaking/tickets", "/v1/matchmaking/queues/", "/votes", "TICKET_STATE_HOST_ASSIGNED", "export class Matchmaking"} {
+		if !strings.Contains(body, s) {
+			t.Errorf("the SDK's module has no %s", s)
 		}
 	}
 

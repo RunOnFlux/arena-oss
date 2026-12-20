@@ -13,6 +13,8 @@
   canvas { width: 100%; background: #1d2330; border-radius: 6px; display: block; }
   dl { display: flex; gap: .4rem 1.2rem; margin: .5rem 0; flex-wrap: wrap; }
   dt { color: #9aa; } dd { margin: 0; font-variant-numeric: tabular-nums; }
+  #picker label { margin-right: .5rem; }
+  #vote { margin-bottom: .5rem; } #vote button { margin: 0 .3rem .3rem 0; }
 </style>
 </head>
 <body>
@@ -21,17 +23,20 @@
   <div class="bar">
     <button id="play" type="button">Play</button>
     <label id="regionPick" hidden>Region <select id="region"><option value="">any</option></select></label>
+    <span id="picker" hidden></span>
     <span id="status" role="status">Press Play: you are signed in as a guest and matched with other players.</span>
   </div>
+  <div id="vote" hidden aria-live="polite"></div>
   <canvas id="field" width="800" height="600" aria-label="The field: move your dot with the arrow keys or WASD"></canvas>
   <dl>
     <dt>Transport</dt><dd id="transport">-</dd>
     <dt>Round trip</dt><dd id="rtt">-</dd>
     <dt>Match</dt><dd id="match">-</dd>
     <dt>Players</dt><dd id="players">-</dd>
+    <dt>Options</dt><dd id="decided">-</dd>
     <dt>News</dt><dd id="news" aria-live="polite">-</dd>
   </dl>
 </main>
-<script src="game.js"></script>
+<script type="module" src="game.js"></script>
 </body>
 </html>

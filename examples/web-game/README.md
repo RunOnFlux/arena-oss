@@ -13,7 +13,7 @@ own game, with the guides in [`docs/`](../../docs) ([game server](../../docs/gam
 | `game/transport.go` | WebSocket and TLS (`tcp-tls`) on TCP, WebTransport on UDP, all on port 7001 |
 | `game/cert.go` | The slot certificate: where it is, when it changes, which one to serve |
 | `wire/wire.go` | The players' protocol |
-| `web/` | The page: plain HTML and JavaScript, no framework |
+| `web/` | The page: plain HTML and JavaScript, no framework; `web/sdk/matchmaking.js` is the Web SDK's, copied by `make gen` |
 | `main.go`, `page.go` | The binary: the game server, or with `-page` the page |
 | `client/` | The test client: a player in Go over either transport, which the conformance suite runs |
 
@@ -120,6 +120,11 @@ web-game -page :8080 -api https://api.example.com -client-key ck_... [-queue def
 5. joins with the seat, retrying while the answer is `no_match`, and plays. It shows the transport and the round trip,
    says when the ticket joined a match in progress (`"joined": "late_join"`) or gave the player their seat back
    (`"rejoin"`), and shows the game's news of other players joining late or coming back.
+
+When the queue has options (a queue with a config), the page shows a picker for those the player chooses and, while
+the ticket is `VOTING`, a vote screen for those the match's players vote on, then the decided options; it reads them
+and votes through the Web SDK's `Matchmaking` ([`sdk/web`](../../sdk/web)), whose module `make gen` copies to
+`web/sdk/matchmaking.js`. A queue with no options (the built-in `default`) shows neither.
 
 `?transport=ws` or `?transport=webtransport` in the page's URL forces one transport.
 

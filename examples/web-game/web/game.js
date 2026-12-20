@@ -2,7 +2,8 @@
 //
 //  1. read config.json, which `web-game -page` writes from its flags: the API, the game's client key, the queue;
 //  2. sign in as a guest (POST /v1/auth/players/anonymous with the client key);
-//  3. queue a ticket (POST /v1/matchmaking/tickets with the player's token) and poll it until HOST_ASSIGNED;
+//  3. queue a ticket with the player's picks of the queue's options (the Web SDK's Matchmaking: POST
+//     /v1/matchmaking/tickets with the player's token) and wait until HOST_ASSIGNED, voting while the match is VOTING;
 //  4. read the assignment: the game server's addresses, its certificate's hashes and this player's seat;
 //  5. connect straight to the game server: WebTransport pinned by the hash first, else WebSocket (ws://);
 //  6. join with the seat and play: the arrow keys or WASD move your dot; the field arrives 20 times a second. A
@@ -10,7 +11,11 @@
 //     and the game tells the players in the match who is coming.
 //
 // ?transport=ws or ?transport=webtransport in the page's URL forces one transport.
-"use strict";
+//
+// The picker and the vote are the game's own screens, drawn from the queue's options (GET
+// /v1/matchmaking/queues/<queue>/options): FluxArena shows players nothing. A queue whose studio lets players choose
+// nothing answers no options, and the page shows neither.
+import { Matchmaking, ArenaError, byChooser, joined, tally } from "./sdk/matchmaking.js";
 
 const POLL_MS = 1000; // between two reads of the ticket
 const CONNECT_MS = 4000; // how long WebTransport may take to connect before ws:// is tried
@@ -28,6 +33,36 @@ async function loadConfig() {
   config = await r.json();
   for (const region of config.regions || []) $("region").add(new Option(region, region));
   $("regionPick").hidden = !(config.regions || []).length;
+  await loadOptions();
+}
+
+// The picker: one select per option the player chooses, its default chosen. With the client key, before sign-in.
+let options = { player: [], vote: [] };
+async function loadOptions() {
+  try {
+    options = byChooser(await new Matchmaking({ api: api(""), token: config.clientKey }).queueOptions(config.queue));
+  } catch (e) {
+    console.info("no options for this queue:", e.message); // an API without options: no picker
+    return;
+  }
+  const picker = $("picker");
+  for (const o of options.player) {
+    const label = document.createElement("label");
+    label.textContent = o.name + " ";
+    const select = document.createElement("select");
+    select.dataset.option = o.name;
+    for (const v of o.values) select.add(new Option(v, v, false, v === o.default));
+    label.append(select);
+    picker.append(label);
+  }
+  picker.hidden = !options.player.length;
+}
+
+// picks are the player's choices, as a ticket's player carries them.
+function picks() {
+  const out = {};
+  for (const s of document.querySelectorAll("#picker select")) out[s.dataset.option] = { values: [s.value] };
+  return out;
 }
 
 // The API's address: a URL, or ":<port>" for this page's own host on that port.
@@ -58,18 +93,55 @@ async function signIn() {
   return tokens; // playerId, accessToken, ...
 }
 
-// 3. A ticket, polled until its match has a server. A chosen region is sent as the only latency.
+// 3. A ticket with the player's picks, waited for until its match has a server; while the match is VOTING, the vote
+// screen shows each voted option's values with their votes, and a click votes (again, to change it). A chosen region
+// is sent as the only latency.
 async function findMatch(tokens) {
+  const mm = new Matchmaking({ api: api(""), token: tokens.accessToken, pollMs: POLL_MS });
   const player = { playerId: tokens.playerId };
   if ($("region").value) player.latenciesMs = { [$("region").value]: 1 };
-  let { ticket } = await call("POST", "/v1/matchmaking/tickets", tokens.accessToken, { queue: config.queue, players: [player] });
-  while (!ticket.state.endsWith("HOST_ASSIGNED")) {
-    if (/CANCELLED|FAILED/.test(ticket.state)) throw new Error(`no match: ${ticket.state} ${ticket.reason || ""}`);
-    show("status", `Looking for players (${ticket.state.replace("TICKET_STATE_", "").toLowerCase()})...`);
-    await sleep(POLL_MS);
-    ({ ticket } = await call("GET", `/v1/matchmaking/tickets/${ticket.ticketId}`, tokens.accessToken));
+  if (options.player.length) player.options = picks();
+  const ticket = await mm.createTicket(config.queue, [player]);
+  const done = await mm.wait(ticket.ticketId, {
+    onState: (t) => show("status", `Looking for players (${t.state.replace("TICKET_STATE_", "").toLowerCase()})...`),
+    onVote: (v, t) => showVote(mm, t.ticketId, v),
+  });
+  $("vote").hidden = true;
+  const decided = Object.entries(done.options || {}).map(([k, v]) => `${k} ${v}`).join(", ");
+  show("decided", decided || "-");
+  return done; // its assignment, and joined: "late_join", "rejoin" or nothing for a new match
+}
+
+// showVote draws the vote screen from the tally: a button per value with its votes, and when it closes.
+function showVote(mm, ticketId, v) {
+  const box = $("vote");
+  box.hidden = false;
+  box.replaceChildren();
+  const head = document.createElement("p");
+  const left = Math.max(0, Math.round((Date.parse(v.closesAt) - Date.now()) / 1000));
+  head.textContent = `Vote: ${v.voted} of ${v.voters} voted, closes in ${left} s`;
+  box.append(head);
+  for (const o of v.options) {
+    const row = document.createElement("div");
+    row.textContent = o.name + ": ";
+    for (const c of tally(v, o.name)) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = `${c.value} (${c.votes})`;
+      b.dataset.option = o.name;
+      b.dataset.value = c.value;
+      b.addEventListener("click", async () => {
+        try {
+          const t = await mm.vote(ticketId, o.name, c.value);
+          if (t.vote) showVote(mm, ticketId, t.vote);
+        } catch (e) {
+          show("status", e instanceof ArenaError && e.code === "vote_closed" ? "The vote has closed." : `Error: ${e.message}`);
+        }
+      });
+      row.append(b);
+    }
+    box.append(row);
   }
-  return ticket; // its assignment, and joined: "late_join", "rejoin" or nothing for a new match
 }
 
 // 4. The assignment, read in this one place. Its transports: webtransport (url, certSha256 and, around a certificate
@@ -258,7 +330,7 @@ $("play").addEventListener("click", async () => {
     show("status", "Looking for players...");
     const ticket = await findMatch(tokens);
     const options = connectOptions(ticket.assignment, tokens.playerId);
-    const joining = { late_join: "Joining a match in progress...", rejoin: "Back to your match..." }[ticket.joined];
+    const joining = { late_join: "Joining a match in progress...", rejoin: "Back to your match..." }[joined(ticket)];
     show("status", joining || "Connecting to the game server...");
     await play(options);
   } catch (e) {
