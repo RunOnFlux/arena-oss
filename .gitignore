@@ -1,5 +1,6 @@
 .tools/
 bin/
 node_modules/
+sdk/web/dist/
 contract/csharp/bin/
 contract/csharp/obj/

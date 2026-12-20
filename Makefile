@@ -39,13 +39,15 @@ sources-check: ## Nothing to do: arena-oss cites no pinned Flux sources
 
 KIOTA := kiota generate -l CSharp --clean-output --exclude-backward-compatible --log-level Warning
 
-gen: ## Generate from contract/openapi: JSON Schemas, the Go client and server, the TypeScript and C# clients (P1.2 T01)
+gen: ## Generate from contract/openapi: JSON Schemas, the Go client and server, the TypeScript and C# clients (P1.2 T01); the Web SDK's matchmaking module into the web game's page (arena plan P2.3 T06)
 	go run ./tools/genschema
 	cd contract/agentapi && go tool oapi-codegen -config oapi-codegen.yaml ../openapi/agent.yaml
 	cd contract/controlapi && go tool oapi-codegen -config oapi-codegen.yaml ../openapi/control.yaml
 	cd contract/ts && npm ci --no-audit --no-fund --silent && npm run -s gen
 	$(KIOTA) -d contract/openapi/agent.yaml -o contract/csharp/Generated/Agent -c AgentClient -n FluxArena.Contract.Agent >/dev/null
 	$(KIOTA) -d contract/openapi/control.yaml -o contract/csharp/Generated/Control -c ControlClient -n FluxArena.Contract.Control >/dev/null
+	cd sdk/web && npm ci --no-audit --no-fund --silent && npm run -s build
+	mkdir -p examples/web-game/web/sdk && cp sdk/web/dist/src/matchmaking.js examples/web-game/web/sdk/matchmaking.js
 
 gen-check: gen ## Fail if make gen changes any file
 	@if [[ -n "$$(git status --porcelain)" ]]; then git status --short; echo "gen-check: make gen changed files; commit them"; exit 1; fi
@@ -55,8 +57,9 @@ lint: ## vacuum on the contract's specs (every warning fails), golangci-lint
 	  vacuum lint -r contract/openapi/vacuum.yaml --fail-severity warn -d --no-banner --no-style "$$spec" || exit 1; done
 	golangci-lint run ./...
 
-test: ## Unit and conformance tests (MOD= for one component); the conformance suite's tests use Docker
-	go test -race -count=1 $(PKGS)
+test: ## Unit and conformance tests (MOD= for one component, sdk/web for the Web SDK's); the conformance suite's tests use Docker
+	@if [[ "$(MOD)" != sdk/web ]]; then go test -race -count=1 $(PKGS); fi
+	@if [[ -z "$(MOD)" || "$(MOD)" == sdk/web ]]; then cd sdk/web && npm ci --no-audit --no-fund --silent && npm test; fi
 
 e2e: ## Nothing to do: flow tests live in arena
 	@echo "e2e: flow tests live in arena (test/e2e)"
@@ -79,6 +82,7 @@ build: ## Build the commands into bin/ (the CLI as bin/arena, the agent as bin/a
 	go build -o bin/web-game ./examples/web-game
 	go build -o bin/web-game-client ./examples/web-game/client
 	cd contract/ts && npm ci --no-audit --no-fund --silent && npm run -s build
+	cd sdk/web && npm ci --no-audit --no-fund --silent && npm run -s build
 	dotnet build contract/csharp -c Release -v quiet
 
 PROBE_VERSION = $(shell tr -d '[:space:]' < images/probe/VERSION)

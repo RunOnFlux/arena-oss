@@ -21,5 +21,10 @@ keeps working unchanged, and an agent before 0.8.0 keeps working with an Arena t
   joining late or coming back (the players' protocol's `seat` message), gives a rejoining player their dot back, and
   its page says when a ticket joined a match in progress (`joined: late_join`) or gave the seat back (`rejoin`). The
   echo game stays at contract 1.1, as a game unaware of 1.2.
+- **Web SDK, first part** (`sdk/web`, `@fluxarena/sdk` 0.1.0, unpublished): `Matchmaking` with `queueOptions`,
+  `createTicket` (a player's option choices), `getTicket`, `cancelTicket`, `vote`, and `wait` (through `VOTING` with
+  the tally, to `HOST_ASSIGNED`); `joined`, `tally`, `byChooser`; `ArenaError`. TypeScript, no runtime dependency;
+  `make test MOD=sdk/web`. The web game's page uses it for a mode picker and a map vote (shown only when the queue has
+  such options), and `make gen` copies its module into the page.
 - **Testkit:** `mockagent.Agent.AddSeats`, the driver's `POST /seats` and `Remote.AddSeats`, and
   `Observations.SeatReads`.

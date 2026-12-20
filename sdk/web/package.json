@@ -1,0 +1,17 @@
+{
+  "name": "@fluxarena/sdk",
+  "version": "0.1.0",
+  "description": "FluxArena's Web SDK, first part: matchmaking calls for a game client (queue options, tickets, votes, late join and rejoin). No runtime dependency (arena plan P2.5 D10).",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "tsc -p . && node --test test/"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

@@ -61,7 +61,8 @@ Authorization: Bearer <access token>
 | `state` | Meaning | Next |
 | --- | --- | --- |
 | `TICKET_STATE_SEARCHING` | Waiting for players | Read again (the sample reads every second) |
-| `TICKET_STATE_MATCH_FOUND` | In a match, waiting for its server; `matchId` is set | Read again |
+| `TICKET_STATE_VOTING` | Only for a queue with a voted option: the match formed and its players vote; `vote` holds the tally | Show the vote; `POST .../votes` |
+| `TICKET_STATE_MATCH_FOUND` | In a match, waiting for its server; `matchId` is set; `options` holds the match's decided options | Read again |
 | `TICKET_STATE_HOST_ASSIGNED` | The match has a server: `assignment` is set | Connect (step 4) |
 | `TICKET_STATE_CANCELLED` | Cancelled | Queue again if the player wants |
 | `TICKET_STATE_FAILED` | Expired, or its match could not be placed; `reason` says why | Queue again |
@@ -71,6 +72,23 @@ Authorization: Bearer <access token>
 Today every game has one queue, **`default`**: first in, first out, a match forms when enough players wait, or with
 fewer once the oldest has waited a while (the numbers are settings of your game). Another queue name answers `404`. A
 player may hold one open ticket at a time; another answers `429`.
+
+**Late join and rejoin.** A match of `default` that started with free seats takes later players for a while (a
+setting of your game), before a new match opens: their ticket reaches `HOST_ASSIGNED` in the running match with
+`"joined": "late_join"`, and your server hears of each new seat (contract 1.2, [game-server.md](game-server.md)). A
+player whose match still runs and who queues again (a reloaded page, a dropped connection) gets their own seat back,
+with a fresh join token, and `"joined": "rejoin"`. A ticket of a new match has no `joined`. The sample says which.
+
+**Options and votes** (queues with a config). A studio may let players choose some of a queue's options (a mode, a
+map) and let the match's players vote on others. FluxArena shows players nothing: your client draws the picker and the
+vote from these calls, as the sample does with the Web SDK ([`sdk/web`](../sdk/web)):
+
+| Call | What |
+| --- | --- |
+| `GET <api>/v1/matchmaking/queues/<queue>/options` (client key or player token) | `{"options": [{"name", "chosenBy": "player" or "vote", "values", "default"}]}`; empty when the studio lets players choose nothing |
+| `POST <api>/v1/matchmaking/tickets` | Each player may carry `"options": {"<name>": {"values": ["<value>"]}}` for options chosen by the player; `400 option_not_allowed` for another value |
+| `GET <api>/v1/matchmaking/tickets/<ticketId>` | While `VOTING`: `vote` `{closesAt, options: [{name, counts: [{value, votes}]}], voters, voted}`; from `MATCH_FOUND`: `options` `{name: value}` and `team` |
+| `POST <api>/v1/matchmaking/tickets/<ticketId>/votes` `{"option", "value"}` | Votes while `VOTING`; a second vote replaces the first; `vote_closed`, `vote_not_allowed`. The vote closes early once everyone voted |
 
 **Regions.** `latenciesMs` is the player's round trip to each region, in milliseconds, by region code; the match goes
 to a region with a free server, the lowest latencies first. Without it, the match goes to your game's regions in their

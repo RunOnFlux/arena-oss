@@ -83,7 +83,8 @@ tells you which level it passes.
 | Guides for game developers: [your game server](docs/game-server.md), [transports](docs/transports.md), [the player flow](docs/player-flow.md), [deploying](docs/deploy.md) | [`docs/`](docs) | Available |
 | Dockerfiles of our images (agent, mock agent, sample game, web game) | [`images/`](images) | Available |
 | Arena Server, an open-source Go game-server framework | [`framework/`](framework) | Coming |
-| Engine SDKs: Unity, web, TypeScript server, Go | [`sdk/`](sdk) | Coming |
+| Web SDK, first part: matchmaking calls for a game client (options, tickets, votes, late join and rejoin) | [`sdk/web/`](sdk/web) | Available (unpublished) |
+| Engine SDKs: Unity, the rest of web, TypeScript server, Go | [`sdk/`](sdk) | Coming |
 | Launcher for running your code on our runtime images | [`launcher/`](launcher) | Coming |
 | Schema compiler and MCP tools for AI agents | [`schema/`](schema), [`mcp/`](mcp) | Coming |
 
