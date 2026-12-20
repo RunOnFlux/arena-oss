@@ -6,6 +6,9 @@ FROM golang:${GO_VERSION} AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY images/probe/ images/probe/
+# The tests' free ports come from the testkit (contract/testkit), which reads the agent API's types.
+COPY contract/agentapi/ contract/agentapi/
+COPY contract/testkit/ contract/testkit/
 RUN CGO_ENABLED=0 GOTOOLCHAIN=local go test ./images/probe/ \
  && CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -ldflags=-s -o /probe ./images/probe/
 

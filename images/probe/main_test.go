@@ -15,7 +15,7 @@ import (
 
 func TestReportsStartTime(t *testing.T) {
 	started := time.Date(2026, 12, 9, 10, 11, 12, 345678901, time.UTC)
-	h := handler(started)
+	h := handler(started, []byte(`{"kernel":"x"}`))
 	for range 2 { // the same time on every request: it is the process's, not the request's
 		rr := httptest.NewRecorder()
 		h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/anything", nil))
@@ -42,7 +42,7 @@ func TestServesHTTPAndUDP(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	started := time.Now().UTC()
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, started, httpPort, udpPort) }()
+	go func() { done <- run(ctx, started, []byte(`{}`), httpPort, udpPort) }()
 
 	var resp *http.Response
 	var err error
