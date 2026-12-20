@@ -295,10 +295,14 @@ func TestWebGame(t *testing.T) {
 				t.Errorf("%s: state %+v, want both dots", p.name, s)
 			}
 		}
+		// States queue on b's connection, so the next one may predate the input (a loaded machine handles the input
+		// late): read on until a's dot moves, within wait.
 		before, _ := dot(b.expect(wire.State), "a")
 		a.send(wire.Message{Type: wire.Input, DX: -1})
-		time.Sleep(10 * tick)
-		after, _ := dot(b.expect(wire.State), "a")
+		after := before
+		for deadline := time.Now().Add(wait); before.X > 0 && after.X >= before.X && time.Now().Before(deadline); {
+			after, _ = dot(b.expect(wire.State), "a")
+		}
 		if after.X >= before.X && before.X > 0 {
 			t.Errorf("a held left: x %.1f, then %.1f", before.X, after.X)
 		}

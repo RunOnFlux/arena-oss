@@ -161,7 +161,7 @@ func TestSpecsCoverArchitecture(t *testing.T) {
 		"openapi/agent.yaml": {
 			"POST /hello", "POST /ready", "GET /allocation", "POST /heartbeat", "POST /players/joined",
 			"POST /players/left", "POST /match/ended", "POST /logs", "GET /slot", "GET /config", "POST /events",
-			"POST /capacity",
+			"POST /capacity", "GET /match/seats",
 		},
 		"openapi/control.yaml": {
 			"GET /health", "POST /drain", "DELETE /drain", "POST /restart", "GET /rooms", "POST /rooms/{roomId}/end",
