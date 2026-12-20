@@ -68,6 +68,10 @@ type Agent struct {
 	known   bool                       // agentgw has admitted this key: a new connection shows it alone first
 	lostAt  time.Time                  // since when the agent has had no NATS connection; zero while it has one
 	link    chan struct{}              // the connection came or went, or the settings changed: exitWatch looks again
+
+	// test is the test-node mode's state (testnode.go); certSHA256 the slot certificate's, as fleet sent it.
+	test       testNode
+	certSHA256 string
 }
 
 // ErrNoConnection ends Run when the agent has had no NATS connection for the exitAfter setting (arena plan P1.3
@@ -89,6 +93,7 @@ func New(cfg Config) (*Agent, error) {
 		reconfigure: make(chan struct{}, 1), base: cfg.Log, tun: cfg.tunables(), known: !key.created,
 		link: make(chan struct{}, 1)}
 	a.cfg.Log = slog.New(&tee{next: cfg.Log.Handler(), a: a})
+	a.startRecording() // until the slot config says whether the slot is a test node (testnode.go)
 	if a.slot, err = a.newSlot(); err != nil {
 		return nil, err
 	}
@@ -448,6 +453,9 @@ func (a *Agent) fetchKeys(ctx context.Context, nc *nats.Conn) error {
 // Key returns the join-token key named kid. A kid it does not have makes it ask again, at most once per RetryWait,
 // so a key allocator has just added is found (arena plan P1.2 D7).
 func (a *Agent) Key(ctx context.Context, kid string) (json.RawMessage, bool) {
+	if k, ok := a.checkKey(kid); ok {
+		return k, true // the suite's seats on a test node (testnode.go)
+	}
 	a.mu.Lock()
 	k, ok := a.keys[kid]
 	nc, stale := a.nc, time.Since(a.fetched) >= a.cfg.RetryWait

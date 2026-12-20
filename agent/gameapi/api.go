@@ -49,6 +49,11 @@ func (h *server) Hello(_ context.Context, req agentapi.HelloRequestObject) (agen
 		}
 	}
 	s.mu.Lock()
+	// The level the build's check certified caps the game's (arena plan P2.2 D5, SlotConfig.max_level): a game that
+	// declares more than it passed runs at what it passed.
+	if s.sc != nil && s.sc.MaxLevel != nil && level > int(s.sc.GetMaxLevel()) {
+		level = int(s.sc.GetMaxLevel())
+	}
 	lost := s.held()
 	s.helloed, s.level0, s.level, s.gameReady, s.awaitExit = true, false, level, false, false
 	s.restart, s.lastBeat, s.tripped = false, time.Time{}, false

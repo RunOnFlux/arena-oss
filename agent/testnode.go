@@ -1,0 +1,425 @@
+package agent
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/nats-io/nats.go"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/runonflux/arena-oss/agent/gameapi"
+	"github.com/runonflux/arena-oss/agent/jointoken"
+	"github.com/runonflux/arena-oss/agent/natsapi"
+	"github.com/runonflux/arena-oss/contract/agentapi"
+	"github.com/runonflux/arena-oss/contract/conformance"
+	"github.com/runonflux/arena-oss/contract/testkit/mockagent"
+)
+
+// The agent's test-node mode (arena plan P2.2 D3, D5, T05). When fleet's slot config carries a check (a build's
+// test node), the agent holds the slot from announcing Ready, runs the conformance suite against the game beside it
+// with the live harness (contract/conformance, Live), keeps the outcome in its own volume, sends the report on
+// slot.<id>.check until buildcheck acknowledges it, and asks the game to restart so it starts clean. Only a pass
+// lets the slot announce itself Ready; a failed check holds it for good. One check ID runs once, across the agent's
+// own restarts. A draining slot starts no check: while a slot boots into a new build, its old build's agent may be
+// served the new build's check (arena plan P2.2 D18). The level the check certified, SlotConfig.max_level, caps the
+// game's hello (gameapi). The suite runs no test client yet (P2.2 Q13): a game that admits players only as they
+// connect reports item 4 as not run.
+
+const (
+	checkSubject = "slot.%s.check"
+	// checksFile keeps the checks this agent ran, in its state directory.
+	checksFile = "checks.json"
+	// checkKidPrefix names the key the suite's seats are signed with, the agent's own for the check.
+	checkKidPrefix = "check-"
+)
+
+// checkRun is a check's outcome as kept in checksFile.
+type checkRun struct {
+	Passed bool `json:"passed"`
+	// Report is the report, protobuf, until buildcheck acknowledged it; Acked once it did.
+	Report []byte `json:"report,omitempty"`
+	Acked  bool   `json:"acked"`
+}
+
+// testNode is the agent's test-node state.
+type testNode struct {
+	mu      sync.Mutex
+	running string // the check ID running now
+	key     *ecdsa.PrivateKey
+	kid     string
+	jwk     json.RawMessage
+	rec     *mockagent.Recorder // records the game's calls while the suite runs
+	secret  string              // the slot secret as written to .arena/secret
+}
+
+// loadChecks reads the checks this agent ran.
+func (a *Agent) loadChecks() map[string]checkRun {
+	out := map[string]checkRun{}
+	if a.cfg.StateDir == "" {
+		return out
+	}
+	b, err := os.ReadFile(filepath.Join(a.cfg.StateDir, checksFile))
+	if err == nil {
+		_ = json.Unmarshal(b, &out)
+	}
+	return out
+}
+
+// saveCheck records one check's outcome.
+func (a *Agent) saveCheck(id string, r checkRun) error {
+	if a.cfg.StateDir == "" {
+		return nil
+	}
+	all := a.loadChecks()
+	all[id] = r
+	b, err := json.Marshal(all)
+	if err != nil {
+		return err
+	}
+	tmp := filepath.Join(a.cfg.StateDir, checksFile+".tmp")
+	if err := os.WriteFile(tmp, b, 0o600); err != nil { //nolint:mnd // owner-only
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(a.cfg.StateDir, checksFile))
+}
+
+// holdForCheck says, before a slot config is applied, whether the slot is held from Ready for its check: one not
+// passed yet, unless the slot drains.
+func (a *Agent) holdForCheck(sc *natsapi.SlotConfig) bool {
+	c := sc.GetCheck()
+	if c == nil || a.slot.Draining() {
+		return false
+	}
+	r, ran := a.loadChecks()[c.GetCheckId()]
+	return !ran || !r.Passed || !r.Acked
+}
+
+// maybeCheck starts the check of an applied slot config, unless it ran or runs, or the slot drains. A check that ran
+// and whose report was not acknowledged is reported again.
+func (a *Agent) maybeCheck(ctx context.Context, nc *nats.Conn, sc *natsapi.SlotConfig) {
+	c := sc.GetCheck()
+	if c == nil {
+		a.stopRecording()
+		a.slot.Testing(false)
+		return
+	}
+	if a.slot.Draining() {
+		a.stopRecording()
+		a.cfg.Log.Info("slot draining: its check is not run", "check", c.GetCheckId())
+		return
+	}
+	id := c.GetCheckId()
+	a.test.mu.Lock()
+	if a.test.running == id {
+		a.test.mu.Unlock()
+		return
+	}
+	r, ran := a.loadChecks()[id]
+	if ran && r.Acked {
+		a.test.mu.Unlock()
+		a.stopRecording()
+		a.slot.Testing(!r.Passed)
+		return
+	}
+	a.test.running = id
+	a.test.mu.Unlock()
+	a.slot.Testing(true)
+	go func() {
+		defer func() {
+			a.test.mu.Lock()
+			a.test.running = ""
+			a.test.mu.Unlock()
+		}()
+		if !ran {
+			report, err := a.runSuite(ctx, sc)
+			if ctx.Err() != nil {
+				return // the agent stops: the check runs again when it is back
+			}
+			if a.slot.Draining() {
+				// fleet drained the slot while its check ran: the old build's agent was served the new build's
+				// check (D18), whose suite then met a draining slot. Its outcome says nothing of the build; the
+				// redeployed agent runs it.
+				a.cfg.Log.Info("slot drained during its check; the check is left to the next agent", "check", id)
+				return
+			}
+			if err != nil {
+				// The suite could not run (the slot's spec, the agent): a failed check that says why, rather than
+				// buildcheck waiting for its deadline.
+				a.cfg.Log.Error("the build's check did not run", "check", id, "err", err)
+				report = &natsapi.CheckReport{CheckId: id, SlotId: a.cfg.SlotID, AgentVersion: a.cfg.Version, At: timestamppb.Now(),
+					Items: []*natsapi.CheckReport_CheckItem{{Name: "suite", Status: natsapi.CheckReport_CheckItem_STATUS_NOT_RUN,
+						Detail: "the suite did not run: " + err.Error()}}}
+			}
+			b, err := proto.Marshal(report)
+			if err != nil {
+				return
+			}
+			r = checkRun{Passed: report.Level != nil, Report: b}
+			if err := a.saveCheck(id, r); err != nil {
+				a.cfg.Log.Warn("check outcome not kept", "check", id, "err", err)
+			}
+			// The game starts clean before it takes a match (the contract's restart).
+			if err := a.slot.RequestRestart(true); err != nil {
+				a.cfg.Log.Warn("the game was not asked to restart after its check", "err", err)
+			}
+		}
+		var report natsapi.CheckReport
+		if err := proto.Unmarshal(r.Report, &report); err != nil {
+			return
+		}
+		if !a.sendReport(ctx, nc, &report) {
+			return
+		}
+		r.Acked, r.Report = true, nil
+		if err := a.saveCheck(id, r); err != nil {
+			a.cfg.Log.Warn("check outcome not kept", "check", id, "err", err)
+		}
+		a.cfg.Log.Info("the build's check reported", "check", id, "passed", r.Passed)
+		a.slot.Testing(!r.Passed)
+	}()
+}
+
+// sendReport sends report on slot.<id>.check until buildcheck answers, or ctx ends.
+func (a *Agent) sendReport(ctx context.Context, nc *nats.Conn, report *natsapi.CheckReport) bool {
+	b, err := proto.Marshal(report)
+	if err != nil {
+		return false
+	}
+	for {
+		rctx, cancel := context.WithTimeout(ctx, a.cfg.RequestTimeout)
+		msg, err := nc.RequestWithContext(rctx, fmt.Sprintf(checkSubject, a.cfg.SlotID), b)
+		cancel()
+		if err == nil {
+			var ack natsapi.CheckAck
+			if err = proto.Unmarshal(msg.Data, &ack); err == nil {
+				if ack.GetError() != "" {
+					a.cfg.Log.Warn("buildcheck refused the check's report", "check", report.GetCheckId(), "error", ack.GetError())
+				}
+				return true
+			}
+		}
+		a.cfg.Log.Warn("check report not answered; sending it again", "check", report.GetCheckId(), "err", err)
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(a.cfg.RetryWait):
+		}
+	}
+}
+
+// runSuite runs the conformance suite against the game with the live harness and turns its report into a
+// CheckReport.
+func (a *Agent) runSuite(ctx context.Context, sc *natsapi.SlotConfig) (*natsapi.CheckReport, error) {
+	c := sc.GetCheck()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	kid := checkKidPrefix + c.GetCheckId()
+	jwk, err := jointoken.PublicJWK(&key.PublicKey, kid)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(jwk)
+	if err != nil {
+		return nil, err
+	}
+	a.test.mu.Lock()
+	rec := a.test.rec // recording since the agent started (startRecording)
+	if rec == nil {
+		rec = &mockagent.Recorder{}
+	}
+	a.test.key, a.test.kid, a.test.jwk, a.test.rec = key, kid, raw, rec
+	a.test.mu.Unlock()
+	defer a.stopRecording()
+	started := a.slot.Started()
+	if len(rec.Observed().Hellos) == 0 && a.slot.Helloed() {
+		// The game said hello before the agent's own restart, which the suite did not see: it starts again, so the
+		// suite sees it from its start.
+		started = time.Now()
+		if err := a.slot.RequestRestart(true); err != nil {
+			return nil, err
+		}
+	}
+	o := conformance.Options{Ports: checkPorts(sc), PortsWithin: dur(c.GetPortsWithin()), HelloWithin: dur(c.GetHelloWithin()),
+		Heartbeat: dur(c.GetHeartbeat()), HeartbeatSlack: dur(c.GetHeartbeatSlack()), ConfirmWithin: dur(c.GetConfirmWithin()),
+		ControlWithin: dur(c.GetControlWithin()), MatchLength: dur(c.GetMatchLength()), ExitWithin: dur(c.GetExitWithin())}
+	if c.MinHeartbeats != nil {
+		o.MinHeartbeats = int(c.GetMinHeartbeats())
+	}
+	d := &checkDriven{a: a, rec: rec, key: key, kid: kid}
+	live := &conformance.Live{Agent: d, GameHost: a.cfg.GameHost, AgentURL: a.cfg.APIAddr, Started: started}
+	a.cfg.Log.Info("running the build's check", "check", c.GetCheckId())
+	rep, err := conformance.RunWith(ctx, live, o)
+	if err != nil {
+		return nil, err
+	}
+	out := &natsapi.CheckReport{CheckId: c.GetCheckId(), SlotId: a.cfg.SlotID, DeclaredLevel: uint32(max(rep.Declared, 0)), //nolint:gosec // a contract level
+		AgentVersion: a.cfg.Version, At: timestamppb.Now(), Capabilities: d.capabilities()}
+	if rep.Level >= 0 {
+		l := uint32(rep.Level) //nolint:gosec // 0 or 1
+		out.Level = &l
+	}
+	for _, ch := range rep.Checks {
+		out.Items = append(out.Items, &natsapi.CheckReport_CheckItem{Item: uint32(max(ch.Item, 0)), Name: ch.Name, //nolint:gosec // 1-10
+			Level: itemLevel(ch.Item), Status: itemStatus(ch.Status), Detail: ch.Detail, Observed: ch.Observed})
+	}
+	return out, nil
+}
+
+// itemLevel is the lowest level an item counts for: ports, deadlines and the exit at level 0, the rest at level 1
+// (Architecture › Conformance and certification).
+func itemLevel(item int) uint32 {
+	switch item {
+	case 1, 8, 9: //nolint:mnd // the items of level 0
+		return 0
+	}
+	return 1
+}
+
+func itemStatus(s conformance.Status) natsapi.CheckReport_CheckItem_Status {
+	switch s {
+	case conformance.Pass:
+		return natsapi.CheckReport_CheckItem_STATUS_PASSED
+	case conformance.Fail:
+		return natsapi.CheckReport_CheckItem_STATUS_FAILED
+	}
+	return natsapi.CheckReport_CheckItem_STATUS_NOT_RUN
+}
+
+func dur(d interface{ AsDuration() time.Duration }) time.Duration {
+	if d == nil {
+		return 0
+	}
+	return d.AsDuration()
+}
+
+// checkPorts are the build's ports as the suite takes them; without them in the config, the agent's game ports, UDP.
+func checkPorts(sc *natsapi.SlotConfig) []conformance.Port {
+	var out []conformance.Port
+	for _, p := range sc.GetPorts() {
+		proto := "udp"
+		switch p.GetProtocol() {
+		case natsapi.GamePort_PROTOCOL_TCP, natsapi.GamePort_PROTOCOL_WS:
+			proto = "tcp"
+		case natsapi.GamePort_PROTOCOL_BOTH:
+			proto = "both"
+		}
+		out = append(out, conformance.Port{Number: int(p.GetNumber()), Protocol: proto})
+	}
+	return out
+}
+
+// startRecording records the game's calls from the agent's start until its first slot config says whether the slot
+// is a test node: the game's hello may come before it, and the suite judges the game from that hello.
+func (a *Agent) startRecording() {
+	a.test.mu.Lock()
+	defer a.test.mu.Unlock()
+	a.test.rec = &mockagent.Recorder{}
+}
+
+// stopRecording stops recording the game's calls.
+func (a *Agent) stopRecording() {
+	a.test.mu.Lock()
+	defer a.test.mu.Unlock()
+	a.test.rec = nil
+}
+
+// checkKey is the suite's seat key while a check runs, for Key.
+func (a *Agent) checkKey(kid string) (json.RawMessage, bool) {
+	a.test.mu.Lock()
+	defer a.test.mu.Unlock()
+	if a.test.kid != "" && kid == a.test.kid {
+		return a.test.jwk, true
+	}
+	return nil, false
+}
+
+// recording wraps the agent API so the suite sees the game's calls while a check runs.
+func (a *Agent) recording(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a.test.mu.Lock()
+		rec := a.test.rec
+		a.test.mu.Unlock()
+		if rec == nil {
+			h.ServeHTTP(w, r)
+			return
+		}
+		rec.Wrap(h).ServeHTTP(w, r)
+	})
+}
+
+// checkDriven is the agent's game side as the suite steers it on a test node (mockagent.Driven).
+type checkDriven struct {
+	a   *Agent
+	rec *mockagent.Recorder
+	key *ecdsa.PrivateKey
+	kid string
+}
+
+func (d *checkDriven) Observed() mockagent.Observations { return d.rec.Observed() }
+func (d *checkDriven) CertSHA256() string               { return d.a.certSHA256 }
+func (d *checkDriven) Secret() string {
+	d.a.test.mu.Lock()
+	defer d.a.test.mu.Unlock()
+	return d.a.test.secret
+}
+func (d *checkDriven) RequestRestart(now bool) error { return d.a.slot.RequestRestart(now) }
+
+func (d *checkDriven) Seat(matchID, playerID string) (string, error) {
+	now := time.Now()
+	return jointoken.Sign(d.key, d.kid, jointoken.Claims{Issuer: jointoken.Issuer, Slot: d.a.cfg.SlotID, Player: playerID,
+		Match: matchID, IssuedAt: now.Unix(), Expires: now.Add(time.Hour).Unix()})
+}
+
+func (d *checkDriven) Allocate(m agentapi.MatchContext) (agentapi.MatchContext, error) {
+	if len(d.Observed().Hellos) == 0 {
+		d.a.slot.NoHello()
+	}
+	nm, err := matchOf(m)
+	if err != nil {
+		return m, err
+	}
+	// The suite names the game's port; the slot's matches go by the public port FluxOS maps to it.
+	for i, c := range d.a.cfg.GamePorts {
+		if c == m.ContainerPort {
+			nm.Port = uint32(d.a.cfg.PublicPorts[i]) //nolint:gosec // ports are checked to be 1-65535
+		}
+	}
+	deadline := time.Now().Add(allocateRetry)
+	for {
+		out, reason := d.a.slot.Allocate(nm)
+		switch {
+		case reason == "":
+			return out, nil
+		case reason != gameapi.NotReady || time.Now().After(deadline):
+			return out, errors.New("the agent refused the match: " + reason)
+		}
+		time.Sleep(time.Second / 5) //nolint:mnd // between attempts
+	}
+}
+
+// capabilities are those the game's last hello declared.
+func (d *checkDriven) capabilities() []string {
+	o := d.rec.Observed()
+	if len(o.Hellos) == 0 {
+		return nil
+	}
+	h := o.Hellos[len(o.Hellos)-1].Body
+	if h.Capabilities == nil {
+		return nil
+	}
+	return append([]string(nil), strings.Fields(strings.Join(*h.Capabilities, " "))...)
+}

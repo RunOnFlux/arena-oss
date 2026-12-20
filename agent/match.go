@@ -57,7 +57,7 @@ func (a *Agent) serveAPI(ctx context.Context) error {
 			return fmt.Errorf("agent API: %w", err)
 		}
 	}
-	h := a.slot.Handler()
+	h := a.recording(a.slot.Handler())
 	if a.cfg.WrapAPI != nil {
 		h = a.cfg.WrapAPI(h)
 	}
@@ -103,6 +103,8 @@ func (a *Agent) allocate(msg *nats.Msg) {
 	rep := &natsapi.AllocateReply{}
 	if err := proto.Unmarshal(msg.Data, &req); err != nil || req.GetMatch() == nil {
 		rep.Reason = gameapi.BadRequest
+	} else if a.slot.IsTesting() {
+		rep.Reason = gameapi.NotReady // its check runs, or failed (testnode.go)
 	} else if _, reason := a.slot.Allocate(req.GetMatch()); reason != "" {
 		rep.Reason = reason
 	} else {
@@ -161,6 +163,9 @@ func (a *Agent) configure(ctx context.Context, nc *nats.Conn) {
 	version := ""
 	for {
 		sc, err := a.fetchConfig(ctx, nc, version)
+		if err == nil && a.holdForCheck(sc) {
+			a.slot.Testing(true) // before the config lets the slot announce Ready (testnode.go)
+		}
 		if err == nil {
 			err = a.slot.Apply(sc)
 		}
@@ -174,6 +179,7 @@ func (a *Agent) configure(ctx context.Context, nc *nats.Conn) {
 		} else {
 			version = sc.GetVersion()
 			a.cfg.Log.Info("slot config applied", "version", version, "recycle", sc.GetRecycle().String())
+			a.maybeCheck(ctx, nc, sc)
 			wait = -1
 		}
 		var retry <-chan time.Time
@@ -219,7 +225,10 @@ func (a *Agent) syncSecrets(ctx context.Context, nc *nats.Conn, version string) 
 	if err := a.slot.WriteNextTLS([]byte(s.GetNextCertPem()), []byte(s.GetNextKeyPem())); err != nil {
 		return fmt.Errorf("slot secrets: %w", err)
 	}
-	a.secretsVersion = s.GetVersion()
+	a.secretsVersion, a.certSHA256 = s.GetVersion(), s.GetCertSha256()
+	a.test.mu.Lock()
+	a.test.secret = hex.EncodeToString(s.GetSlotSecret())
+	a.test.mu.Unlock()
 	a.cfg.Log.Info("slot secrets written", "version", s.GetVersion(), "cert", s.GetCertSha256(), "next", s.GetNextCertSha256())
 	return nil
 }

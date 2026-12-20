@@ -191,6 +191,9 @@ type Slot struct {
 	// until the game's first heartbeat since then (state.go).
 	restoredAt time.Time
 	adopting   bool
+	// testing holds the slot not Ready while its test-node check runs or after it failed (arena plan P2.2 D3, T05):
+	// the suite's own matches go through Allocate, fleet's never arrive, since the slot does not announce Ready.
+	testing bool
 }
 
 // New returns the slot's game side; it serves nothing until Handler is mounted and Run runs.
@@ -240,7 +243,18 @@ func (s *Slot) Apply(sc *natsapi.SlotConfig) error {
 	s.mu.Lock()
 	s.sc, s.applied = sc, true
 	s.tun = s.cfg.tunables().with(sc.GetSettings())
+	// A game that said hello before the config came, at a level above what its build's check certified (arena plan
+	// P2.2 D5), runs at the certified level and is asked to restart once its matches end, so its next hello is
+	// answered with that level.
+	capped := s.helloed && sc.MaxLevel != nil && s.level > int(sc.GetMaxLevel())
+	if capped {
+		s.level = int(sc.GetMaxLevel())
+	}
 	s.mu.Unlock()
+	if capped {
+		s.cfg.Log.Info("the game's level is above its build's certified level; it restarts", "level", sc.GetMaxLevel())
+		return s.RequestRestart(false)
+	}
 	s.changed()
 	return nil
 }
@@ -470,9 +484,45 @@ func (s *Slot) State() *natsapi.Game {
 	}
 	slices.SortFunc(g.Matches, func(a, b *natsapi.RunningMatch) int { return int(a.PublicPort) - int(b.PublicPort) })
 	free := len(busy) < len(s.cfg.Ports) && (!s.level0 || len(s.matches) == 0)
-	g.Ready = s.applied && s.gameReady && !s.drain && !s.restart && free && s.termGuard(0) == ""
+	g.Ready = s.applied && s.gameReady && !s.drain && !s.restart && free && s.termGuard(0) == "" && !s.testing
 	return g
 }
+
+// Testing holds the slot from announcing itself Ready while on (arena plan P2.2 T05): its test-node check runs, or
+// failed.
+func (s *Slot) Testing(on bool) {
+	s.mu.Lock()
+	changed := s.testing != on
+	s.testing = on
+	s.mu.Unlock()
+	if changed {
+		s.cfg.Changed()
+	}
+}
+
+// IsTesting reports whether the slot is held for its check.
+func (s *Slot) IsTesting() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.testing
+}
+
+// Helloed reports whether the game said hello.
+func (s *Slot) Helloed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.helloed
+}
+
+// Draining reports whether fleet asked the slot to drain.
+func (s *Slot) Draining() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.drain
+}
+
+// Started is when the agent began serving the game.
+func (s *Slot) Started() time.Time { return s.started }
 
 // termGuard says why the slot takes no match of maxDurationS seconds now, or "": fleet marked it for
 // cancellation, or the match could outlast its term, which only a confirmed extension allows (Architecture › The
