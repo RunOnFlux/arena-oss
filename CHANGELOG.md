@@ -3,7 +3,7 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## v0.5.0 (proposed, not yet tagged)
+## v0.5.0 (2026-12-21)
 
 Arena Contract 1.2 and the agent 0.8.0 (arena plan P2.3 T06, Q16). Additive: a game that speaks contract 1.0 or 1.1
 keeps working unchanged, and an agent before 0.8.0 keeps working with an Arena that gives seats after a match starts
