@@ -145,6 +145,7 @@ go test ./examples/web-game/...
 | `TestWebGameTransports/*` | Go clients pinning the hash play over WebTransport, and over TLS on TCP, each with one over WebSocket in the same match; a wrong hash does not connect |
 | `TestCertRotation` | A certificate that appears after the start, the next one served only after its wait, the promoted one |
 | `TestPageServes` | The page, its script and `config.json` |
+| `TestRuntimeDefaults` | As server code on a runtime (arena plan P2.8 D10), the port is the first of `ARENA_PORTS` and the volume the folder above `ARENA_DATA_DIR`; as an image, `7001` and `/data` |
 | `TestPassesConformance` | The game as an image passes the conformance suite at level 1 on `7001/both`, its test client joining by WebTransport, by WebSocket and by TLS on TCP; the same image serves the page given `-page` and its flags as arguments (needs Docker) |
 
 ## The image

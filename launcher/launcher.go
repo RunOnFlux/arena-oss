@@ -211,11 +211,11 @@ func (l *Launcher) fail(reason string, err error) {
 func (l *Launcher) start() {
 	d := l.desired
 	s := d.Settings
-	if left, err := sandbox.KillUser(d.UID, s.StopGrace, s.KillEvery); err != nil || len(left) > 0 {
+	if left, err := boxKillUser(d.UID, s.StopGrace, s.KillEvery); err != nil || len(left) > 0 {
 		l.fail(ReasonKill, fmt.Errorf("left %v: %w", left, err))
 		return
 	}
-	writable, err := sandbox.PrepareVolume(l.dataDir, d.UID, d.GID)
+	writable, err := boxPrepare(l.dataDir, d.UID, d.GID)
 	if err != nil {
 		l.fail(ReasonVolume, err)
 		return
@@ -242,7 +242,7 @@ func (l *Launcher) start() {
 		Env: l.env(d), Dir: filepath.Join(l.dataDir, "home"), Limits: sandbox.Limits(s.Limits), Writable: writable}
 	var rep sandbox.Report
 	pid, exited, err := startWatched(func() (int, error) {
-		p, r, err := sandbox.Start(spec, outW, errW)
+		p, r, err := boxStart(spec, outW, errW)
 		rep = r
 		return p, err
 	})
@@ -263,7 +263,11 @@ func (l *Launcher) start() {
 	l.started = true
 	l.actual.State, l.actual.PID, l.actual.Version, l.actual.Landlock = StateRunning, pid, d.Version, rep.Landlock
 	l.actual.Reason, l.actual.Detail = "", ""
-	l.event("started version %s as user %d (Landlock %d, %d call filters)", d.Version, d.UID, rep.Landlock, rep.SeccompFilters)
+	if devLauncher {
+		l.event("started version %s with no sandbox (devlauncher)", d.Version)
+	} else {
+		l.event("started version %s as user %d (Landlock %d, %d call filters)", d.Version, d.UID, rep.Landlock, rep.SeccompFilters)
+	}
 	l.report()
 }
 
@@ -319,7 +323,7 @@ func checkEntry(dataDir, entry, runtime string) error {
 			return err
 		}
 		st, _ := fi.Sys().(*syscall.Stat_t)
-		if fi.Mode()&os.ModeSymlink != 0 || st == nil || st.Uid != 0 || fi.Mode().Perm()&0o022 != 0 {
+		if fi.Mode()&os.ModeSymlink != 0 || st == nil || int(st.Uid) != entryOwner || fi.Mode().Perm()&0o022 != 0 {
 			return fmt.Errorf("%s is not root's alone (a link, another owner, or writable by others)", p)
 		}
 		if p == entry && (!fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0) {
@@ -371,7 +375,7 @@ func (l *Launcher) onExit(ws unix.WaitStatus) {
 	}
 	l.actual.LastExit, l.actual.PID = ex, 0
 	// Whatever the game left behind goes with it (P2.8 L4).
-	if left, err := sandbox.KillUser(d.UID, d.Settings.StopGrace, d.Settings.KillEvery); err != nil || len(left) > 0 {
+	if left, err := boxKillUser(d.UID, d.Settings.StopGrace, d.Settings.KillEvery); err != nil || len(left) > 0 {
 		l.fail(ReasonKill, fmt.Errorf("left %v: %w", left, err))
 		return
 	}
@@ -423,7 +427,7 @@ func (l *Launcher) stop() {
 	d := l.desired
 	l.actual.State = StateStopping
 	l.report()
-	_ = sandbox.SignalGroup(l.pid, unix.SIGTERM)
+	_ = boxSignalGroup(l.pid, unix.SIGTERM)
 	timer := time.NewTimer(d.Settings.StopGrace)
 	defer timer.Stop()
 	select {
@@ -432,7 +436,7 @@ func (l *Launcher) stop() {
 		return
 	case <-timer.C:
 	}
-	_, _ = sandbox.KillUser(d.UID, d.Settings.StopGrace, d.Settings.KillEvery)
+	_, _ = boxKillUser(d.UID, d.Settings.StopGrace, d.Settings.KillEvery)
 	timer.Reset(d.Settings.StopGrace)
 	select {
 	case ws := <-l.exited:

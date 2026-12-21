@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -30,9 +31,10 @@ const port = 7001
 const data = "/data"
 
 func main() {
+	defPort, defData := runtimeDefaults(os.Getenv)
 	fs := flag.NewFlagSet("web-game", flag.ExitOnError)
-	gamePort := fs.Int("port", port, "the container port the game serves, on TCP (WebSocket, TLS) and UDP (WebTransport)")
-	dataDir := fs.String("data", data, "the game's volume; the slot certificate is in its .arena/tls")
+	gamePort := fs.Int("port", defPort, "the container port the game serves, on TCP (WebSocket, TLS) and UDP (WebTransport)")
+	dataDir := fs.String("data", defData, "the game's volume; the slot certificate is in its .arena/tls")
 	page := fs.String("page", "", "serve the page on this address (such as :8080) instead of running the game")
 	api := fs.String("api", "", "with -page: the FluxArena API's URL, or :<port> for the page's own host on that port")
 	clientKey := fs.String("client-key", "", "with -page: the game's client key (ck_...)")
@@ -69,4 +71,20 @@ func main() {
 		log.Error("web-game stopped", "err", err)
 	}
 	os.Exit(code)
+}
+
+// runtimeDefaults are the port and volume when the game runs as server code on a FluxArena runtime (arena plan P2.8
+// D10): the first of ARENA_PORTS, and the volume above ARENA_DATA_DIR (<volume>/home), where the agent writes
+// .arena/. As an image, neither is set and the game's own port and /data hold.
+func runtimeDefaults(env func(string) string) (int, string) {
+	p, d := port, data
+	if first, _, _ := strings.Cut(env("ARENA_PORTS"), ","); first != "" {
+		if n, err := strconv.Atoi(first); err == nil {
+			p = n
+		}
+	}
+	if dir := env("ARENA_DATA_DIR"); dir != "" {
+		d = filepath.Dir(dir)
+	}
+	return p, d
 }

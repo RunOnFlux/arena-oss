@@ -50,6 +50,15 @@ Arena plan P2.8 D10, D28. This is what code built with `arena build` may rely on
   `sandbox.RefusedCalls`). It is first in line for the kernel's out-of-memory killer. On `runtime-go` the entry must
   be a static linux/amd64 binary, as `arena build` makes it.
 
+## The dev launcher
+
+Built with the tag `devlauncher` (`go build -tags devlauncher ./launcher/cmd/launcher`), the launcher runs code with
+no sandbox and without root, for `arena-dev`'s simulated fleet (arena plan P2.8 D24): the same control loop, API and
+environment; the game runs as the launcher's own user in a process group of its own, which stands for its user when
+it is stopped; the entry must be that user's. It says so in its log (`started version … with no sandbox
+(devlauncher)`). The released launcher and the runtime images are built without the tag and have no switch for it.
+`go test -tags devlauncher ./launcher/devtest/` tests it as a user other than root.
+
 ## The threat model, test by test
 
 Every sandbox and corpus test runs as root in a container made as a Flux node makes one (Docker's defaults, a

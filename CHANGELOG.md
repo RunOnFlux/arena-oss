@@ -19,6 +19,10 @@ its own runtime image, with no image per game. Additive: nothing of contract 1.2
   `/launcher/v1/` with `LAUNCHER_KEY`, which the runtime images' launcher calls for its desired state and to report.
 - **The launcher** (`launcher`, `launcher/sandbox`): the process contract and the sandbox code runs under (an
   unprivileged user per game, no capabilities, no new privileges, a call filter, limits, Landlock where present).
+- **The dev launcher** (tag `devlauncher`): the launcher with no sandbox, for `arena-dev` on a developer's machine;
+  the released launcher has no such switch.
+- **The web game runs as server code**: on a runtime it serves the first of `ARENA_PORTS` and finds its volume above
+  `ARENA_DATA_DIR`.
 - **The launcher command** (`launcher/cmd/launcher`) and **the Go runtime image `runtime-go-0.1.0`**
   (`images/runtime-go`, linux/amd64 only): the launcher as its first process, CA certificates, time zones and `/tmp`
   pointing at `/data/tmp`; `TestRuntimeImage` runs a program in it from an agent in another container.
