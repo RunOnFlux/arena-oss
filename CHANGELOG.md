@@ -3,10 +3,11 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## Unreleased
+## v0.6.0 (2026-12-21)
 
 Server code on runtimes (arena plan P2.8): a studio pushes its Go server as a code bundle, and FluxArena runs it in
-its own runtime image, with no image per game. Additive: nothing of contract 1.2 changes.
+its own runtime image, with no image per game; the agent 0.9.0 runs it. Additive: nothing of contract 1.2 changes,
+and a slot config without code runs as before.
 
 - **Code bundles** (`launcher/bundle`): the `.arenabundle` format (a gzip tar, manifest first, plain files only, named
   by its SHA-256), its writer and capped reader; `launcher/bundle/schema`, the manifest's JSON Schema, for services
