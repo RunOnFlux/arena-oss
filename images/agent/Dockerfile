@@ -16,6 +16,9 @@ COPY contract/agentapi/ contract/agentapi/
 COPY contract/conformance/ contract/conformance/
 COPY contract/controlapi/ contract/controlapi/
 COPY contract/testkit/ contract/testkit/
+# The code side (arena plan P2.8 T10) speaks the launcher's API and reads bundles.
+COPY launcher/api/ launcher/api/
+COPY launcher/bundle/ launcher/bundle/
 RUN CGO_ENABLED=0 GOTOOLCHAIN=local go test ./agent/jointoken/ \
  && CGO_ENABLED=0 GOTOOLCHAIN=local GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -X main.version=${VERSION}" -o /agent ./agent/cmd/agent
