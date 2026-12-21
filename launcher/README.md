@@ -4,9 +4,10 @@ The entrypoint of FluxArena's runtime images (`runtime-go`, then `runtime-ts` an
 studio's server code, uploaded as a [bundle](bundle), on Flux nodes, beside our agent, under limits the code
 cannot lift (arena plan P2.8 D8–D12, T03, T04, T35).
 
-**Status: in development.** The bundle format, the sandbox, the process's life and the wire to the agent
-(`/launcher/v1/` with `LAUNCHER_KEY`, [`api/launcher.yaml`](api/launcher.yaml)) are built and tested; the command that
-runs in the images and the images themselves come next (arena plan P2.8 T05, T10).
+**Status: in development.** The bundle format, the sandbox, the process's life, the wire to the agent
+(`/launcher/v1/` with `LAUNCHER_KEY`, [`api/launcher.yaml`](api/launcher.yaml)), the agent's side of it
+([`agent/code`](../agent/code)), the command ([`cmd/launcher`](cmd/launcher)) and the `runtime-go` image
+([`images/runtime-go`](../images/runtime-go)) are built and tested; `runtime-ts` and `runtime-native` come later.
 
 | Part | Where |
 | --- | --- |
@@ -16,6 +17,9 @@ runs in the images and the images themselves come next (arena plan P2.8 T05, T10
 | The sandbox: user, capabilities, no new privileges, call filter, limits, Landlock, the volume | [`sandbox/`](sandbox) |
 | The process's life: desired state, start, stop, restart, backoff, crash loop, output, reaping | [`state.go`](state.go), [`launcher.go`](launcher.go) |
 | The hostile-code corpus | [`hostile/`](hostile) |
+| The command the images run: the key and the agent's address from the environment | [`cmd/launcher/`](cmd/launcher) |
+| The agent's side: fetch by link, check the SHA-256, unpack, cache, copy, serve the desired state | [`../agent/code/`](../agent/code) |
+| The Go runtime image | [`../images/runtime-go/`](../images/runtime-go) |
 
 ## What your server finds on a runtime (the process contract)
 
@@ -32,7 +36,10 @@ Arena plan P2.8 D10, D28. This is what code built with `arena build` may rely on
   and, on `runtime-go`, `GOMEMLIMIT` and `GOMAXPROCS` from the server's size unless the build sets them. A build's
   variable may not start with `ARENA_`, `AGENT_`, `FLUX_`, `SLOT_`, `LAUNCHER_` or `LD_`, nor replace `HOME`,
   `TMPDIR`, `PATH`, `GAME_LOG_DIR` or `GAME_DUMP_DIR`.
-- It reads the slot secret and certificate from `/data/.arena/` as any game does.
+- It reads the slot secret and certificate from `/data/.arena/` as any game does: on a runtime those files are its
+  user's and the folders root's, so it speaks the agent API (contract level 1 or higher, arena plan P2.8 Q16) and
+  never writes `.arena/ready` or `.arena/ended`.
+- Without a valid `LAUNCHER_KEY` and `AGENT_URL` the launcher runs no code: it logs why and waits to be stopped.
 - Stopping: SIGTERM to its process group, then SIGKILL to every process of its user after the grace. Exit code 0:
   started again at once (exit and restart). Any other exit: started again after a backoff that doubles; too many
   crashes in a window and it is reported failed.

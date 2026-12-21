@@ -1,8 +1,9 @@
-# Builds one image for linux/amd64 and linux/arm64 and pushes it to Docker Hub as
-# <repository>:<name>-<VERSION file>, unless that tag already exists: tags are pushed once and never moved, since
+# Builds one image (for linux/amd64 and linux/arm64 unless the caller names its platforms) and pushes it to Docker Hub
+# as <repository>:<name>-<VERSION file>, unless that tag already exists: tags are pushed once and never moved, since
 # FluxOS redeploys an app whose image digest changes (arena plan P1.1 F27) and users pin the version they run. A
 # change to an image therefore needs a new VERSION. Called by agent-image.yml, sample-image.yml (arena plan P1.2
-# T08) and webgame-image.yml (P2.G T14); probe-image.yml and mockagent-image.yml predate it.
+# T08), webgame-image.yml (P2.G T14) and runtime-go-image.yml (P2.8 T05, amd64 only); probe-image.yml and
+# mockagent-image.yml predate it.
 #
 # Set in the repository's settings: the secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token
 # with read and write), and the variable DOCKERHUB_REPOSITORY, e.g. <namespace>/arena.
@@ -30,6 +31,10 @@ on:
         description: Pass the version to the build as --build-arg VERSION
         type: boolean
         default: false
+      platforms:
+        description: The platforms to build for
+        type: string
+        default: linux/amd64,linux/arm64
     secrets:
       DOCKERHUB_USERNAME:
         required: true
@@ -87,8 +92,9 @@ jobs:
           DOCKERFILE: ${{ inputs.dockerfile }}
           TARGET: ${{ inputs.target }}
           VERSION_ARG: ${{ inputs.version-arg }}
+          PLATFORMS: ${{ inputs.platforms }}
         run: |
-          args=(--platform linux/amd64,linux/arm64 --build-arg GO_VERSION="$GO" -f "$DOCKERFILE" -t "$REF" --push)
+          args=(--platform "$PLATFORMS" --build-arg GO_VERSION="$GO" -f "$DOCKERFILE" -t "$REF" --push)
           if [ -n "$TARGET" ]; then args+=(--target "$TARGET"); fi
           if [ "$VERSION_ARG" = true ]; then args+=(--build-arg VERSION="$VERSION"); fi
           docker buildx create --use

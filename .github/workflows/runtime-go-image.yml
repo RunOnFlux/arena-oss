@@ -1,0 +1,30 @@
+# Publishes the Go runtime (arena plan P2.8 T05) as <repository>:runtime-go-<images/runtime-go/VERSION>, for
+# linux/amd64 only: the launcher's call filter is amd64's, and Flux runs amd64. A tag is pushed once and never moved;
+# arena's fleet names it in its setting runtimes.go.image.
+name: runtime-go image
+
+on:
+  push:
+    branches: [main]
+    paths: [images/runtime-go/**, launcher/**, go.mod, go.sum, .github/workflows/runtime-go-image.yml, .github/workflows/image-publish.yml, tools/versions.env]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-go-image
+  cancel-in-progress: false
+
+jobs:
+  runtime-go:
+    uses: ./.github/workflows/image-publish.yml
+    with:
+      name: runtime-go
+      version-file: images/runtime-go/VERSION
+      dockerfile: images/runtime-go/Dockerfile
+      version-arg: true
+      platforms: linux/amd64
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}

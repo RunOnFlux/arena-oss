@@ -16,8 +16,9 @@ its own runtime image, with no image per game. Additive: nothing of contract 1.2
   `/launcher/v1/` with `LAUNCHER_KEY`, which the runtime images' launcher calls for its desired state and to report.
 - **The launcher** (`launcher`, `launcher/sandbox`): the process contract and the sandbox code runs under (an
   unprivileged user per game, no capabilities, no new privileges, a call filter, limits, Landlock where present).
-- **The launcher command** (`launcher/cmd/launcher`): the key and the agent's address from the environment; without
-  them it runs no code. `TestSandboxNoLandlock`: on a node without Landlock the rest of the sandbox holds.
+- **The launcher command** (`launcher/cmd/launcher`) and **the Go runtime image `runtime-go-0.1.0`**
+  (`images/runtime-go`, linux/amd64 only): the launcher as its first process, CA certificates, time zones and `/tmp`
+  pointing at `/data/tmp`; `TestRuntimeImage` runs a program in it from an agent in another container.
 - **The agent runs code** (`agent/code`): a slot config with `code` makes the agent fetch the version by the link
   fleet gives on `slot.<id>.code` (resuming with a fresh link when one expires mid-download), check its SHA-256
   (fetching once more, then failing `hash_mismatch`), unpack it under the slot's caps into its cache (least recently
@@ -25,6 +26,7 @@ its own runtime image, with no image per game. Additive: nothing of contract 1.2
   the agent API with the slot's launcher key. A new version starts only once the slot holds no match; the slot is not
   Ready while its code is not running. The announce carries `code` (`CodeState`). On a runtime slot `.arena/` and its
   folders stay root's and only the files the agent writes are the tenancy user's.
+- The image workflow takes `platforms` (`image-publish.yml`).
 - **The probe 0.2.0** (`images/probe`): what a node gives a container, as JSON.
 
 ## v0.5.0 (2026-12-21)
