@@ -12,6 +12,9 @@ its own runtime image, with no image per game. Additive: nothing of contract 1.2
   by its SHA-256), its writer and capped reader; `launcher/bundle/schema`, the manifest's JSON Schema, for services
   that check a declared manifest without opening a bundle.
 - **`arena build`** for Go: a static linux/amd64 binary in a bundle, reproducible.
+- **`arena deploy --upload`**: uploads a bundle (or builds a Go package first) through the public API in parallel
+  parts, resuming a part that fails on a fresh link, and adds it as a code build with the build's settings; `--wait`
+  follows its check. The caller is the token in `ARENA_TOKEN`.
 - **The launcher's API** (`launcher/api/launcher.yaml`, package `launcherapi`): the agent's private paths under
   `/launcher/v1/` with `LAUNCHER_KEY`, which the runtime images' launcher calls for its desired state and to report.
 - **The launcher** (`launcher`, `launcher/sandbox`): the process contract and the sandbox code runs under (an

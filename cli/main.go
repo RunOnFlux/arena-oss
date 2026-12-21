@@ -1,8 +1,13 @@
-// Command arena is the FluxArena CLI (Project Structure › arena-oss). It has two commands so far:
+// Command arena is the FluxArena CLI (Project Structure › arena-oss). It has three commands so far:
 //
 //	arena build [dir] [--runtime go] [-o file]
 //
 // builds a Go server package for Flux (linux/amd64, no cgo) and packs it into a code bundle (arena plan P2.8 T12; build.go).
+//
+//	arena deploy --upload <bundle or folder> --project <prj_...> [--api <url>] [build settings] [--wait] [--json]
+//
+// uploads a code bundle (a folder is built first) through the public API and adds it as a code build, as the
+// member or AI agent whose token is in ARENA_TOKEN (arena plan P2.8 T13; deploy.go).
 //
 //	arena contract test --image <ref> --agent-image <ref> [--agent-binary <path>] [--ports 7001/udp,7002/tcp] [--env KEY=VALUE]...
 //	                    [--client-image <ref> [--client-env KEY=VALUE]...] [--json]
@@ -45,9 +50,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) >= 1 && args[0] == "build" {
 		return runBuild(ctx, args[1:], stdout, stderr)
 	}
+	if len(args) >= 1 && args[0] == "deploy" {
+		return runDeploy(ctx, args[1:], stdout, stderr)
+	}
 	if len(args) < 2 || args[0] != "contract" || args[1] != "test" {
 		_, _ = fmt.Fprintln(stderr, usage)
 		_, _ = fmt.Fprintln(stderr, buildUsage)
+		_, _ = fmt.Fprintln(stderr, deployUsage)
 		return 2
 	}
 	o, asJSON, err := parse(args[2:], stderr)

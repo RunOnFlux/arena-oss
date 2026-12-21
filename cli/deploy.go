@@ -1,0 +1,497 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/runonflux/arena-oss/launcher/bundle"
+)
+
+// `arena deploy --upload` (arena plan P2.8 T13, D23, D35): a code bundle, or a Go package built on the spot, is
+// uploaded through the public API (createCodeUpload, a PUT per part on its link, completeCodeUpload) and added as a
+// code build (addBuild with code). Parts go in parallel; a part that fails is sent again on a fresh link
+// (getCodeUpload), so an upload cut off resumes where it stopped. --wait follows the build's check and exits 0 only
+// on a pass.
+//
+// The caller is the Bearer token in ARENA_TOKEN: a member's session or an AI agent's token (P2.8 Q6). How a person
+// gets a session for the CLI is P2.1 Q15's; this command only sends what it is given. arena.toml and --image are
+// P2.2 T14's; the flags below are P2.2 D15's that apply to a code build.
+
+const deployUsage = "usage: arena deploy --upload <bundle or Go package folder> --project <prj_...> [--api <url>]\n" +
+	"                    [--port <udp|tcp|both|ws>[:<name>]]... [--size s|m|l] [--players-per-match n] [--matches-per-server n]\n" +
+	"                    [--max-match <duration>] [--between-matches exit|reset] [--readiness probe|api] [--env KEY=VALUE]...\n" +
+	"                    [--settings-from <environment>] [--parallel n] [--wait [--wait-timeout <duration>]] [--json]\n" +
+	"  ARENA_TOKEN: a member's session or an AI agent's token; ARENA_API: the API's address, as --api"
+
+// The upload's own behaviour, not the platform's tunables (those are artifacts' settings, read on the server).
+const (
+	partTries = 4                // a part is sent at most this many times, on fresh links
+	waitEvery = 2 * time.Second  // how often --wait reads the build
+	reqLimit  = 64 << 10         // the most bytes of an API answer read
+	putLimit  = 30 * time.Minute // the longest one part's PUT may take
+)
+
+// u64 is a 64-bit integer of the public API's JSON: a string (protojson), or a number.
+type u64 uint64
+
+func (u *u64) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(string(b), `"`)
+	if s == "" || s == "null" {
+		*u = 0
+		return nil
+	}
+	n, err := strconv.ParseUint(s, 10, 64)
+	*u = u64(n)
+	return err
+}
+
+// The public API's messages this command reads (api/proto: internal.artifacts.v1, internal.projects.v1).
+type (
+	uploadPart struct {
+		Index    int    `json:"index"`
+		Offset   u64    `json:"offset"`
+		Bytes    u64    `json:"bytes"`
+		Received bool   `json:"received"`
+		Path     string `json:"path"`
+		URL      string `json:"url"`
+	}
+	upload struct {
+		UploadID      string       `json:"uploadId"`
+		State         string       `json:"state"`
+		Parts         []uploadPart `json:"parts"`
+		CodeVersionID string       `json:"codeVersionId"`
+	}
+	codeVersion struct {
+		CodeVersionID string `json:"codeVersionId"`
+		Sha256        string `json:"sha256"`
+		Bytes         u64    `json:"bytes"`
+	}
+	buildCheck struct {
+		CheckID  string `json:"checkId"`
+		State    string `json:"state"`
+		Reason   string `json:"reason"`
+		Level    *int   `json:"level"`
+		FailedBy string `json:"failedBy"`
+	}
+	buildDetail struct {
+		Build struct {
+			ID   string `json:"id"`
+			Code *struct {
+				CodeVersionID string `json:"codeVersionId"`
+				Sha256        string `json:"sha256"`
+			} `json:"code"`
+		} `json:"build"`
+		Check *buildCheck `json:"check"`
+	}
+)
+
+// apiError is the public API's Error body with its status.
+type apiError struct {
+	Status    int    `json:"-"`
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	RequestID string `json:"requestId"`
+}
+
+func (e *apiError) Error() string {
+	return fmt.Sprintf("%s (%d): %s [request %s]", e.Code, e.Status, e.Message, e.RequestID)
+}
+
+// client calls the public API with a Bearer token.
+type client struct {
+	base, token string
+	http        *http.Client
+}
+
+// call sends in as JSON (nil: no body) and reads the answer into out (nil: none).
+func (c *client) call(ctx context.Context, method, path string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, reqLimit))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode >= http.StatusBadRequest {
+		e := &apiError{Status: resp.StatusCode}
+		if json.Unmarshal(b, e) != nil || e.Code == "" {
+			e.Code, e.Message = strings.ToLower(strings.ReplaceAll(http.StatusText(resp.StatusCode), " ", "_")), strings.TrimSpace(string(b))
+		}
+		return e
+	}
+	if out == nil || len(b) == 0 {
+		return nil
+	}
+	return json.Unmarshal(b, out)
+}
+
+// link is where a part's bytes go: its url, or its path on the API's address.
+func (c *client) link(p uploadPart) string {
+	if p.URL != "" {
+		return p.URL
+	}
+	return c.base + p.Path
+}
+
+// put sends one part's bytes on its link; the link is the credential, so no Authorization header goes with it.
+func (c *client) put(ctx context.Context, link string, b []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, putLimit)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, link, bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	req.ContentLength = int64(len(b))
+	req.Header.Set("Content-Type", "application/octet-stream")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
+		e := &apiError{Status: resp.StatusCode}
+		rb, _ := io.ReadAll(io.LimitReader(resp.Body, reqLimit))
+		if json.Unmarshal(rb, e) != nil || e.Code == "" {
+			e.Code = strconv.Itoa(resp.StatusCode)
+		}
+		return e
+	}
+	return nil
+}
+
+// deployOptions are a parsed `arena deploy --upload`.
+type deployOptions struct {
+	source, project, api, settingsFrom string
+	settings                           map[string]any
+	parallel                           int
+	wait                               bool
+	waitTimeout                        time.Duration
+	asJSON                             bool
+}
+
+// portList is the repeatable --port of a code build: a protocol and a name; the runtime numbers them (P2.8 D7).
+type portList []map[string]any
+
+func (p *portList) String() string { return fmt.Sprint(*p) }
+
+func (p *portList) Set(v string) error {
+	proto, name, _ := strings.Cut(v, ":")
+	if _, err := strconv.Atoi(strings.Split(proto, "/")[0]); err == nil {
+		return fmt.Errorf("--port %q: a code build's ports are numbered by its runtime (ARENA_PORTS): give <udp|tcp|both|ws>[:<name>]", v)
+	}
+	switch proto {
+	case "udp", "tcp", "both", "ws":
+	default:
+		return fmt.Errorf("--port %q: the protocol is udp, tcp, both or ws", v)
+	}
+	port := map[string]any{"protocol": "PROTOCOL_" + strings.ToUpper(proto)}
+	if name != "" {
+		port["name"] = name
+	}
+	*p = append(*p, port)
+	return nil
+}
+
+func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
+	fs := flag.NewFlagSet("arena deploy", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var o deployOptions
+	var ports portList
+	var env envList
+	fs.StringVar(&o.source, "upload", "", "the code bundle to upload (arena build's .arenabundle), or a Go package folder to build first")
+	fs.StringVar(&o.project, "project", os.Getenv("ARENA_PROJECT"), "the game (prj_...); ARENA_PROJECT sets it too")
+	fs.StringVar(&o.api, "api", os.Getenv("ARENA_API"), "the public API's address, e.g. https://api.example.com; ARENA_API sets it too")
+	fs.Var(&ports, "port", "a port the server listens on, <udp|tcp|both|ws>[:<name>], in order (repeatable)")
+	size := fs.String("size", "", "the server's size: s, m or l")
+	players := fs.Uint("players-per-match", 0, "the most players a match takes")
+	matches := fs.Uint("matches-per-server", 0, "matches a server runs at once")
+	maxMatch := fs.Duration("max-match", 0, "the longest a match may run")
+	between := fs.String("between-matches", "", "what the server does between matches: exit or reset")
+	readiness := fs.String("readiness", "", "how the server says it is ready: probe or api (a runtime has no .arena/ready)")
+	fs.Var(&env, "env", "an environment variable of the server, KEY=VALUE (repeatable)")
+	fs.StringVar(&o.settingsFrom, "settings-from", "", "the environment whose current build's settings fill those not given (e.g. production)")
+	fs.IntVar(&o.parallel, "parallel", 4, "parts sent at once")
+	fs.BoolVar(&o.wait, "wait", false, "follow the build's check and exit 0 only on a pass")
+	fs.DurationVar(&o.waitTimeout, "wait-timeout", 15*time.Minute, "how long --wait follows the check")
+	fs.BoolVar(&o.asJSON, "json", false, "print the build as JSON")
+	if err := fs.Parse(args); err != nil {
+		return o, err
+	}
+	if fs.NArg() > 0 {
+		return o, fmt.Errorf("unexpected %q", fs.Arg(0))
+	}
+	switch {
+	case o.source == "":
+		return o, errors.New("--upload is required (--image and --git come with their milestones)")
+	case o.project == "":
+		return o, errors.New("--project is required")
+	case o.api == "":
+		return o, errors.New("--api (or ARENA_API) is required")
+	case o.parallel < 1:
+		return o, errors.New("--parallel is at least 1")
+	}
+	if u, err := url.Parse(o.api); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return o, fmt.Errorf("--api %q is not an http(s) address", o.api)
+	}
+	o.api = strings.TrimRight(o.api, "/")
+	s := map[string]any{}
+	if len(ports) > 0 {
+		s["ports"] = ports
+	}
+	if *size != "" {
+		switch *size {
+		case "s", "m", "l":
+			s["size"] = "SIZE_" + strings.ToUpper(*size)
+		default:
+			return o, fmt.Errorf("--size %q: a code build is s, m or l", *size)
+		}
+	}
+	if *players > 0 {
+		s["playersPerMatch"] = *players
+	}
+	if *matches > 0 {
+		s["matchesPerServer"] = *matches
+	}
+	if *maxMatch > 0 {
+		s["maxMatchS"] = uint(maxMatch.Seconds())
+	}
+	switch *between {
+	case "":
+	case "exit", "reset":
+		s["recycle"] = "RECYCLE_" + strings.ToUpper(*between)
+	default:
+		return o, fmt.Errorf("--between-matches %q: exit or reset", *between)
+	}
+	switch *readiness {
+	case "":
+	case "probe", "api":
+		s["readiness"] = "READINESS_" + strings.ToUpper(*readiness)
+	default:
+		return o, fmt.Errorf("--readiness %q: probe or api", *readiness)
+	}
+	if len(env) > 0 {
+		vars := make([]map[string]string, 0, len(env))
+		for _, kv := range env {
+			k, v, _ := strings.Cut(kv, "=")
+			vars = append(vars, map[string]string{"name": k, "value": v})
+		}
+		s["env"] = vars
+	}
+	o.settings = s
+	return o, nil
+}
+
+func runDeploy(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	o, err := parseDeploy(args, stderr)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "arena deploy: %v\n%s\n", err, deployUsage)
+		return 2
+	}
+	token := os.Getenv("ARENA_TOKEN")
+	if token == "" {
+		_, _ = fmt.Fprintln(stderr, "arena deploy: ARENA_TOKEN is not set: a member's session or an AI agent's token")
+		return 2
+	}
+	c := &client{base: o.api, token: token, http: &http.Client{}}
+	d, err := deploy(ctx, c, o, stderr)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "arena deploy:", err)
+		return 1
+	}
+	if o.asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(d)
+	} else {
+		_, _ = fmt.Fprintf(stdout, "%s\n  code     %s (sha256 %s)\n", d.Build.ID, d.Build.Code.CodeVersionID, d.Build.Code.Sha256)
+		if d.Check != nil {
+			_, _ = fmt.Fprintf(stdout, "  check    %s %s\n", strings.ToLower(strings.TrimPrefix(d.Check.State, "STATE_")), d.Check.Reason)
+		}
+	}
+	if o.wait && (d.Check == nil || d.Check.State != "STATE_PASSED") {
+		return 1
+	}
+	return 0
+}
+
+// deploy uploads the bundle, adds the build and, with wait, follows its check.
+func deploy(ctx context.Context, c *client, o deployOptions, log io.Writer) (*buildDetail, error) {
+	path := o.source
+	if fi, err := os.Stat(path); err != nil {
+		return nil, err
+	} else if fi.IsDir() {
+		dir, err := os.MkdirTemp("", "arena-deploy-")
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = os.RemoveAll(dir) }()
+		res, err := buildGo(ctx, path, dir+"/server"+bundle.Extension, log)
+		if err != nil {
+			return nil, fmt.Errorf("build: %w", err)
+		}
+		path = res.path
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	// The bundle is read as the agent will read it, so a bad one is refused here rather than on a server.
+	m, err := bundle.Read(bytes.NewReader(b), bundle.Caps{MaxFiles: 1 << 30, MaxUnpackedBytes: 1 << 50}, discard{})
+	if err != nil {
+		return nil, fmt.Errorf("%s is not a bundle arena build would write: %w", path, err)
+	}
+	sum := sha256.Sum256(b)
+	sha := hex.EncodeToString(sum[:])
+	_, _ = fmt.Fprintf(log, "uploading %s (%d bytes, sha256 %s)\n", path, len(b), sha)
+	v, err := uploadBundle(ctx, c, o, b, sha, m)
+	if err != nil {
+		return nil, err
+	}
+	req := map[string]any{"code": map[string]string{"codeVersionId": v}}
+	if len(o.settings) > 0 {
+		req["settings"] = o.settings
+	}
+	if o.settingsFrom != "" {
+		req["env"] = o.settingsFrom
+	}
+	var added struct {
+		Build buildDetail `json:"build"`
+	}
+	if err := c.call(ctx, http.MethodPost, "/v1/projects/"+url.PathEscape(o.project)+"/builds", req, &added); err != nil {
+		return nil, fmt.Errorf("add the build: %w", err)
+	}
+	d := &added.Build
+	if !o.wait {
+		return d, nil
+	}
+	wctx, cancel := context.WithTimeout(ctx, o.waitTimeout)
+	defer cancel()
+	for d.Check == nil || d.Check.State == "STATE_RUNNING" || d.Check.State == "" {
+		select {
+		case <-wctx.Done():
+			return d, fmt.Errorf("the check had not ended after %s (the build is %s)", o.waitTimeout, d.Build.ID)
+		case <-time.After(waitEvery):
+		}
+		var got struct {
+			Build buildDetail `json:"build"`
+		}
+		if err := c.call(wctx, http.MethodGet, "/v1/projects/"+url.PathEscape(o.project)+"/builds/"+url.PathEscape(d.Build.ID), nil, &got); err != nil {
+			return d, fmt.Errorf("read the build: %w", err)
+		}
+		d = &got.Build
+	}
+	return d, nil
+}
+
+// uploadBundle uploads b and answers its code version's ID: the one already stored with that SHA-256, or a new one.
+func uploadBundle(ctx context.Context, c *client, o deployOptions, b []byte, sha string, m bundle.Manifest) (string, error) {
+	base := "/v1/projects/" + url.PathEscape(o.project) + "/code-uploads"
+	var created struct {
+		Upload      upload       `json:"upload"`
+		CodeVersion *codeVersion `json:"codeVersion"`
+	}
+	if err := c.call(ctx, http.MethodPost, base, map[string]any{"bytes": strconv.Itoa(len(b)), "sha256": sha, "manifest": m}, &created); err != nil {
+		return "", fmt.Errorf("start the upload: %w", err)
+	}
+	if created.CodeVersion != nil && created.CodeVersion.CodeVersionID != "" {
+		return created.CodeVersion.CodeVersionID, nil
+	}
+	up := created.Upload
+	for try := 1; ; try++ {
+		failed := sendParts(ctx, c, o.parallel, b, up.Parts)
+		if len(failed) == 0 {
+			break
+		}
+		if try >= partTries {
+			return "", fmt.Errorf("parts not sent after %d tries: %w", try, errors.Join(failed...))
+		}
+		// Fresh links for what is left: the upload resumes (U4).
+		var got struct {
+			Upload upload `json:"upload"`
+		}
+		if err := c.call(ctx, http.MethodGet, base+"/"+url.PathEscape(up.UploadID), nil, &got); err != nil {
+			return "", fmt.Errorf("resume the upload: %w", err)
+		}
+		up = got.Upload
+	}
+	var done struct {
+		CodeVersion codeVersion `json:"codeVersion"`
+	}
+	if err := c.call(ctx, http.MethodPost, base+"/"+url.PathEscape(up.UploadID)+"/complete", map[string]any{}, &done); err != nil {
+		return "", fmt.Errorf("complete the upload: %w", err)
+	}
+	return done.CodeVersion.CodeVersionID, nil
+}
+
+// sendParts sends every part not yet received, parallel at a time, and answers the errors of those that failed.
+func sendParts(ctx context.Context, c *client, parallel int, b []byte, parts []uploadPart) []error {
+	var mu sync.Mutex
+	var failed []error
+	sem := make(chan struct{}, parallel)
+	var wg sync.WaitGroup
+	for _, p := range parts {
+		if p.Received {
+			continue
+		}
+		end := uint64(p.Offset) + uint64(p.Bytes)
+		if p.Path == "" && p.URL == "" || end > uint64(len(b)) {
+			mu.Lock()
+			failed = append(failed, fmt.Errorf("part %d has no link, or lies outside the bundle", p.Index))
+			mu.Unlock()
+			continue
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			if err := c.put(ctx, c.link(p), b[p.Offset:end]); err != nil {
+				mu.Lock()
+				failed = append(failed, fmt.Errorf("part %d: %w", p.Index, err))
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	return failed
+}
+
+// discard is a bundle.Sink that keeps nothing: the bundle is only checked.
+type discard struct{}
+
+func (discard) Dir(string) error { return nil }
+func (discard) File(_ string, _ os.FileMode, _ int64, r io.Reader) error {
+	_, err := io.Copy(io.Discard, r)
+	return err
+}
