@@ -25,7 +25,7 @@ const codeCache = "code"
 // newCode makes the code side of the agent (arena plan P2.8 T10): idle until a slot config carries code.
 func (a *Agent) newCode() (*code.Manager, error) {
 	return code.New(code.Config{CacheDir: filepath.Join(a.cfg.StateDir, codeCache), GameDir: a.cfg.GameDir,
-		Link: a.codeLink, HTTP: a.cfg.CodeHTTP, Idle: a.slot.Idle, Hold: a.slot.CodeHold, Changed: a.poke,
+		Link: a.codeLink, HTTP: a.cfg.CodeHTTP, Idle: a.slot.Idle, Hold: a.slot.CodeHold, Changed: a.announceNow,
 		Logs: a.launcherLogs, Ports: a.cfg.GamePorts, Log: a.cfg.Log.With("part", "code")})
 }
 

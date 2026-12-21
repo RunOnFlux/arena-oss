@@ -44,12 +44,18 @@ func (a *Agent) Slot() *gameapi.Slot { return a.slot }
 // poke makes the agent announce now: what it announces changed. The code side looks again too: a match may have
 // ended, which a new version waits for.
 func (a *Agent) poke() {
+	a.announceNow()
+	if a.code != nil {
+		a.code.Poke()
+	}
+}
+
+// announceNow announces the slot at once. The code side's state changes call it alone: waking the code side on its
+// own changes would try a failed version again at once instead of after the slot's retry.
+func (a *Agent) announceNow() {
 	select {
 	case a.changed <- struct{}{}:
 	default:
-	}
-	if a.code != nil {
-		a.code.Poke()
 	}
 }
 
