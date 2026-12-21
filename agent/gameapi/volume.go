@@ -57,28 +57,31 @@ func (s *Slot) prepareVolume(uid, gid int) error {
 			return err
 		}
 		if !s.tenancy {
-			return s.root.Lchown(p, uid, gid)
+			return s.chown(p, uid, gid)
 		}
 		switch {
 		case p == arena(codeDir):
 			return fs.SkipDir
 		case d.IsDir():
-			return s.root.Lchown(p, 0, 0)
+			return s.chown(p, 0, 0)
 		}
-		return s.root.Lchown(p, uid, gid)
+		return s.chown(p, uid, gid)
 	})
+}
+
+// chown gives a path of .arena/ to uid and gid. One that is to be root's stays the agent's own when the agent is not
+// root (arena-dev's simulated fleet, arena plan P2.8 D24, D37), as agent/code's mkdirRoot does: on a node the agent
+// is root, and the released launcher runs no entry that is not root's.
+func (s *Slot) chown(p string, uid, gid int) error {
+	err := s.root.Lchown(p, uid, gid)
+	if err != nil && uid == 0 && gid == 0 && errors.Is(err, fs.ErrPermission) {
+		return nil
+	}
+	return err
 }
 
 // codeDir holds the code versions on a runtime slot (agent/code): root's, never the game's.
 const codeDir = "code"
-
-// dirOwner is who owns the folders the agent makes in .arena/: the game's user, or root on a runtime slot.
-func (s *Slot) dirOwner() (int, int) {
-	if s.tenancy {
-		return 0, 0
-	}
-	return s.uid, s.gid
-}
 
 // write writes .arena/<name> through a temporary file and a rename, owned by the game's user. s.mu is held.
 func (s *Slot) write(name string, b []byte, mode os.FileMode) error {
@@ -92,7 +95,7 @@ func (s *Slot) write(name string, b []byte, mode os.FileMode) error {
 	if err := s.root.WriteFile(tmp, b, mode); err != nil {
 		return err
 	}
-	if err := s.root.Lchown(tmp, s.uid, s.gid); err != nil {
+	if err := s.chown(tmp, s.uid, s.gid); err != nil {
 		return err
 	}
 	return s.root.Rename(tmp, arena(name))
@@ -109,8 +112,10 @@ func (s *Slot) WriteSecrets(secret string, cert, key []byte) error {
 			return err
 		}
 	}
-	uid, gid := s.dirOwner()
-	return s.root.Lchown(arena(tlsDir), uid, gid)
+	if s.tenancy {
+		return s.chown(arena(tlsDir), 0, 0)
+	}
+	return s.chown(arena(tlsDir), s.uid, s.gid)
 }
 
 // WriteNextTLS writes the next certificate and key, which fleet mints at day 10, to .arena/tls/cert.next.pem and
