@@ -33,7 +33,7 @@ const version = "4f0c3b1e9d8a7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a291807f6e5d4c3b2a1908
 
 func testSettings() Settings {
 	return Settings{UserFirst: 210000, UserLast: 219999, StopGrace: time.Second, BackoffFirst: 100 * time.Millisecond,
-		BackoffMax: time.Second, CrashLoopCount: 5, CrashLoopWindow: time.Minute, Limits: sandbox.Limits{Processes: 256, OpenFiles: 1024},
+		BackoffMax: time.Second, CrashLoopCount: 5, CrashLoopWindow: time.Minute, Limits: Limits{Processes: 256, OpenFiles: 1024},
 		KillEvery: 10 * time.Millisecond, LogLineBytes: 4096, LogQueueLines: 10000}
 }
 

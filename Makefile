@@ -53,7 +53,7 @@ gen-check: gen ## Fail if make gen changes any file
 	@if [[ -n "$$(git status --porcelain)" ]]; then git status --short; echo "gen-check: make gen changed files; commit them"; exit 1; fi
 
 lint: ## vacuum on the contract's specs (every warning fails), golangci-lint
-	for spec in contract/openapi/agent.yaml contract/openapi/control.yaml; do \
+	for spec in contract/openapi/agent.yaml contract/openapi/control.yaml launcher/api/launcher.yaml; do \
 	  vacuum lint -r contract/openapi/vacuum.yaml --fail-severity warn -d --no-banner --no-style "$$spec" || exit 1; done
 	golangci-lint run ./...
 

@@ -1,0 +1,413 @@
+openapi: 3.1.0
+info:
+  title: FluxArena launcher API
+  version: 1.0.0
+  summary: The agent's private API for the launcher of a runtime image (launcher → agent).
+  description: |
+    The launcher is the entrypoint of FluxArena's runtime images (`runtime-go`, later `runtime-ts` and
+    `runtime-native`): it runs a studio's server code, uploaded as a bundle, under a sandbox it cannot lift, beside
+    the agent in the agent's own container (arena plan P2.8 D8–D12, D28). This API is how the agent tells it what to
+    run and how the launcher reports what runs. It is **not** part of the Arena Contract: game code never calls it,
+    and a game that tries is refused for want of the key.
+
+    The launcher finds the agent at `AGENT_URL` (the same address the game uses) and calls the paths below under
+    `/launcher/v1`, each with `Authorization: Bearer <LAUNCHER_KEY>`. `LAUNCHER_KEY` is 32 random bytes per deployment,
+    as 64 lower-case hex characters, which the launcher has in its own environment from the slot's sealed spec and the
+    agent has from fleet with the slot's secrets (`agent.v1.SlotSecrets.launcher_key`). The game, which runs as
+    another user, cannot read the launcher's environment, so it cannot forge a report (arena plan P2.8 TM13, TM17).
+    The agent refuses every path with `401` when the key is missing or wrong, and when it has no key itself (a slot
+    without one runs no code: N11). A launcher started without `LAUNCHER_KEY` runs nothing.
+
+    The launcher dials the agent; the agent never dials the launcher, which listens on nothing. Calls fail while the
+    agent restarts: the launcher keeps the game as it is and asks again every second (the one interval it holds of its
+    own). A desired state that breaks a rule of `Desired` is refused by the launcher, reported as `failed` with reason
+    `bad_state` against its generation, and the game already running is left running.
+
+    Both sides ignore fields they do not know, so minor versions only add optional fields.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: "{agentUrl}/launcher/v1"
+    variables:
+      agentUrl:
+        default: http://fluxagent_app:7070
+        description: The value of `AGENT_URL`.
+tags:
+  - name: state
+    description: The desired state the agent sets and the actual state the launcher reports.
+  - name: logs
+    description: The game's output and the launcher's own events, as log lines.
+security:
+  - launcherKey: []
+paths:
+  /desired:
+    get:
+      operationId: getDesired
+      tags: [state]
+      summary: Wait for a desired state of another generation than the launcher's.
+      description: |
+        A long-poll. The agent answers at once with its desired state when its generation is not `after`, and
+        otherwise holds the call until it changes or for at most its hold time (about 25 s), then answers `204`, and
+        the launcher asks again. With no desired state yet (the agent has not fetched the code), the call is held the
+        same way. A generation is a number the agent chooses, different for every state it sets, also across its own
+        restarts: the launcher compares, never orders, them. A run state equal to the one running, but for its
+        generation, leaves the game running (an agent that restarted and set it again: arena plan P2.8 L9).
+      parameters:
+        - name: after
+          in: query
+          required: false
+          description: The generation the launcher has, 0 or absent before its first.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+      responses:
+        "200":
+          description: The desired state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Desired" }
+        "204":
+          description: No desired state of another generation within the agent's hold time; ask again.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/Error"
+  /actual:
+    put:
+      operationId: putActual
+      tags: [state]
+      summary: Report the game's actual state.
+      description: |
+        Sent whenever the state changes, and again until the agent takes it; sent again when `droppedLines` grew. The
+        agent announces it to fleet (`agent.v1.CodeState`) and the slot is Ready only while the version the slot
+        config names is `running` and the game itself says it is ready (level 1, arena plan P2.8 Q16 A).
+      requestBody:
+        description: The actual state.
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Actual" }
+      responses:
+        "204":
+          description: Taken.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/Error"
+  /logs:
+    post:
+      operationId: postLogs
+      tags: [logs]
+      summary: Hand over log lines.
+      description: |
+        The game's stdout and stderr, cut at the line length of `Settings.logLineBytes`, and the launcher's own events
+        (arena plan P2.8 D19). The agent sends them on `slot.<id>.logs` under its per-match cap, as it does the game's
+        log files. Lines the launcher could not hand over as fast as the game printed them are dropped there and
+        counted in `Actual.droppedLines`; a batch the agent refuses is dropped and counted too.
+      requestBody:
+        description: The lines, oldest first.
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LogBatch" }
+      responses:
+        "204":
+          description: The lines were taken.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "413":
+          description: More lines or bytes than one batch may hold.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        default:
+          $ref: "#/components/responses/Error"
+components:
+  securitySchemes:
+    launcherKey:
+      type: http
+      scheme: bearer
+      description: The deployment's `LAUNCHER_KEY`, 64 lower-case hex characters.
+  responses:
+    Unauthorized:
+      description: No key, the wrong key, or an agent that has none (`no_key`, `bad_key`).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    BadRequest:
+      description: A body that is not the schema's (`bad_request`).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Error:
+      description: An error, with a 4xx or 5xx status.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      description: Why a call was refused.
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: A short code (`no_key`, `bad_key`, `bad_request`, `too_large`).
+        message:
+          type: string
+          description: For people.
+    Duration:
+      type: string
+      description: A duration in Go's form (`10s`, `1m30s`, `250ms`), more than zero.
+      pattern: "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+      maxLength: 64
+    Settings:
+      type: object
+      description: |
+        The launcher's tunables (arena plan P2.8 D10, D11, D28): `fleet`'s settings `launcher.*`, which the agent
+        passes on, so staff change them without a new image. The launcher holds no defaults: every field is required.
+      required: [userFirst, userLast, stopGrace, backoffFirst, backoffMax, crashLoopCount, crashLoopWindow, limits,
+        killEvery, logLineBytes, logQueueLines]
+      properties:
+        userFirst:
+          type: integer
+          description: The first user and group a tenancy may be given (`launcher.userRange`); never root.
+          minimum: 1
+          maximum: 2147483646
+        userLast:
+          type: integer
+          description: The last, at least `userFirst`.
+          minimum: 1
+          maximum: 2147483646
+        stopGrace:
+          $ref: "#/components/schemas/Duration"
+          description: The time between SIGTERM to the game and SIGKILL to every process of its user.
+        backoffFirst:
+          $ref: "#/components/schemas/Duration"
+          description: The wait before the first restart after a crash; it doubles with each crash in the window.
+        backoffMax:
+          $ref: "#/components/schemas/Duration"
+          description: The longest wait between restarts, at least `backoffFirst`.
+        crashLoopCount:
+          type: integer
+          description: This many crashes within `crashLoopWindow` fail the game with reason `crash_loop`.
+          minimum: 1
+        crashLoopWindow:
+          $ref: "#/components/schemas/Duration"
+          description: The window crashes are counted in.
+        limits:
+          $ref: "#/components/schemas/Limits"
+        killEvery:
+          $ref: "#/components/schemas/Duration"
+          description: How often the launcher looks again for processes of the user while it ends them.
+        logLineBytes:
+          type: integer
+          description: The longest line of the game's output; the rest of a longer line is dropped.
+          minimum: 1
+        logQueueLines:
+          type: integer
+          description: How many lines wait for the agent before more are dropped and counted.
+          minimum: 1
+    Limits:
+      type: object
+      description: The game's resource limits (arena plan P2.8 D11 (4)).
+      required: [processes, openFiles]
+      properties:
+        processes:
+          type: integer
+          description: RLIMIT_NPROC, the processes and threads of the tenancy's user.
+          minimum: 1
+        openFiles:
+          type: integer
+          description: RLIMIT_NOFILE, per process.
+          minimum: 1
+    Desired:
+      type: object
+      description: |
+        What the agent wants run (arena plan P2.8 D10, D12, D28). For `run`, the agent has checked the bundle's
+        SHA-256 and its manifest and copied it, owned by root, to `/data/.arena/code/<version>/`; `entry` and `args`
+        are the manifest's. The game's environment is exactly the launcher's fixed variables and `env`
+        (`launcher/README.md`, the process contract).
+      required: [generation, action, settings]
+      properties:
+        generation:
+          type: integer
+          format: int64
+          description: The state's generation, never 0.
+          minimum: 1
+        action:
+          type: string
+          description: "`run` the version, or `stop` whatever runs."
+          enum: [run, stop]
+        uid:
+          type: integer
+          description: The tenancy's user, within the settings' range (run).
+          minimum: 1
+        gid:
+          type: integer
+          description: The tenancy's group, within the settings' range (run).
+          minimum: 1
+        version:
+          type: string
+          description: The code version's SHA-256, lower-case hex (run).
+          pattern: "^[0-9a-f]{64}$"
+        runtime:
+          type: string
+          description: The bundle's runtime (run).
+          enum: [go, ts, native]
+        entry:
+          type: string
+          description: The path, in the version's folder, of the program to start (run).
+          maxLength: 4096
+        args:
+          type: array
+          description: Its arguments.
+          maxItems: 64
+          items:
+            type: string
+            maxLength: 1024
+        env:
+          type: array
+          description: |
+            The build's own variables, `KEY=VALUE`. None may start with `ARENA_`, `AGENT_`, `FLUX_`, `SLOT_`,
+            `LAUNCHER_` or `LD_`, nor be `HOME`, `TMPDIR`, `PATH`, `GAME_LOG_DIR` or `GAME_DUMP_DIR`.
+          maxItems: 64
+          items:
+            type: string
+            pattern: "^[A-Za-z_][A-Za-z0-9_]{0,127}="
+            maxLength: 4225
+        ports:
+          type: array
+          description: The ports the game listens on, given to it as `ARENA_PORTS` (run).
+          minItems: 1
+          maxItems: 32
+          items:
+            type: integer
+            minimum: 1
+            maximum: 65535
+        agentUrl:
+          type: string
+          description: |
+            Given to the game as `AGENT_URL`. Empty: the launcher's own `AGENT_URL`.
+          maxLength: 2048
+        appName:
+          type: string
+          description: Given to the game as `FLUX_APP_NAME`. Empty, the launcher's own `FLUX_APP_NAME`.
+          maxLength: 128
+        goMemLimit:
+          type: string
+          description: "`GOMEMLIMIT` for runtime go, unless `env` sets it (`1536MiB`)."
+          pattern: "^[0-9]{1,15}(B|KiB|MiB|GiB|TiB)?$"
+        goMaxProcs:
+          type: integer
+          description: "`GOMAXPROCS` for runtime go, unless `env` sets it; 0 sets none."
+          minimum: 0
+          maximum: 1024
+        settings:
+          $ref: "#/components/schemas/Settings"
+    Exit:
+      type: object
+      description: How the game's program last ended.
+      required: [code, at]
+      properties:
+        code:
+          type: integer
+          description: Its exit code, or -1 when a signal ended it.
+        signal:
+          type: string
+          description: The signal's name (SIGKILL), when one ended it.
+        oom:
+          type: boolean
+          description: The kernel's memory killer ended it (arena plan P2.8 L6).
+        at:
+          type: string
+          format: date-time
+          description: When.
+    Actual:
+      type: object
+      description: What the launcher reports of the game (arena plan P2.8 D12).
+      required: [generation, state, restarts, landlock, droppedLines]
+      properties:
+        generation:
+          type: integer
+          format: int64
+          description: The desired state's generation this reports on; 0 before the first.
+          minimum: 0
+        state:
+          type: string
+          description: |
+            `idle` (nothing to run, or stopped), `running` (the program executes under the sandbox), `backoff`
+            (waiting to start it again after a crash), `stopping` (SIGTERM sent), `failed` (not started again until a
+            new desired state; `reason` says why).
+          enum: [idle, running, backoff, stopping, failed]
+        version:
+          type: string
+          description: The version it runs or last ran.
+        pid:
+          type: integer
+          description: The game's process ID in the container, while it runs.
+        restarts:
+          type: integer
+          description: Starts after the first, for this desired state.
+          minimum: 0
+        lastExit:
+          $ref: "#/components/schemas/Exit"
+        reason:
+          type: string
+          description: |
+            Why it failed: `bad_state` (the desired state broke a rule), `bad_entry` (the entry is missing, not root's,
+            not executable, or on runtime go not a static linux/amd64 binary), `sandbox` (a part of the sandbox could
+            not be made: the code never runs without it), `crash_loop`, `volume` (the volume could not be prepared),
+            `kill` (processes of the user survived SIGKILL).
+        detail:
+          type: string
+          description: What was found, for people.
+        landlock:
+          type: integer
+          description: The Landlock ABI in force on the game; 0 where the node's kernel or Docker gives none.
+          minimum: 0
+        droppedLines:
+          type: integer
+          format: int64
+          description: Log lines dropped because the agent was not taking them fast enough, since the launcher started.
+          minimum: 0
+        cpuSeconds:
+          type: number
+          description: CPU time the container has used, from its cgroup, when readable.
+        memoryBytes:
+          type: integer
+          format: int64
+          description: Memory the container uses now, from its cgroup, when readable.
+    LogLine:
+      type: object
+      description: One line of the game's output, or one of the launcher's events.
+      required: [source, at, text]
+      properties:
+        source:
+          type: string
+          description: "`stdout`, `stderr`, or `launcher` for its own events."
+          enum: [stdout, stderr, launcher]
+        at:
+          type: string
+          format: date-time
+          description: When the launcher read it.
+        text:
+          type: string
+          description: The line, without its newline.
+    LogBatch:
+      type: object
+      description: Lines in the order they were read. At most 1,000 lines and 1 MiB.
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          description: The lines.
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/LogLine"

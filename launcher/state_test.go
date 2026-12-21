@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/runonflux/arena-oss/launcher/sandbox"
+	launcherapi "github.com/runonflux/arena-oss/launcher/api"
 )
 
 func validState() Desired {
@@ -14,7 +14,7 @@ func validState() Desired {
 		Version: strings.Repeat("ab", 32), Runtime: "go", Entry: "server", Args: []string{"--x"}, Env: []string{"A=1"},
 		Ports: []int{7001}, AgentURL: "http://fluxagent_g:7070", AppName: "g_1", GoMemLimit: "100MiB", GoMaxProcs: 1,
 		Settings: Settings{UserFirst: 210000, UserLast: 219999, StopGrace: time.Second, BackoffFirst: time.Millisecond,
-			BackoffMax: time.Second, CrashLoopCount: 5, CrashLoopWindow: time.Minute, Limits: sandbox.Limits{Processes: 256, OpenFiles: 1024},
+			BackoffMax: time.Second, CrashLoopCount: 5, CrashLoopWindow: time.Minute, Limits: Limits{Processes: 256, OpenFiles: 1024},
 			KillEvery: time.Millisecond, LogLineBytes: 100, LogQueueLines: 10}}
 }
 
@@ -85,7 +85,7 @@ func FuzzDesiredState(f *testing.F) {
 		}
 		for _, kv := range d.Env {
 			k, _, ok := strings.Cut(kv, "=")
-			if !ok || slices.Contains(launcherSet, k) || strings.ContainsRune(kv, 0) {
+			if !ok || slices.Contains(launcherapi.LauncherSet, k) || strings.ContainsRune(kv, 0) {
 				t.Fatalf("variable %q accepted", kv)
 			}
 			for _, p := range ReservedPrefixes {

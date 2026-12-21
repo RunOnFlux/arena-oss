@@ -4,13 +4,15 @@ The entrypoint of FluxArena's runtime images (`runtime-go`, then `runtime-ts` an
 studio's server code, uploaded as a [bundle](bundle), on Flux nodes, beside our agent, under limits the code
 cannot lift (arena plan P2.8 D8–D12, T03, T04, T35).
 
-**Status: in development.** The bundle format, the sandbox and the process's life are built and tested; the wire
-to the agent (`/launcher/v1/` with `LAUNCHER_KEY`, `api/launcher.yaml`), the command that runs in the images and the
-images themselves come next (arena plan P2.8 T01, T05, T10).
+**Status: in development.** The bundle format, the sandbox, the process's life and the wire to the agent
+(`/launcher/v1/` with `LAUNCHER_KEY`, [`api/launcher.yaml`](api/launcher.yaml)) are built and tested; the command that
+runs in the images and the images themselves come next (arena plan P2.8 T05, T10).
 
 | Part | Where |
 | --- | --- |
 | The bundle: format, writer, capped reader | [`bundle/`](bundle) |
+| The manifest's JSON Schema, for services that never open a bundle | [`bundle/schema/`](bundle/schema) |
+| The wire to the agent: desired state, reports, log lines, the key | [`api/`](api) ([`launcher.yaml`](api/launcher.yaml)) |
 | The sandbox: user, capabilities, no new privileges, call filter, limits, Landlock, the volume | [`sandbox/`](sandbox) |
 | The process's life: desired state, start, stop, restart, backoff, crash loop, output, reaping | [`state.go`](state.go), [`launcher.go`](launcher.go) |
 | The hostile-code corpus | [`hostile/`](hostile) |

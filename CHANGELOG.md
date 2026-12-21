@@ -3,6 +3,21 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## Unreleased
+
+Server code on runtimes (arena plan P2.8): a studio pushes its Go server as a code bundle, and FluxArena runs it in
+its own runtime image, with no image per game. Additive: nothing of contract 1.2 changes.
+
+- **Code bundles** (`launcher/bundle`): the `.arenabundle` format (a gzip tar, manifest first, plain files only, named
+  by its SHA-256), its writer and capped reader; `launcher/bundle/schema`, the manifest's JSON Schema, for services
+  that check a declared manifest without opening a bundle.
+- **`arena build`** for Go: a static linux/amd64 binary in a bundle, reproducible.
+- **The launcher's API** (`launcher/api/launcher.yaml`, package `launcherapi`): the agent's private paths under
+  `/launcher/v1/` with `LAUNCHER_KEY`, which the runtime images' launcher calls for its desired state and to report.
+- **The launcher** (`launcher`, `launcher/sandbox`): the process contract and the sandbox code runs under (an
+  unprivileged user per game, no capabilities, no new privileges, a call filter, limits, Landlock where present).
+- **The probe 0.2.0** (`images/probe`): what a node gives a container, as JSON.
+
 ## v0.5.0 (2026-12-21)
 
 Arena Contract 1.2 and the agent 0.8.0 (arena plan P2.3 T06, Q16). Additive: a game that speaks contract 1.0 or 1.1

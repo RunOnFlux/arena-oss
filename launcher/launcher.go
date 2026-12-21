@@ -239,7 +239,7 @@ func (l *Launcher) start() {
 		return
 	}
 	spec := sandbox.Spec{UID: d.UID, GID: d.GID, Path: entry, Args: append([]string{entry}, d.Args...),
-		Env: l.env(d), Dir: filepath.Join(l.dataDir, "home"), Limits: s.Limits, Writable: writable}
+		Env: l.env(d), Dir: filepath.Join(l.dataDir, "home"), Limits: sandbox.Limits(s.Limits), Writable: writable}
 	var rep sandbox.Report
 	pid, exited, err := startWatched(func() (int, error) {
 		p, r, err := sandbox.Start(spec, outW, errW)

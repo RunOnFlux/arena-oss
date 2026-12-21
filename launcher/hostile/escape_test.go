@@ -126,7 +126,7 @@ func play(t *testing.T, src string, mode os.FileMode, args ...string) *agent {
 	a.desired <- launcher.Desired{Generation: 1, Action: launcher.ActionRun, UID: uid, GID: uid, Version: version,
 		Runtime: "go", Entry: "server", Args: args, Ports: []int{7001}, AgentURL: "http://fluxagent_g:7070", AppName: "g_1",
 		Settings: launcher.Settings{UserFirst: 230000, UserLast: 239999, StopGrace: time.Second, BackoffFirst: 200 * time.Millisecond,
-			BackoffMax: time.Second, CrashLoopCount: 5, CrashLoopWindow: time.Minute, Limits: sandbox.Limits{Processes: 128, OpenFiles: 512},
+			BackoffMax: time.Second, CrashLoopCount: 5, CrashLoopWindow: time.Minute, Limits: launcher.Limits{Processes: 128, OpenFiles: 512},
 			KillEvery: 10 * time.Millisecond, LogLineBytes: 1 << 16, LogQueueLines: 1000}}
 	a.wait(t, "running", func(r launcher.Actual) bool { return r.State == launcher.StateRunning })
 	return a
@@ -136,7 +136,7 @@ func stop(t *testing.T, a *agent) {
 	t.Helper()
 	a.desired <- launcher.Desired{Generation: 2, Action: launcher.ActionStop, Settings: launcher.Settings{UserFirst: 230000,
 		UserLast: 239999, StopGrace: time.Second, BackoffFirst: time.Second, BackoffMax: time.Second, CrashLoopCount: 1,
-		CrashLoopWindow: time.Minute, Limits: sandbox.Limits{Processes: 1, OpenFiles: 1}, KillEvery: 10 * time.Millisecond,
+		CrashLoopWindow: time.Minute, Limits: launcher.Limits{Processes: 1, OpenFiles: 1}, KillEvery: 10 * time.Millisecond,
 		LogLineBytes: 1, LogQueueLines: 1}}
 	a.wait(t, "stopped", func(r launcher.Actual) bool { return r.Generation == 2 && r.State == launcher.StateIdle })
 	if p, _ := sandbox.Processes(uid); len(p) != 0 {

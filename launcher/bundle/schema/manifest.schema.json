@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/runonflux/arena-oss/launcher/bundle/schema/manifest.schema.json",
+  "title": "FluxArena code bundle manifest (arena-bundle.json), format 1",
+  "description": "The first entry of a code bundle (arena plan P2.8 D3, D25), as launcher/bundle writes and reads it. artifacts checks a manifest declared at createCodeUpload against this schema and never reads the bundle (D1, TM2, TM8); the agent's reader checks the real one with bundle.ParseManifest, which this schema follows. Lengths here count characters where the reader counts bytes, so a name of multi-byte characters this schema allows may still be refused by the reader.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "runtime",
+    "runtimeApi",
+    "entry",
+    "files",
+    "tool"
+  ],
+  "properties": {
+    "format": {
+      "description": "The format's version.",
+      "const": 1
+    },
+    "runtime": {
+      "description": "The runtime image the bundle runs on.",
+      "enum": [
+        "go",
+        "ts",
+        "native"
+      ]
+    },
+    "runtimeApi": {
+      "description": "The major version of what the bundle relies on in its runtime image (D8).",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65536
+    },
+    "entry": {
+      "description": "The path, inside the bundle, of what the launcher starts: relative, clean, no .. component, no backslash or control character, at most 4,096 bytes and 255 per component; never the manifest.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "^(?:[^/.\\\\\\x00-\\x1f\\x7f-\\x9f][^/\\\\\\x00-\\x1f\\x7f-\\x9f]{0,254}|\\.[^/.\\\\\\x00-\\x1f\\x7f-\\x9f][^/\\\\\\x00-\\x1f\\x7f-\\x9f]{0,253}|\\.\\.[^/\\\\\\x00-\\x1f\\x7f-\\x9f]{1,253})(?:/(?:[^/.\\\\\\x00-\\x1f\\x7f-\\x9f][^/\\\\\\x00-\\x1f\\x7f-\\x9f]{0,254}|\\.[^/.\\\\\\x00-\\x1f\\x7f-\\x9f][^/\\\\\\x00-\\x1f\\x7f-\\x9f]{0,253}|\\.\\.[^/\\\\\\x00-\\x1f\\x7f-\\x9f]{1,253}))*$",
+      "not": {
+        "const": "arena-bundle.json"
+      }
+    },
+    "args": {
+      "description": "The entry's arguments.",
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "string",
+        "maxLength": 1024,
+        "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$"
+      }
+    },
+    "files": {
+      "description": "The entries after the manifest: files and folders.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "unpackedBytes": {
+      "description": "The sum of the files' sizes.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "tool": {
+      "description": "What wrote the bundle, for support and audit only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9 ._-]{0,63}$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$"
+        }
+      }
+    }
+  }
+}
