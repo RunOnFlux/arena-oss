@@ -120,6 +120,17 @@ Run as a non-root user: `USER 65532:65532` in a `FROM scratch` image works, as t
 `/data/.arena` and its files to your image's user, so the game reads its certificate (mode 0600) as that user. A
 named user must be in the image's `/etc/passwd`; a numeric one needs nothing.
 
+## Server code on a runtime (no image of your own)
+
+A build may instead be a **code bundle** run on FluxArena's runtime image (`runtime-go`; arena plan P2.8): the `game`
+container is then the runtime, whose launcher runs your server as an unprivileged user drawn for the slot, under a
+sandbox. What your code may rely on there is the launcher's process contract
+([`launcher/README.md`](../launcher/README.md#what-your-server-finds-on-a-runtime-the-process-contract)). Two
+differences from an image of your own: your code is at `/data/.arena/code/<sha256>/` (read-only to it), and
+`/data/.arena/` and its folders stay root's, with only the files the agent writes given to your user; so your server
+speaks the agent API (level 1 or higher) and does not write `ready` or `ended`. A new version is fetched, checked and
+started by the agent only between matches; until it runs, the slot takes no match.
+
 ## Test it on your machine
 
 The conformance suite runs your image the way a slot does, beside a mock agent in Docker, plays matches and says which

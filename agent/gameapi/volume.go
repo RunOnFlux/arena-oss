@@ -43,7 +43,8 @@ func arena(name ...string) string { return path.Join(append([]string{arenaDir}, 
 
 // prepareVolume makes .arena/ and gives it, and every file the agent wrote there, to the game's user, so a game
 // that runs as that user reads its secret and certificate (mode 0600) and writes ready and ended (arena plan P1.2
-// D16). uid and gid 0 leave everything root's.
+// D16). uid and gid 0 leave everything root's. On a slot of a runtime (Tenancy) the folders stay root's and
+// .arena/code/ is left as it is.
 func (s *Slot) prepareVolume(uid, gid int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -51,12 +52,32 @@ func (s *Slot) prepareVolume(uid, gid int) error {
 		return err
 	}
 	s.uid, s.gid = uid, gid
-	return fs.WalkDir(s.root.FS(), arenaDir, func(p string, _ fs.DirEntry, err error) error {
+	return fs.WalkDir(s.root.FS(), arenaDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
+		if !s.tenancy {
+			return s.root.Lchown(p, uid, gid)
+		}
+		switch {
+		case p == arena(codeDir):
+			return fs.SkipDir
+		case d.IsDir():
+			return s.root.Lchown(p, 0, 0)
+		}
 		return s.root.Lchown(p, uid, gid)
 	})
+}
+
+// codeDir holds the code versions on a runtime slot (agent/code): root's, never the game's.
+const codeDir = "code"
+
+// dirOwner is who owns the folders the agent makes in .arena/: the game's user, or root on a runtime slot.
+func (s *Slot) dirOwner() (int, int) {
+	if s.tenancy {
+		return 0, 0
+	}
+	return s.uid, s.gid
 }
 
 // write writes .arena/<name> through a temporary file and a rename, owned by the game's user. s.mu is held.
@@ -88,7 +109,8 @@ func (s *Slot) WriteSecrets(secret string, cert, key []byte) error {
 			return err
 		}
 	}
-	return s.root.Lchown(arena(tlsDir), s.uid, s.gid)
+	uid, gid := s.dirOwner()
+	return s.root.Lchown(arena(tlsDir), uid, gid)
 }
 
 // WriteNextTLS writes the next certificate and key, which fleet mints at day 10, to .arena/tls/cert.next.pem and

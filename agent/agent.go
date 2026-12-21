@@ -35,6 +35,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/runonflux/arena-oss/agent/beacon"
+	"github.com/runonflux/arena-oss/agent/code"
 	"github.com/runonflux/arena-oss/agent/gameapi"
 	"github.com/runonflux/arena-oss/agent/natsapi"
 )
@@ -72,6 +73,8 @@ type Agent struct {
 	// test is the test-node mode's state (testnode.go); certSHA256 the slot certificate's, as fleet sent it.
 	test       testNode
 	certSHA256 string
+	// code is the slot's server code on a runtime (coderun.go; arena plan P2.8 T10).
+	code *code.Manager
 }
 
 // ErrNoConnection ends Run when the agent has had no NATS connection for the exitAfter setting (arena plan P1.3
@@ -95,6 +98,9 @@ func New(cfg Config) (*Agent, error) {
 	a.cfg.Log = slog.New(&tee{next: cfg.Log.Handler(), a: a})
 	a.startRecording() // until the slot config says whether the slot is a test node (testnode.go)
 	if a.slot, err = a.newSlot(); err != nil {
+		return nil, err
+	}
+	if a.code, err = a.newCode(); err != nil {
 		return nil, err
 	}
 	return a, nil
@@ -124,6 +130,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		return err
 	}
 	wg.Go(func() { _ = a.slot.Run(ctx) })
+	wg.Go(func() { a.code.Run(ctx) })
 	wg.Go(func() { a.exitWatch(ctx) })
 	for {
 		nc, err := a.connect(ctx)
@@ -390,7 +397,7 @@ func (a *Agent) announce(ctx context.Context, nc *nats.Conn) {
 
 func (a *Agent) announcement() *natsapi.Announce {
 	m := &natsapi.Announce{SlotId: a.cfg.SlotID, AgentVersion: a.cfg.Version, NodeIp: a.cfg.NodeIP,
-		Game: a.slot.State(), SentAt: timestamppb.Now()}
+		Game: a.slot.State(), SentAt: timestamppb.Now(), Code: a.code.State()}
 	for i, public := range a.cfg.PublicPorts {
 		m.Ports = append(m.Ports, &natsapi.Port{PublicPort: uint32(public), ContainerPort: uint32(a.cfg.GamePorts[i])}) //nolint:gosec // ports are checked to be 1-65535
 	}

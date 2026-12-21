@@ -197,6 +197,12 @@ type Slot struct {
 	// testing holds the slot not Ready while its test-node check runs or after it failed (arena plan P2.2 D3, T05):
 	// the suite's own matches go through Allocate, fleet's never arrive, since the slot does not announce Ready.
 	testing bool
+	// codeHold holds the slot not Ready while its code is not running, or a new version waits to start (arena plan
+	// P2.8 D13; agent/code).
+	codeHold bool
+	// tenancy: the slot runs code on a runtime (arena plan P2.8 Q16 A): .arena/ and its folders stay root's and only
+	// the files the agent writes are the tenancy's user's (uid, gid); .arena/code/ is root's throughout.
+	tenancy bool
 }
 
 // New returns the slot's game side; it serves nothing until Handler is mounted and Run runs.
@@ -298,7 +304,7 @@ func (s *Slot) allocate(m *natsapi.Match) (agentapi.MatchContext, string) {
 		return ctx, Draining
 	case s.termGuard(ctx.MaxDurationS) != "":
 		return ctx, s.termGuard(ctx.MaxDurationS)
-	case s.restart || !s.gameReady || (s.level0 && len(s.matches) > 0): // a level 0 game reads one match.json
+	case s.restart || !s.gameReady || s.codeHold || (s.level0 && len(s.matches) > 0): // a level 0 game reads one match.json
 		return ctx, NotReady
 	case s.matches[ctx.MatchId] != nil:
 		return ctx, Duplicate
@@ -548,7 +554,7 @@ func (s *Slot) State() *natsapi.Game {
 	}
 	slices.SortFunc(g.Matches, func(a, b *natsapi.RunningMatch) int { return int(a.PublicPort) - int(b.PublicPort) })
 	free := len(busy) < len(s.cfg.Ports) && (!s.level0 || len(s.matches) == 0)
-	g.Ready = s.applied && s.gameReady && !s.drain && !s.restart && free && s.termGuard(0) == "" && !s.testing
+	g.Ready = s.applied && s.gameReady && !s.drain && !s.restart && free && s.termGuard(0) == "" && !s.testing && !s.codeHold
 	return g
 }
 
@@ -562,6 +568,35 @@ func (s *Slot) Testing(on bool) {
 	if changed {
 		s.cfg.Changed()
 	}
+}
+
+// CodeHold holds the slot from announcing itself Ready while on: its code is not running, or a new version waits for
+// the slot's matches to end (arena plan P2.8 D13).
+func (s *Slot) CodeHold(on bool) {
+	s.mu.Lock()
+	changed := s.codeHold != on
+	s.codeHold = on
+	s.mu.Unlock()
+	if changed {
+		s.cfg.Changed()
+	}
+}
+
+// Idle reports whether the slot holds no match.
+func (s *Slot) Idle() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.matches) == 0
+}
+
+// Tenancy makes the slot one that runs code on a runtime (arena plan P2.8 Q16 A): the files the agent writes in
+// .arena/ (the secret, the TLS pair, match.json) become uid's and gid's, the tenancy's, while .arena/ and its folders
+// stay root's, so the game reads what is its own and writes nothing there; .arena/code/ is root's throughout.
+func (s *Slot) Tenancy(uid, gid int) error {
+	s.mu.Lock()
+	s.tenancy = true
+	s.mu.Unlock()
+	return s.prepareVolume(uid, gid)
 }
 
 // IsTesting reports whether the slot is held for its check.

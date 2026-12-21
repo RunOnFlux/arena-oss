@@ -51,6 +51,8 @@ type Config struct {
 	APIListener net.Listener
 	// WrapAPI, when set, wraps the agent API's handler (tests record the game's calls with it).
 	WrapAPI func(http.Handler) http.Handler
+	// CodeHTTP downloads code versions (arena plan P2.8 T10); nil uses a client of its own.
+	CodeHTTP *http.Client
 	// Game holds the game side's times and caps (heartbeat, watchdog, confirmation, hello, probes, logs, dumps,
 	// expiry margin) and its log and dump folders, relative to the game's volume (GAME_LOG_DIR and GAME_DUMP_DIR,
 	// default logs and crash); its other fields are the agent's own.

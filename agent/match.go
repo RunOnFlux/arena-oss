@@ -41,11 +41,15 @@ func (a *Agent) newSlot() (*gameapi.Slot, error) {
 // Slot is the agent's game side.
 func (a *Agent) Slot() *gameapi.Slot { return a.slot }
 
-// poke makes the agent announce now: what it announces changed.
+// poke makes the agent announce now: what it announces changed. The code side looks again too: a match may have
+// ended, which a new version waits for.
 func (a *Agent) poke() {
 	select {
 	case a.changed <- struct{}{}:
 	default:
+	}
+	if a.code != nil {
+		a.code.Poke()
 	}
 }
 
@@ -58,7 +62,7 @@ func (a *Agent) serveAPI(ctx context.Context) error {
 			return fmt.Errorf("agent API: %w", err)
 		}
 	}
-	h := a.recording(a.slot.Handler())
+	h := a.apiHandler()
 	if a.cfg.WrapAPI != nil {
 		h = a.cfg.WrapAPI(h)
 	}
@@ -200,6 +204,9 @@ func (a *Agent) configure(ctx context.Context, nc *nats.Conn) {
 			err = a.slot.Apply(sc)
 		}
 		if err == nil {
+			err = a.configureCode(sc)
+		}
+		if err == nil {
 			a.applySettings(sc.GetSettings())
 			err = a.syncSecrets(ctx, nc, sc.GetSecretsVersion())
 		}
@@ -255,6 +262,7 @@ func (a *Agent) syncSecrets(ctx context.Context, nc *nats.Conn, version string) 
 	if err := a.slot.WriteNextTLS([]byte(s.GetNextCertPem()), []byte(s.GetNextKeyPem())); err != nil {
 		return fmt.Errorf("slot secrets: %w", err)
 	}
+	a.code.SetKey(s.GetLauncherKey())
 	a.secretsVersion, a.certSHA256 = s.GetVersion(), s.GetCertSha256()
 	a.test.mu.Lock()
 	a.test.secret = hex.EncodeToString(s.GetSlotSecret())
