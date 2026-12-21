@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -21,6 +22,7 @@ import (
 	"github.com/runonflux/arena-oss/contract/agentapi"
 	"github.com/runonflux/arena-oss/contract/testkit/mockagent"
 	"github.com/runonflux/arena-oss/contract/testkit/mockwire"
+	launcherapi "github.com/runonflux/arena-oss/launcher/api"
 )
 
 // The agent's driver mode (`agent serve`, arena plan P1.2 T04) runs its game side without NATS, steered through
@@ -40,6 +42,10 @@ type DriverConfig struct {
 	// StateDir, when set, is where the agent keeps the matches it holds, as in a slot, so a driver-mode agent that
 	// restarts re-adopts them too (arena plan P2.3 T30); the conformance suite restarts it during a match.
 	StateDir string
+	// Bundle, when set, is a code bundle (.arenabundle) the agent gives a runtime image's launcher, which calls with
+	// LauncherKey (arena plan P2.8 D39, drivercode.go).
+	Bundle      string
+	LauncherKey []byte
 	// APIAddr serves the agent API, DriverAddr the driver API (loopback only).
 	APIAddr, DriverAddr string
 	Log                 *slog.Logger
@@ -84,13 +90,31 @@ func ServeDriver(ctx context.Context, c DriverConfig) error {
 		GameUid: uint32(c.GameUID), GameGid: uint32(c.GameGID), Readiness: natsapi.SlotConfig_READINESS_PROBE}); err != nil { //nolint:gosec // IDs from flags, not negative
 		return err
 	}
+	// A runtime slot's .arena/ is its tenancy's before the secrets are written (arena plan P2.8 Q16 A).
+	var launcher http.Handler
+	if c.Bundle != "" {
+		if launcher, err = serveBundle(ctx, c, slot); err != nil {
+			return err
+		}
+	}
 	d := &driven{slot: slot, key: key, slotID: c.SlotID, rec: &mockagent.Recorder{}}
 	if d.secret, d.cert, err = writeDriverSecrets(slot); err != nil {
 		return err
 	}
+	api := d.rec.Wrap(slot.Handler())
+	if launcher != nil {
+		game := api
+		api = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, launcherapi.Prefix+"/") {
+				launcher.ServeHTTP(w, r)
+				return
+			}
+			game.ServeHTTP(w, r)
+		})
+	}
 	go func() { _ = slot.Run(ctx) }()
 	servers := []*http.Server{
-		{Addr: c.APIAddr, Handler: d.rec.Wrap(slot.Handler()), ReadHeaderTimeout: time.Minute},
+		{Addr: c.APIAddr, Handler: api, ReadHeaderTimeout: time.Minute},
 		{Addr: c.DriverAddr, Handler: mockagent.NewDriver(d), ReadHeaderTimeout: time.Minute},
 	}
 	errs := make(chan error, len(servers))

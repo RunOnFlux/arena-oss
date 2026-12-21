@@ -44,6 +44,10 @@ type Options struct {
 	AgentImage string
 	// AgentBinary is the path of the command in AgentImage (default "/mockagent"; "/agent" in the agent's image).
 	AgentBinary string
+	// Bundle (Docker harness) is a code bundle (.arenabundle), with Image a runtime image (arena plan P2.8 D39): the
+	// agent's own image serves it to the runtime's launcher, as on a runtime slot, under a launcher key the harness
+	// makes and gives both containers. It needs the agent's image (AgentBinary "/agent"); the mock agent has no code.
+	Bundle string
 	// ClientImage (Docker harness) is the build's test client (plan P1.2 D14): an image that joins the game as a
 	// player. The suite runs it twice per match on the app's network, once with a good seat and once with a bad one,
 	// with GAME_HOST, GAME_PORT, MATCH_ID, PLAYER_ID, SEAT and SLOT_CERT_SHA256 set. Without it, item 4 runs only for
@@ -126,6 +130,9 @@ func (o *Options) defaults() error {
 	}
 	if o.Docker == "" {
 		o.Docker = "docker"
+	}
+	if o.Bundle != "" && (o.AgentBinary == "" || o.AgentBinary == "/mockagent") {
+		return errors.New("conformance: a bundle needs the agent's own image (AgentBinary /agent): the mock agent serves no code")
 	}
 	if o.AgentBinary == "" {
 		o.AgentBinary = "/mockagent"

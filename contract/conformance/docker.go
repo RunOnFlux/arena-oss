@@ -3,6 +3,8 @@ package conformance
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,6 +67,13 @@ func (d *Docker) dockerBytes(ctx context.Context, args ...string) ([]byte, error
 	return out.Bytes(), nil
 }
 
+// launcherKeyBytes is a launcher key's size (arena plan P2.8 D9: 32 bytes, in hex in the game's environment);
+// bundleInAgent is where the harness puts a bundle in the agent's container.
+const (
+	launcherKeyBytes = 32
+	bundleInAgent    = "/bundle.arenabundle"
+)
+
 // Start creates the app's network and volume, the agent, then the game, as FluxOS runs a slot's components (plan
 // P1.2 F1, F4, F6): each named flux<component>_<app> with its component's hostname, no other alias.
 func (d *Docker) Start(ctx context.Context, o Options) (Started, error) {
@@ -91,14 +100,36 @@ func (d *Docker) Start(ctx context.Context, o Options) (Started, error) {
 		ports[i] = strconv.Itoa(p.Number)
 	}
 	// The agent's own image (driver mode) reads the game's host and ports as in a slot; the mock agent ignores them.
-	args := []string{"run", "-d", "--name", d.agent, "--hostname", "agent", "--network", d.net, "--label", label,
-		"-e", "GAME_HOST=" + d.game, "-e", "GAME_PORTS=" + strings.Join(ports, ","),
-		"-v", d.vol + ":/game", o.AgentImage, "serve", "-slot", "slot-" + o.App, "-data", "/game",
-		"-heartbeat-ms", strconv.FormatInt(o.Heartbeat.Milliseconds(), 10)}
+	var launcherKey string
+	if o.Bundle != "" {
+		k := make([]byte, launcherKeyBytes)
+		if _, err := rand.Read(k); err != nil {
+			return Started{}, err
+		}
+		launcherKey = hex.EncodeToString(k)
+	}
+	args := []string{"create", "--name", d.agent, "--hostname", "agent", "--network", d.net, "--label", label,
+		"-e", "GAME_HOST=" + d.game, "-e", "GAME_PORTS=" + strings.Join(ports, ","), "-v", d.vol + ":/game"}
+	if launcherKey != "" {
+		args = append(args, "-e", "LAUNCHER_KEY="+launcherKey)
+	}
+	args = append(args, o.AgentImage, "serve", "-slot", "slot-"+o.App, "-data", "/game",
+		"-heartbeat-ms", strconv.FormatInt(o.Heartbeat.Milliseconds(), 10))
 	if uid != 0 || gid != 0 { // .arena/ is the game's (plan P1.2 D16)
 		args = append(args, "-game-uid", strconv.Itoa(uid), "-game-gid", strconv.Itoa(gid))
 	}
+	if o.Bundle != "" {
+		args = append(args, "-bundle", bundleInAgent)
+	}
 	if _, err := d.docker(ctx, args...); err != nil {
+		return Started{}, err
+	}
+	if o.Bundle != "" {
+		if _, err := d.docker(ctx, "cp", o.Bundle, d.agent+":"+bundleInAgent); err != nil {
+			return Started{}, err
+		}
+	}
+	if _, err := d.docker(ctx, "start", d.agent); err != nil {
 		return Started{}, err
 	}
 	d.remote = mockagent.NewRemote(mockagent.DockerExec(o.Docker, d.agent, o.AgentBinary, driverAddr))
@@ -120,6 +151,9 @@ func (d *Docker) Start(ctx context.Context, o Options) (Started, error) {
 	agentURL := fmt.Sprintf("http://%s:%d", d.agent, agentPort)
 	args = []string{"run", "-d", "--name", d.game, "--hostname", "game", "--network", d.net, "--label", label,
 		"-v", d.vol + ":/data", "-e", "FLUX_APP_NAME=" + o.App, "-e", "AGENT_URL=" + agentURL}
+	if launcherKey != "" { // fleet gives the game's container the key the agent has in its secrets (arena plan P2.8 D9)
+		args = append(args, "-e", "LAUNCHER_KEY="+launcherKey)
+	}
 	for _, e := range o.Env {
 		args = append(args, "-e", e)
 	}

@@ -9,16 +9,18 @@
 // For the conformance suite (arena plan P1.2 T04) it also runs the commands of the suite's mock agent:
 //
 //	agent serve [-slot ID] [-data DIR] [-state DIR] [-heartbeat-ms N] [-game-uid N] [-game-gid N] [-agent ADDR]
-//	            [-driver ADDR]
+//	            [-driver ADDR] [-bundle FILE]
 //	agent pipe ADDR
 //	agent listening
 //
 // serve is the driver mode: the agent's game side without NATS, steered through the driver API on loopback, with
-// the game's host and ports from GAME_HOST, GAME_PORTS and PUBLIC_PORTS (default: the container ports).
+// the game's host and ports from GAME_HOST, GAME_PORTS and PUBLIC_PORTS (default: the container ports). With -bundle
+// it also serves a runtime image's launcher that code bundle, which calls with LAUNCHER_KEY (arena plan P2.8 D39).
 package main
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -98,8 +100,16 @@ func serve(ctx context.Context, args []string, log *slog.Logger) error {
 	fs.IntVar(&c.HeartbeatMs, "heartbeat-ms", 0, "heartbeat interval asked for in the hello reply (default 5000)")
 	fs.IntVar(&c.GameUID, "game-uid", 0, "the game's user, who owns .arena/")
 	fs.IntVar(&c.GameGID, "game-gid", -1, "the game's group (default: the game's user)")
+	fs.StringVar(&c.Bundle, "bundle", "", "a code bundle to serve a runtime image's launcher, with LAUNCHER_KEY (arena plan P2.8 D39)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if c.Bundle != "" {
+		key, err := hex.DecodeString(os.Getenv("LAUNCHER_KEY"))
+		if err != nil || len(key) == 0 {
+			return errors.New("-bundle needs LAUNCHER_KEY, the launcher's key in hex, as the game's container has it")
+		}
+		c.LauncherKey = key
 	}
 	if c.GameGID < 0 {
 		c.GameGID = c.GameUID

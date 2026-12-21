@@ -10,14 +10,16 @@
 // member or AI agent whose token is in ARENA_TOKEN (arena plan P2.8 T13; deploy.go).
 //
 //	arena contract test --image <ref> --agent-image <ref> [--agent-binary <path>] [--ports 7001/udp,7002/tcp] [--env KEY=VALUE]...
-//	                    [--client-image <ref> [--client-env KEY=VALUE]...] [--json]
+//	                    [--client-image <ref> [--client-env KEY=VALUE]...] [--bundle <file>] [--json]
 //
 // runs the Arena Contract's conformance suite, levels 0 and 1 (contract/conformance, arena plan P1.2 T02), against a
 // game image on this machine's Docker and prints the report. --ports are the build's container ports with their
 // protocol (udp, tcp or both; default 7001/udp). --agent-image is the mock agent image (images/mockagent);
 // ARENA_MOCKAGENT_IMAGE sets it too. With the agent's own image (images/agent) and --agent-binary /agent, the suite
 // runs the real agent in its driver mode instead (arena plan P1.2 T04). --client-image is the build's test client, which joins the game as a player
-// (plan P1.2 D14): without it, a game that only admits players who connect cannot pass level 1. It exits 0 when the
+// (plan P1.2 D14): without it, a game that only admits players who connect cannot pass level 1. --bundle checks a
+// code bundle (`arena build`'s .arenabundle) on a runtime image given as --image (images/runtime-go): the agent's own
+// image serves it to the image's launcher as on a runtime slot (arena plan P2.8 D39). It exits 0 when the
 // game passes, 1 when a check fails or could not run, and 2 when the suite itself cannot run.
 package main
 
@@ -108,6 +110,7 @@ func parse(args []string, stderr io.Writer) (conformance.Options, bool, error) {
 	fs.StringVar(&o.AgentImage, "agent-image", os.Getenv("ARENA_MOCKAGENT_IMAGE"), "the mock agent image (images/mockagent)")
 	fs.StringVar(&o.AgentBinary, "agent-binary", "", "the command in the agent image (default /mockagent; /agent in the agent's own image)")
 	fs.Var(&env, "env", "an environment variable of the build, KEY=VALUE (repeatable)")
+	fs.StringVar(&o.Bundle, "bundle", "", "a code bundle to run on the runtime image given as --image (needs the agent's own image)")
 	asJSON := fs.Bool("json", false, "print the report as JSON")
 	if err := fs.Parse(args); err != nil {
 		return o, false, err
@@ -132,6 +135,9 @@ func parse(args []string, stderr io.Writer) (conformance.Options, bool, error) {
 	}
 	if len(clientEnv) > 0 && o.ClientImage == "" {
 		return o, false, errors.New("--client-env needs --client-image")
+	}
+	if o.Bundle != "" && (o.AgentBinary == "" || o.AgentBinary == "/mockagent") {
+		return o, false, errors.New("--bundle needs the agent's own image and --agent-binary /agent: the mock agent serves no code")
 	}
 	o.Env, o.ClientEnv = env, clientEnv
 	return o, *asJSON, nil

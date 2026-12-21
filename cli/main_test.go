@@ -28,10 +28,15 @@ func TestParse(t *testing.T) {
 		{"--image", "g:1", "--agent-image", "a:1", "extra"},
 		{"--image", "g:1", "--agent-image", "a:1", "--ports", "7001/sctp"},
 		{"--image", "g:1", "--agent-image", "a:1", "--client-env", "A=1"},
+		{"--image", "rt:1", "--agent-image", "a:1", "--bundle", "g.arenabundle"},
 	} {
 		if _, _, err := parse(bad, &stderr); err == nil {
 			t.Errorf("%v parsed", bad)
 		}
+	}
+	if o, _, err := parse([]string{"--image", "rt:1", "--agent-image", "a:1", "--agent-binary", "/agent", "--bundle", "g.arenabundle"},
+		&stderr); err != nil || o.Bundle != "g.arenabundle" || o.AgentBinary != "/agent" {
+		t.Errorf("--bundle: %+v %v", o, err)
 	}
 	t.Setenv("ARENA_MOCKAGENT_IMAGE", "env:1")
 	if o, _, err := parse([]string{"--image", "g:1"}, &stderr); err != nil || o.AgentImage != "env:1" {

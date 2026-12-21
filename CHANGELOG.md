@@ -33,6 +33,11 @@ its own runtime image, with no image per game. Additive: nothing of contract 1.2
   the agent API with the slot's launcher key. A new version starts only once the slot holds no match; the slot is not
   Ready while its code is not running. The announce carries `code` (`CodeState`). On a runtime slot `.arena/` and its
   folders stay root's and only the files the agent writes are the tenancy user's.
+- **`arena contract test --bundle`** checks a code bundle on its runtime image: the agent's driver mode (`agent serve
+  -bundle`, with `LAUNCHER_KEY`) serves it to the image's launcher through the same download, check, unpack and copy
+  as on a slot (`conformance.Options.Bundle`). `TestRuntimeImage/go-passes-level-1` passes the echo game this way;
+  `/writable-paths` checks that code can write only `/data/home`, `/data/tmp`, `/data/logs` and `/data/crash`.
+- **The agent's image builds again**: it copies `launcher/api` and `launcher/bundle`, which the code side imports.
 - The image workflow takes `platforms` (`image-publish.yml`).
 - **The probe 0.2.0** (`images/probe`): what a node gives a container, as JSON.
 

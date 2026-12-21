@@ -107,6 +107,14 @@ bin/arena contract test --image <your game image> --agent-image <mock agent imag
 
 `make image-mockagent` builds the mock agent image locally. `make help` lists every target.
 
+A server sent as code (`arena build`'s `.arenabundle`) is checked on its runtime image instead, with the agent's own
+image (images/agent), which serves the bundle to the image's launcher as on a server:
+
+```sh
+bin/arena contract test --image <runtime image> --bundle game.arenabundle \
+  --agent-image <agent image> --agent-binary /agent --ports 7001/udp
+```
+
 ## On the roadmap
 
 Matchmaking with code hooks and a simulator, lobbies and a server browser, a hosted player backend (accounts, saves,
