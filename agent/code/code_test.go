@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -58,6 +59,8 @@ type store struct {
 	gets    atomic.Int32
 	ranged  atomic.Int32
 	cutOnce map[string]int // sha: serve only this many bytes on the next GET, then end the link
+	stall   map[string]int // sha: serve only this many bytes on the next GET, then hang until the agent goes
+	stalled chan struct{}  // a stalled GET has sent its bytes
 	ttl     time.Duration
 	srv     *httptest.Server
 }
@@ -68,7 +71,8 @@ type token struct {
 }
 
 func newStore(t *testing.T) *store {
-	s := &store{blobs: map[string][]byte{}, tokens: map[string]token{}, cutOnce: map[string]int{}, ttl: time.Minute}
+	s := &store{blobs: map[string][]byte{}, tokens: map[string]token{}, cutOnce: map[string]int{}, ttl: time.Minute,
+		stall: map[string]int{}, stalled: make(chan struct{}, 1)}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.srv.Close)
 	return s
@@ -82,6 +86,10 @@ func (s *store) serve(w http.ResponseWriter, r *http.Request) {
 	cut, isCut := s.cutOnce[tok.sha]
 	if isCut {
 		delete(s.cutOnce, tok.sha)
+	}
+	stall, isStall := s.stall[tok.sha]
+	if isStall {
+		delete(s.stall, tok.sha)
 	}
 	s.mu.Unlock()
 	if !ok || time.Now().After(tok.expires) {
@@ -105,6 +113,13 @@ func (s *store) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}
 	body := b[from:]
+	if isStall && stall < len(body) {
+		_, _ = w.Write(body[:stall])
+		w.(http.Flusher).Flush()
+		s.stalled <- struct{}{}
+		<-r.Context().Done()
+		return
+	}
 	if isCut && cut < len(body) {
 		_, _ = w.Write(body[:cut])
 		// The link expires mid-download: the connection ends short of Content-Length.
@@ -410,6 +425,60 @@ func TestAgentCode(t *testing.T) {
 		}
 	})
 
+	// An agent restarted mid-download goes on from the part its predecessor received, with a fresh link.
+	t.Run("restart-mid-download", func(t *testing.T) {
+		st := newStore(t)
+		b, sha := makeBundle(t, randomBytes(t, 400<<10))
+		st.put(b)
+		st.stall[sha] = 150 << 10
+		cache := t.TempDir()
+		h := start(t, st, cache)
+		h.m.Configure(slotCode(sha, b))
+		<-st.stalled
+		part := filepath.Join(cache, sha+".part")
+		deadline := time.Now().Add(5 * time.Second)
+		for fi, err := os.Stat(part); err != nil || fi.Size() < 150<<10; fi, err = os.Stat(part) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the part never held what was sent: %v", err)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		h.stop()
+		h2 := start(t, st, cache)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go h2.launcher(ctx, launcherapi.StateRunning)
+		h2.m.Configure(slotCode(sha, b))
+		h2.wait(sha, natsapi.CodeState_STATE_RUNNING)
+		if st.ranged.Load() != 1 || st.links.Load() != 2 {
+			t.Fatalf("%d ranged GETs, %d links: the restarted agent did not go on from the part", st.ranged.Load(),
+				st.links.Load())
+		}
+	})
+
+	// A slot whose code runs costs the agent nearly nothing: no links, no downloads, no busy loop.
+	t.Run("idle-cpu", func(t *testing.T) {
+		st := newStore(t)
+		b, sha := makeBundle(t, []byte("x"))
+		st.put(b)
+		h := start(t, st, "")
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go h.launcher(ctx, launcherapi.StateRunning)
+		h.m.Configure(slotCode(sha, b))
+		h.wait(sha, natsapi.CodeState_STATE_RUNNING)
+		links, gets := st.links.Load(), st.gets.Load()
+		before := cpuTime(t)
+		time.Sleep(2 * time.Second)
+		used := cpuTime(t) - before
+		if st.links.Load() != links || st.gets.Load() != gets {
+			t.Errorf("a running slot asked for %d links and made %d GETs", st.links.Load()-links, st.gets.Load()-gets)
+		}
+		if used > 200*time.Millisecond {
+			t.Errorf("the process used %s of CPU in 2s with a running slot", used)
+		}
+	})
+
 	t.Run("cache-hit", func(t *testing.T) {
 		st := newStore(t)
 		b, sha := makeBundle(t, []byte("x"))
@@ -573,4 +642,13 @@ func contains(s []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// cpuTime is this process's CPU time, user and system.
+func cpuTime(t *testing.T) time.Duration {
+	var ru syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &ru); err != nil {
+		t.Fatal(err)
+	}
+	return time.Duration(ru.Utime.Nano() + ru.Stime.Nano())
 }

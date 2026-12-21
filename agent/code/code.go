@@ -436,6 +436,9 @@ func (m *Manager) download(ctx context.Context, sc *natsapi.SlotCode) error {
 	p := m.part(sha)
 	stalled := 0
 	for {
+		if err := ctx.Err(); err != nil {
+			return err // the agent stops: the part stays for the next one
+		}
 		have := int64(0)
 		if fi, err := os.Stat(p); err == nil {
 			have = fi.Size()
