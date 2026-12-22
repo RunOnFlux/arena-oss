@@ -2,18 +2,17 @@
 
 FluxArena's sample web game: players open a page, sign in as guests, are matched, and move dots in a shared field.
 The browser connects straight to the game server, by WebTransport when it can and by WebSocket (`ws://`) otherwise,
-with no proxy in between. The server implements Arena Contract level 1, like the [echo game](../echo-game), and adds
-what a browser game needs: its transports on one port and the slot's TLS certificate. Read it as a reference for your
-own game, with the guides in [`docs/`](../../docs) ([game server](../../docs/game-server.md),
+with no proxy in between. The server is written with FluxArena's Go framework, which
+speaks Arena Contract level 1 for it, serves its transports on one port and keeps the slot's TLS certificate; the page
+uses the Web SDK, and the test client the Go SDK. Read it as a reference for your own game, with the guides in
+[`docs/`](../../docs) ([framework](../../docs/framework.md), [Web SDK](../../docs/web-sdk.md), [game server](../../docs/game-server.md),
 [transports](../../docs/transports.md), [player flow](../../docs/player-flow.md), [deploying](../../docs/deploy.md)):
 
 | File | What it holds |
 | --- | --- |
-| `game/game.go` | The contract's loop and the match: the part every game has |
-| `game/transport.go` | WebSocket and TLS (`tcp-tls`) on TCP, WebTransport on UDP, all on port 7001 |
-| `game/cert.go` | The slot certificate: where it is, when it changes, which one to serve |
+| `game/game.go` | The whole server: its match, its players and its rules, on `framework/slot`, `framework/transport` and `framework/slotcert` |
 | `wire/wire.go` | The players' protocol |
-| `web/` | The page: plain HTML and JavaScript, no framework; `web/sdk/matchmaking.js` is the Web SDK's, copied by `make gen` |
+| `web/` | The page: plain HTML and JavaScript, on the Web SDK, whose modules `make gen` copies to `web/sdk/` |
 | `main.go`, `page.go` | The binary: the game server, or with `-page` the page |
 | `client/` | The test client: a player in Go over either transport, which the conformance suite runs |
 
@@ -21,16 +20,16 @@ own game, with the guides in [`docs/`](../../docs) ([game server](../../docs/gam
 
 | Step | Contract call | Where |
 | --- | --- | --- |
-| Listen on port 7001, TCP and UDP, on `0.0.0.0` | none: the agent and players come from outside the container | `game/transport.go`, `listen` |
-| Declare level 1 to the agent at `AGENT_URL` | `POST /v1/hello` | `hello` |
-| Report liveness and the player count; obey drain and restart | `POST /v1/heartbeat` | `heartbeats` |
-| Report ready, wait for a match, confirm it | `POST /v1/ready`, `GET /v1/allocation` | `Run`, `play` |
+| Listen on port 7001, TCP and UDP, on `0.0.0.0` | none: the agent and players come from outside the container | `Run`, by `framework/transport` |
+| Declare level 1 to the agent at `AGENT_URL` | `POST /v1/hello` | `framework/slot` |
+| Report liveness and the player count; obey drain and restart | `POST /v1/heartbeat` | `framework/slot` |
+| Report ready, wait for a match, confirm it | `POST /v1/ready`, `GET /v1/allocation` | `framework/slot`; the game's `MatchStarted` |
 | Admit a player only with a seat the agent accepts | `POST /v1/players/joined` | `join` |
 | Move the dots and send the field 20 times a second | none | `step` |
 | Report a player who hung up or went silent for 10 s | `POST /v1/players/left` | `session`, `leave` |
-| Tell the players of a late joiner or a rejoin (contract 1.2), and give a rejoining player their dot back | `GET /v1/match/seats` | `seats`, `join` |
-| End the match when everyone left, or by `maxDurationS` after `allocatedAt` | `POST /v1/match/ended` | `play` |
-| Take the next match in memory (`reset`), or exit with code 0 (`exit`, `restart`) | the reply to `match/ended` | `Run` |
+| Tell the players of a late joiner or a rejoin (contract 1.2), and give a rejoining player their dot back | `GET /v1/match/seats` | `SeatGiven`, `join` |
+| End the match when everyone left, or by `maxDurationS` after `allocatedAt` | `POST /v1/match/ended` | `leave`; `framework/slot` for the longest time; the game's `MatchEnded` |
+| Take the next match in memory (`reset`), or exit with code 0 (`exit`, `restart`) | the reply to `match/ended` | `framework/slot` |
 
 ## Ports
 
@@ -44,7 +43,7 @@ transport on it:
 | TLS (`tcp-tls`), for native clients | TCP | `<node ip>:<public port>`, the slot certificate pinned by its SHA-256; one JSON message per line |
 
 WebSocket and TLS share the TCP side: the game reads each connection's first byte, and a TLS handshake record
-(`0x16`) is TLS while anything else (`GET /play ...`) goes to the WebSocket server (`game/transport.go`, `split`).
+(`0x16`) is TLS while anything else (`GET /play ...`) goes to the WebSocket server (`framework/transport`).
 
 Players never see 7001: fleet maps it to a public port per deployment, and a player learns the URLs and the hashes from
 its assignment. The game accepts any `Origin`: it sets no cookie and trusts no browser credential, and admits a player
@@ -86,7 +85,7 @@ which players get in their assignment. The agent writes it to the game's volume:
 | `/data/.arena/tls/cert.next.pem`, `key.next.pem` | The next pair, from day 10 of the current certificate until it is promoted |
 
 The files may appear after the game starts and change while it runs, so the game reads the folder every second and
-loads a pair once its certificate and key match (`game/cert.go`). Rotation: while `cert.next.pem` exists, assignments
+loads a pair once its certificate and key match (`framework/slotcert`). Rotation: while `cert.next.pem` exists, assignments
 carry both hashes and clients accept either. The game serves `cert.pem` until `cert.next.pem` has existed for 24 hours
 (longer than any match), then the next pair; at once if `cert.pem` has expired. When the next pair is promoted the
 agent rewrites `cert.pem` and removes the `next` files, and the game serves the same certificate from `cert.pem`. No
@@ -112,7 +111,7 @@ web-game -page :8080 -api https://api.example.com -client-key ck_... [-queue def
    `{"queue": "default", "players": [{"playerId": "..."}]}`, then reads it, `GET /v1/matchmaking/tickets/<ticketId>`,
    every second until its `state` is `TICKET_STATE_HOST_ASSIGNED`. A region the player picks from `-regions` is sent
    as its only latency, `"latenciesMs": {"eu": 1}`;
-3. reads the ticket's `assignment` in one function, `connectOptions`: the `matchId`, the player's `joinToken` from
+3. hands the ticket's `assignment` to the SDK's `join`, which reads the `matchId`, the player's `joinToken` from
    `seats`, and from `transports` the `webtransport` entry (`url`, `certSha256`, and `nextCertSha256` around a
    rotation) and the `ws` entry (`url`);
 4. connects by WebTransport, pinned by the hashes, if the browser has it and the page is a secure context (an

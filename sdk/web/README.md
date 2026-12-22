@@ -1,9 +1,10 @@
 # FluxArena Web SDK
 
-TypeScript for browser game clients, compiled to ES modules with no runtime dependency (arena plan P2.5 D10). This
-first part holds the **matchmaking** calls a game client needs to show its own picker and vote screen and to tell a
-player how they joined a match; sign-in, connecting and joining come with the rest of the SDK (P2.5 T05). FluxArena
-shows players nothing: these calls give your client what to draw.
+TypeScript for browser game clients, compiled to ES modules with no runtime dependency (arena plan P2.5 D10): sign a
+player in (`Auth`), find a match (`Matchmaking`), connect and join (`connect`, `join`), and netcode helpers. The guide is
+[docs/web-sdk.md](../../docs/web-sdk.md). FluxArena shows players nothing: these calls give your client what to draw.
+
+Matchmaking, with a picker and a vote:
 
 ```ts
 import { Matchmaking, byChooser, joined, tally } from "@fluxarena/sdk";
@@ -43,6 +44,7 @@ rejoins from the agent (Arena Contract 1.2, [game-server.md](../../docs/game-ser
 its own protocol (the sample's `seat` message).
 
 The sample web game ([`examples/web-game`](../../examples/web-game)) uses it as a studio would: `make gen` copies the
-compiled module to its page's `sdk/matchmaking.js`.
+compiled modules to its page's `sdk/`.
 
-`make test MOD=sdk/web` compiles it and runs its tests (Node's test runner, against a stand-in of the API).
+`make test MOD=sdk/web` compiles it and runs its tests (Node's test runner, against a stand-in of the API). `make ui` runs it in
+real Chromium against a server on `framework/transport`.

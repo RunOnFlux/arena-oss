@@ -2,7 +2,8 @@
 
 What a game server sees when FluxArena runs it: the container it runs in, its ports, the agent beside it and the
 Arena Contract calls it makes, and the files on its volume. The sample web game
-([`examples/web-game`](../examples/web-game)) does every step below; each section names where.
+([`examples/web-game`](../examples/web-game)) does every step below. A Go server gets them from the framework
+([framework.md](framework.md)); read on to write one in another language, or to know what it does.
 
 Related: [transports.md](transports.md) (how players reach the game, the certificate), [player-flow.md](player-flow.md)
 (how a player gets from your page to your server), [deploy.md](deploy.md) (the image and what to send us).
@@ -45,16 +46,16 @@ them and through files on the volume (below); after each match it exits and Flux
 the calls below, and gets seat checks, accurate player counts, a watchdog and in-memory resets between matches. The
 sample is level 1:
 
-| Step | Call | When | Sample (`game/game.go`) |
+| Step | Call | When | In [`framework/slot`](../framework/slot/slot.go) |
 | --- | --- | --- | --- |
-| 1. Listen | none | On start, before anything else | `Run`, `listen` (`game/transport.go`) |
+| 1. Listen | none | On start, before anything else | `Listen` ([`framework/transport`](../framework/transport)) |
 | 2. Hello | `POST /v1/hello` `{"contract":"1.2","level":1}` | Within 60 s of the agent's start, or the agent runs your game at level 0. Retry while the agent is not up yet: it may start after your game | `hello` |
 | 3. Heartbeats | `POST /v1/heartbeat` `{"matches":[{"matchId":"...","players":2}]}` (the list may be empty) | Every `heartbeatMs` of the hello reply (5 s). Three missed while you hold a match trip the watchdog: the match ends and the game is asked to restart. The reply carries `drain` (take no more matches) and `restart` (exit 0 once the match ends) | `heartbeats` |
 | 4. Ready | `POST /v1/ready` `{}` | Once you can take a match | `Run` |
-| 5. Wait for a match | `GET /v1/allocation?wait=30` | A long poll: `200` with the match context, or `204`: call again at once | `Run` |
-| 6. Confirm it | `POST /v1/ready` `{"matchId":"..."}` | Within 30 s of getting it | `play` |
-| 7. Check each player's seat | `POST /v1/players/joined` `{"matchId","playerId","seat"}` | When a player connects and says who it is. Admit it only on `{"ok":true}`; otherwise `reason` says why (`bad_signature`, `expired`, `wrong_match`, `wrong_player`, `unknown_key`) | `join` |
-| 8. Report leavers | `POST /v1/players/left` `{"matchId","playerId","reason"}` | When a player hangs up or goes silent. Arena keeps the seat for the queue's rejoin window | `leave` |
+| 5. Wait for a match | `GET /v1/allocation?wait=30` | A long poll: `200` with the match context, or `204`: call again at once | `take` |
+| 6. Confirm it | `POST /v1/ready` `{"matchId":"..."}` | Within 30 s of getting it | `take` |
+| 7. Check each player's seat | `POST /v1/players/joined` `{"matchId","playerId","seat"}` | When a player connects and says who it is. Admit it only on `{"ok":true}`; otherwise `reason` says why (`bad_signature`, `expired`, `wrong_match`, `wrong_player`, `unknown_key`) | `Join` |
+| 8. Report leavers | `POST /v1/players/left` `{"matchId","playerId","reason"}` | When a player hangs up or goes silent. Arena keeps the seat for the queue's rejoin window | `Leave` |
 | 8a. Seats after the start (1.2) | `GET /v1/match/seats?matchId=...&after=N&wait=30` | Optional: a long poll during the match, `200` with the seats given since `after` and `next` (call again with `after=next`), `204` when none came, `404` once the match is over | `seats` |
 | 9. End the match | `POST /v1/match/ended` `{"matchId","reason","durationS","results"}` | When the game is over, and **never later than `maxDurationS` after `allocatedAt`** | `play` |
 | 10. Next | the reply's `next` | `reset`: take the next match in memory (back to step 5); `exit` or `restart`: exit with code 0, and FluxOS starts the container again | `Run` |

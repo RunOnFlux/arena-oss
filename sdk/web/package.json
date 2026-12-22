@@ -1,7 +1,7 @@
 {
   "name": "@fluxarena/sdk",
   "version": "0.1.0",
-  "description": "FluxArena's Web SDK, first part: matchmaking calls for a game client (queue options, tickets, votes, late join and rejoin). No runtime dependency (arena plan P2.5 D10).",
+  "description": "FluxArena's Web SDK: a game client signs its player in, finds a match, connects to its server and joins. No runtime dependency (arena plan P2.5 D10).",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
@@ -12,6 +12,7 @@
     "test": "tsc -p . && node --test test/"
   },
   "devDependencies": {
+    "playwright-core": "1.65.2",
     "typescript": "5.9.3"
   }
 }

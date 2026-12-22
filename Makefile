@@ -64,8 +64,12 @@ test: ## Unit and conformance tests (MOD= for one component, sdk/web for the Web
 e2e: ## Nothing to do: flow tests live in arena
 	@echo "e2e: flow tests live in arena (test/e2e)"
 
-ui: ## Nothing to do: no UI in arena-oss
-	@echo "ui: no UI in arena-oss"
+ui: ## The Web SDK in real Chromium (arena plan P2.5 T05): SKIPPED where Playwright's pinned Chromium is not installed
+	@cd sdk/web && npm ci --no-audit --no-fund --silent && npm run -s build
+	@mkdir -p bin && go build -o bin/web-sdk-browser ./sdk/web/browser
+	@if ! node -e 'process.exit(require("fs").existsSync(require("./sdk/web/node_modules/playwright-core").chromium.executablePath()) ? 0 : 1)'; then \
+	  echo "ui: SKIPPED: no Chromium (npx playwright-core install chromium, in sdk/web)"; \
+	else SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/run.mjs; fi
 
 ui-visual: ## Nothing to do: no UI in arena-oss
 	@echo "ui-visual: no UI in arena-oss"

@@ -3,7 +3,8 @@
 Players connect **straight to the node** that runs your server, at its IP address and the match's public port: no
 domain, no proxy in between. For a browser that means WebTransport, pinned to the slot's own certificate by its hash,
 or plain WebSocket; for a native client, UDP or TLS over TCP. The sample web game serves the browser transports on
-one port ([`examples/web-game/game/transport.go`](../examples/web-game/game/transport.go)).
+one port with FluxArena's Go framework ([`framework/transport`](../framework/transport), [framework.md](framework.md)),
+which does what this page describes.
 
 Related: [game-server.md](game-server.md), [player-flow.md](player-flow.md).
 
@@ -69,7 +70,7 @@ folder itself**, at start and whenever it changes. Rules that follow from how th
   returns the pair loaded last.
 
 The sample polls the folder every second and reloads when a file's size or time changed
-([`game/cert.go`](../examples/web-game/game/cert.go), `load`).
+([`framework/slotcert`](../framework/slotcert), `load`).
 
 ### Rotation
 
@@ -83,7 +84,7 @@ Which one to serve: **`cert.pem` until `cert.next.pem` has existed for 24 hours,
 certificate existed has finished by then, and every newer assignment lists both:
 
 ```go
-// get is tls.Config.GetCertificate (examples/web-game/game/cert.go).
+// get is tls.Config.GetCertificate (framework/slotcert).
 cert := c.current
 if c.next != nil && (cert == nil || time.Since(c.nextAt) >= 24*time.Hour || time.Now().After(cert.Leaf.NotAfter)) {
 	cert = c.next
@@ -95,7 +96,7 @@ if c.next != nil && (cert == nil || time.Since(c.nextAt) >= 24*time.Hour || time
 ## WebTransport
 
 HTTP/3 on the UDP side, with the slot certificate. In Go, with
-[`quic-go/webtransport-go`](https://github.com/quic-go/webtransport-go) (as the sample, `game/transport.go`):
+[`quic-go/webtransport-go`](https://github.com/quic-go/webtransport-go) (as `framework/transport`, `quic`):
 
 ```go
 wt := &webtransport.Server{
@@ -110,7 +111,7 @@ mux.HandleFunc("/play", func(w http.ResponseWriter, r *http.Request) {
 go wt.Serve(udp)
 ```
 
-In the browser (the sample's `web/game.js`, `openWebTransport`):
+In the browser (the Web SDK's [`net.ts`](../sdk/web/src/net.ts), `webTransport`):
 
 ```js
 const hex = (h) => new Uint8Array(h.match(/../g).map((b) => parseInt(b, 16)));
@@ -165,9 +166,8 @@ conf := &tls.Config{
 conn, err := tls.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)), conf)
 ```
 
-The sample's test client does exactly this ([`examples/web-game/client`](../examples/web-game/client), `pinned`,
-`dialTLS`). The server side uses the same `GetCertificate` as WebTransport. On a port that also serves `ws`, read each
-connection's first byte and hand it on with that byte (the sample, `game/transport.go`, `split`):
+The Go SDK does exactly this ([`framework/transport`](../framework/transport), `Dial`). The server side uses the same `GetCertificate` as WebTransport. On a port that also serves `ws`, read each
+connection's first byte and hand it on with that byte (`framework/transport`, `tcp`):
 
 ```go
 r := bufio.NewReader(c)

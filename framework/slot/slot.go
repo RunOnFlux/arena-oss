@@ -60,6 +60,14 @@ type Refused struct{ Reason string }
 
 func (r *Refused) Error() string { return "slot: join refused: " + r.Reason }
 
+// Reason is what to tell a player whom Join refused.
+func Reason(err error) string {
+	if r := (*Refused)(nil); errors.As(err, &r) {
+		return r.Reason
+	}
+	return "refused"
+}
+
 // Handler is the game. Its methods are called from the slot's own goroutines, one at a time for one match; a game that
 // holds several matches is called for them at the same time.
 type Handler interface {
