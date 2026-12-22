@@ -116,14 +116,13 @@ type Conn struct {
 	closing bool
 	latest  []byte // the newest unreliable message, where there are no datagrams
 	fresh   chan struct{}
-	drained chan struct{}
 }
 
 func newConn(c carrier, l Limits) *Conn {
 	l.defaults()
 	ctx, cancel := context.WithCancelCause(context.Background())
 	x := &Conn{c: c, l: l, ctx: ctx, cancel: cancel, in: make(chan Message, l.Queue), out: make(chan []byte, l.Queue),
-		fresh: make(chan struct{}, 1), drained: make(chan struct{})}
+		fresh: make(chan struct{}, 1)}
 	x.idle = time.AfterFunc(l.Idle, func() { x.fail(ErrIdle) })
 	go x.reading()
 	go x.datagrams()
@@ -191,8 +190,27 @@ func (x *Conn) Send(b []byte) error {
 	}
 }
 
-// SendUnreliable sends a message that may be lost, or replaced by a newer one before it is sent.
+// SendUnreliable sends a message that may be lost: a datagram, or SendLatest where the transport or its size rules one
+// out.
 func (x *Conn) SendUnreliable(b []byte) error {
+	if err := x.check(b); err != nil {
+		return err
+	}
+	x.mu.Lock()
+	over := x.closing || x.ctx.Err() != nil
+	x.mu.Unlock()
+	if over {
+		return ErrClosed
+	}
+	if x.c.datagram(b) {
+		return nil
+	}
+	return x.SendLatest(b)
+}
+
+// SendLatest sends a message the reliable way, unless a newer one replaces it while it waits for a slow peer. It comes
+// after every message of Send queued before it.
+func (x *Conn) SendLatest(b []byte) error {
 	if err := x.check(b); err != nil {
 		return err
 	}
@@ -201,11 +219,6 @@ func (x *Conn) SendUnreliable(b []byte) error {
 		x.mu.Unlock()
 		return ErrClosed
 	}
-	x.mu.Unlock()
-	if x.c.datagram(b) {
-		return nil
-	}
-	x.mu.Lock()
 	x.latest = bytes.Clone(b)
 	x.mu.Unlock()
 	select {
@@ -280,7 +293,6 @@ func (x *Conn) datagrams() {
 
 // writing sends the queue in order, and between its messages the newest unreliable one.
 func (x *Conn) writing() {
-	defer close(x.drained)
 	send := func(b []byte) bool {
 		if err := x.c.write(b, time.Now().Add(x.l.WriteWait)); err != nil {
 			if ne := net.Error(nil); errors.As(err, &ne) && ne.Timeout() || errors.Is(err, context.DeadlineExceeded) {
@@ -291,21 +303,35 @@ func (x *Conn) writing() {
 		}
 		return true
 	}
+	// queued sends one message of the queue; false once there is nothing more to do.
+	queued := func(b []byte, ok bool) bool {
+		if ok {
+			return send(b)
+		}
+		if x.ctx.Err() == nil {
+			x.cancel(ErrClosed)
+			x.idle.Stop()
+			x.c.hangUp()
+		}
+		return false
+	}
 	for {
 		select {
 		case b, ok := <-x.out:
-			if !ok {
-				if x.ctx.Err() == nil {
-					x.cancel(ErrClosed)
-					x.idle.Stop()
-					x.c.hangUp()
-				}
-				return
-			}
-			if !send(b) {
+			if !queued(b, ok) {
 				return
 			}
 		case <-x.fresh:
+			for more := true; more; { // what was queued before it goes first
+				select {
+				case b, ok := <-x.out:
+					if !queued(b, ok) {
+						return
+					}
+				default:
+					more = false
+				}
+			}
 			x.mu.Lock()
 			b := x.latest
 			x.latest = nil

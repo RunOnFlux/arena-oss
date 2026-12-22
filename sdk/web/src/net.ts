@@ -30,7 +30,7 @@ export interface Connection {
 }
 
 export interface ConnectOptions {
-  /** How long one transport may take to connect; 5 s by default. */
+  /** How long one transport may take to connect; 4 s by default. */
   timeoutMs?: number;
   /** Try only this transport. */
   only?: "webtransport" | "ws";
@@ -51,7 +51,7 @@ export interface JoinedMatch {
   joined: Record<string, unknown>;
 }
 
-const defaults = { timeoutMs: 5000, retryMs: 1000, tries: 10 };
+const defaults = { timeoutMs: 4000, retryMs: 1000, tries: 10 };
 
 /** Connects by the first transport that works: WebTransport, then WebSocket. */
 export async function connect(assignment: Assignment, options: ConnectOptions = {}): Promise<Connection> {
@@ -93,7 +93,10 @@ export async function join(assignment: Assignment, playerId: string, options: Jo
         resolve(m);
       };
       c.onclose = () => settle({ type: "refused", reason: "connection_lost" });
-      c.onmessage = (m) => settle(JSON.parse(m) as Record<string, unknown>);
+      c.onmessage = (text) => {
+        const m = JSON.parse(text) as Record<string, unknown>;
+        if (m.type === "joined" || m.type === "refused") settle(m); // a state may overtake the answer
+      };
       c.send(JSON.stringify({ type: "join", matchId: assignment.matchId, playerId, seat }));
     });
     if (answer.type === "joined") return { connection: c, joined: answer };

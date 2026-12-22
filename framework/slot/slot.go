@@ -160,6 +160,7 @@ type Match struct {
 
 	mu      sync.Mutex
 	players map[string]bool
+	soFar   map[string]any // SetResults
 	lefts   sync.WaitGroup // players/left calls under way: the match is reported ended after them
 }
 
@@ -171,6 +172,14 @@ func (m *Match) End(reason string, results map[string]any) {
 		m.reason, m.results = reason, results
 		close(m.over)
 	})
+}
+
+// SetResults keeps what the game wants kept of the match so far, for an end that is not the game's own: the longest
+// time reached, or the server stopped. The results of End, if any, count instead. MatchEnded may still call it.
+func (m *Match) SetResults(results map[string]any) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.soFar = results
 }
 
 // Done is closed once the match is over.
@@ -464,13 +473,17 @@ func (s *Slot) play(m *Match) {
 
 	s.change(func() { delete(s.matches, m.MatchId); s.ending[m.MatchId] = true })
 	s.h.MatchEnded(m, m.reason)
-	m.mu.Lock()   // no Leave adds a call after this
-	m.mu.Unlock() //nolint:staticcheck // an empty section: it waits for a Leave under way
+	m.mu.Lock() // no Leave adds a call after this
+	results := m.results
+	if results == nil {
+		results = m.soFar
+	}
+	m.mu.Unlock()
 	m.lefts.Wait()
 	durationS := int(time.Since(from).Seconds())
 	body := agentapi.MatchEnded{MatchId: m.MatchId, Reason: m.reason, DurationS: &durationS}
-	if m.results != nil {
-		body.Results = &m.results
+	if results != nil {
+		body.Results = &results
 	}
 	next := agentapi.Reset
 	resp, err := s.agent.MatchEndedWithResponse(m.base, body)

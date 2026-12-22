@@ -39,8 +39,8 @@ func TestPageServes(t *testing.T) {
 	}
 	// The calls and messages the page makes are the API's and the wire's; matchmaking goes through the Web SDK's
 	// module, served beside it (arena plan P2.3 T06).
-	for _, s := range []string{`"/v1/auth/players/anonymous"`, `"./sdk/matchmaking.js"`, "createTicket", "queueOptions", "mm.vote(",
-		"serverCertificateHashes", `type: "join"`, `type: "input"`, `type: "ping"`, `"state"`, `"pong"`, `"ended"`, `"seat"`} {
+	for _, s := range []string{`"./sdk/auth.js"`, `"./sdk/net.js"`, `"./sdk/matchmaking.js"`, "createTicket", "queueOptions", "mm.vote(",
+		`type: "input"`, `type: "ping"`, `"state"`, `"pong"`, `"ended"`, `"seat"`} {
 		if !strings.Contains(body, s) {
 			t.Errorf("game.js has no %s", s)
 		}
@@ -52,6 +52,15 @@ func TestPageServes(t *testing.T) {
 	for _, s := range []string{"/v1/matchmaking/tickets", "/v1/matchmaking/queues/", "/votes", "TICKET_STATE_HOST_ASSIGNED", "export class Matchmaking"} {
 		if !strings.Contains(body, s) {
 			t.Errorf("the SDK's module has no %s", s)
+		}
+	}
+
+	for path, has := range map[string][]string{"/sdk/auth.js": {`"/v1/auth/players/anonymous"`}, "/sdk/net.js": {"serverCertificateHashes", `type: "join"`}} {
+		code, _, body = get(path)
+		for _, s := range has {
+			if code != http.StatusOK || !strings.Contains(body, s) {
+				t.Errorf("%s: %d, has no %s", path, code, s)
+			}
 		}
 	}
 

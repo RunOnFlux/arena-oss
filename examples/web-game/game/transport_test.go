@@ -23,6 +23,12 @@ import (
 // hash, as browsers do with serverCertificateHashes, plays over WebTransport, over TLS on TCP and over WebSocket on the
 // same port; the game follows the certificate files the agent writes without restarting.
 
+// The slot certificate's files, as the agent writes them.
+const (
+	certFile, keyFile         = "cert.pem", "key.pem"
+	nextCertFile, nextKeyFile = "cert.next.pem", "key.next.pem"
+)
+
 // dialWT opens a WebTransport session to the game, accepting only the certificate whose SHA-256 is pin, and the
 // stream the player speaks on.
 func dialWT(t *testing.T, port int, pin string) (messages, error) {

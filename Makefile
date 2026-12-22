@@ -39,7 +39,7 @@ sources-check: ## Nothing to do: arena-oss cites no pinned Flux sources
 
 KIOTA := kiota generate -l CSharp --clean-output --exclude-backward-compatible --log-level Warning
 
-gen: ## Generate from contract/openapi: JSON Schemas, the Go client and server, the TypeScript and C# clients (P1.2 T01); the Web SDK's matchmaking module into the web game's page (arena plan P2.3 T06)
+gen: ## Generate from contract/openapi: JSON Schemas, the Go client and server, the TypeScript and C# clients (P1.2 T01); the Web SDK's modules into the web game's page (arena plan P2.3 T06)
 	go run ./tools/genschema
 	cd contract/agentapi && go tool oapi-codegen -config oapi-codegen.yaml ../openapi/agent.yaml
 	cd contract/controlapi && go tool oapi-codegen -config oapi-codegen.yaml ../openapi/control.yaml
@@ -47,7 +47,7 @@ gen: ## Generate from contract/openapi: JSON Schemas, the Go client and server, 
 	$(KIOTA) -d contract/openapi/agent.yaml -o contract/csharp/Generated/Agent -c AgentClient -n FluxArena.Contract.Agent >/dev/null
 	$(KIOTA) -d contract/openapi/control.yaml -o contract/csharp/Generated/Control -c ControlClient -n FluxArena.Contract.Control >/dev/null
 	cd sdk/web && npm ci --no-audit --no-fund --silent && npm run -s build
-	mkdir -p examples/web-game/web/sdk && cp sdk/web/dist/src/matchmaking.js examples/web-game/web/sdk/matchmaking.js
+	mkdir -p examples/web-game/web/sdk && cp sdk/web/dist/src/{matchmaking,auth,net}.js examples/web-game/web/sdk/
 
 gen-check: gen ## Fail if make gen changes any file
 	@if [[ -n "$$(git status --porcelain)" ]]; then git status --short; echo "gen-check: make gen changed files; commit them"; exit 1; fi
