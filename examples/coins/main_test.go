@@ -48,6 +48,16 @@ func TestCoins(t *testing.T) {
 	if _, err := a.Allocate(m); err != nil {
 		t.Fatal(err)
 	}
+	// The game asks for no news of late players, but their seats are read all the same: the platform's build check wants it.
+	if err := a.WaitFor(ctx, func(o mockagent.Observations) bool { return len(o.Readies) == 2 }); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.AddSeats("m1", []agentapi.Player{{PlayerId: "late", Seat: mockagent.Seat("m1", "late")}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.WaitFor(ctx, func(o mockagent.Observations) bool { return len(o.SeatReads) > 0 }); err != nil {
+		t.Fatal("the late seat was not read")
+	}
 	won := make(chan string, 2)
 	for _, id := range []string{"ann", "bob"} {
 		go func() { won <- chase(ctx, t, to, id, id == "bob") }()

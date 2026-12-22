@@ -454,9 +454,7 @@ func (s *Slot) take(ctx, base context.Context) *Match {
 func (s *Slot) play(m *Match) {
 	seats, stop := context.WithCancel(m.base)
 	defer stop()
-	if h, ok := s.h.(SeatHandler); ok {
-		go s.seats(seats, m, h)
-	}
+	go s.seats(seats, m)
 	// A match ends no later than maxDurationS after its allocation, by the control plane's clock; from its arrival when
 	// the two clocks are too far apart to compare.
 	from := m.AllocatedAt
@@ -510,8 +508,10 @@ func (s *Slot) play(m *Match) {
 	})
 }
 
-// seats passes on the seats given after the start, until the match is over. An agent before contract 1.2 has none.
-func (s *Slot) seats(ctx context.Context, m *Match, h SeatHandler) {
+// seats reads the seats given after the start until the match is over, and passes them on to a game that wants them. It
+// reads them for every game: FluxArena's build check expects it. An agent before contract 1.2 has none.
+func (s *Slot) seats(ctx context.Context, m *Match) {
+	h, _ := s.h.(SeatHandler)
 	after, wait := 0, int(s.o.PollWait.Seconds())
 	for ctx.Err() == nil {
 		resp, err := s.agent.GetSeatsWithResponse(ctx, &agentapi.GetSeatsParams{MatchId: m.MatchId, After: &after, Wait: &wait})
@@ -525,7 +525,9 @@ func (s *Slot) seats(ctx context.Context, m *Match, h SeatHandler) {
 			continue
 		}
 		for _, x := range resp.JSON200.Seats {
-			h.SeatGiven(m, x.Player, x.Rejoin)
+			if h != nil {
+				h.SeatGiven(m, x.Player, x.Rejoin)
+			}
 		}
 		after = resp.JSON200.Next
 	}
