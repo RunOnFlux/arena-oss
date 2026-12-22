@@ -16,6 +16,7 @@ match. Additive: the contract, the agent and the images are unchanged.
 - **`sdk/go`**: `api` signs a player in and queues it, `play` connects and joins.
 - **Web SDK**: `Auth`, `connect`, `join`, and the same netcode helpers. Not on npm yet.
 - **The sample web game** is written with them; its protocol, port and behaviour are the same.
+- **`examples/coins`**: a small whole game in one file, to copy and start from.
 - **Guides**: [framework.md](docs/framework.md), [web-sdk.md](docs/web-sdk.md); their examples are compiled by the tests.
 
 ## v0.6.0 (2026-12-21)

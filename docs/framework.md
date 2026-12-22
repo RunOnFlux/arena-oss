@@ -121,7 +121,8 @@ func main() {
 }
 ```
 
-The sample web game ([`examples/web-game/game/game.go`](../examples/web-game/game/game.go)) is a whole game on it: a
+[`examples/coins`](../examples/coins) is a small whole game to copy and start from: a race for coins, with a winner and
+results, in one file. The sample web game ([`examples/web-game/game/game.go`](../examples/web-game/game/game.go)) is a whole game on it: a
 tick, a player coming back to their place, late joiners.
 
 ## Matches
