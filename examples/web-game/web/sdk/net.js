@@ -11,7 +11,7 @@ export class ConnectError extends Error {
         this.name = "ConnectError";
     }
 }
-const defaults = { timeoutMs: 5000, retryMs: 1000, tries: 10 };
+const defaults = { timeoutMs: 4000, retryMs: 1000, tries: 10 };
 /** Connects by the first transport that works: WebTransport, then WebSocket. */
 export async function connect(assignment, options = {}) {
     if (assignment.expiresAt && Date.parse(assignment.expiresAt) <= Date.now()) {

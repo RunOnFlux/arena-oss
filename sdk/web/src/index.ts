@@ -3,3 +3,4 @@
 export * from "./matchmaking.js";
 export * from "./auth.js";
 export * from "./net.js";
+export * from "./netcode.js";
