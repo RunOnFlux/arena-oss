@@ -120,7 +120,7 @@ The ticket's `assignment` once it is `HOST_ASSIGNED`:
 - `seats` holds **only this ticket's players** and each one's `joinToken`: the seat the player shows your game.
 - `expiresAt` is when the match must have ended; the join token expires with it.
 
-The sample reads the assignment in one function, `connectOptions`.
+The Web SDK's `join` reads the assignment for the sample.
 
 ## 4. Connect and join
 
