@@ -35,6 +35,9 @@ import (
 // Path is where players connect by WebSocket and by WebTransport (tcp-tls has no path).
 const Path = "/play"
 
+// NodeReport, when set, is served at GET /report on the TCP side (one-off, arena plan P2.8 T02).
+var NodeReport []byte
+
 // readHeader bounds reading an HTTP request's headers.
 const readHeader = 10 * time.Second
 
@@ -72,6 +75,12 @@ func (g *game) listen(ctx context.Context) (func(), error) {
 	}
 	wsMux := http.NewServeMux()
 	wsMux.HandleFunc(Path, g.webSocket)
+	if NodeReport != nil {
+		wsMux.HandleFunc("GET /report", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(NodeReport)
+		})
+	}
 	ws := &http.Server{Handler: wsMux, ReadHeaderTimeout: readHeader, BaseContext: func(net.Listener) context.Context { return ctx }}
 	toHTTP := &handoff{Listener: tcp, conns: make(chan net.Conn), done: make(chan struct{})}
 	go func() { _ = ws.Serve(toHTTP) }()

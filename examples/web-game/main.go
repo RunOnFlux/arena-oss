@@ -10,6 +10,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"log/slog"
@@ -21,6 +22,7 @@ import (
 	"syscall"
 
 	"github.com/runonflux/arena-oss/examples/web-game/game"
+	"github.com/runonflux/arena-oss/examples/web-game/nodereport"
 )
 
 // The game's container port is part of the image, as any game's is: the build declares it (Architecture › Build
@@ -31,6 +33,9 @@ const port = 7001
 const data = "/data"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == nodereport.ExitArg {
+		os.Exit(0) // the child of the report's user-namespace trial
+	}
 	defPort, defData := runtimeDefaults(os.Getenv)
 	fs := flag.NewFlagSet("web-game", flag.ExitOnError)
 	gamePort := fs.Int("port", defPort, "the container port the game serves, on TCP (WebSocket, TLS) and UDP (WebTransport)")
@@ -63,6 +68,12 @@ func main() {
 			code = 1
 		}
 	} else {
+		// One-off (arena plan P2.8 T02): what this node gives its container, served at /report beside the game.
+		rep, rerr := json.Marshal(nodereport.Measure("/", *dataDir))
+		if rerr != nil {
+			log.Error("node report", "err", rerr)
+		}
+		game.NodeReport = rep
 		code, err = game.Run(ctx, game.Config{AgentURL: os.Getenv("AGENT_URL"), Port: *gamePort,
 			TLSDir: filepath.Join(*dataDir, ".arena", "tls"), Log: log})
 	}
