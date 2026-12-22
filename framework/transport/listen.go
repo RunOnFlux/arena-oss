@@ -1,0 +1,375 @@
+package transport
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/tls"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/quic-go/quic-go"
+	"github.com/quic-go/quic-go/http3"
+	"github.com/quic-go/webtransport-go"
+
+	"github.com/runonflux/arena-oss/framework/slotcert"
+)
+
+// The defaults of Options.
+const (
+	DefaultPath              = "/play"
+	DefaultJoinWithin        = 10 * time.Second
+	DefaultMaxPending        = 256
+	DefaultMaxPendingPerAddr = 32
+)
+
+// tlsRecord is the first byte of a TLS connection: a handshake record. An HTTP request starts with a letter.
+const tlsRecord = 0x16
+
+// Options say what a port serves; zero values take the defaults.
+type Options struct {
+	// Port is the container port, served on every interface: players and the agent come from outside.
+	Port int
+	// Path is where WebSocket and WebTransport connect (/play).
+	Path string
+	// Certs is the slot's certificate, for WebTransport and tcp-tls. Without it only WebSocket, and UDP, are served.
+	Certs *slotcert.Certs
+	// UDP serves the port's UDP side as plain packets of the game's own protocol, in place of WebTransport. The game
+	// must check who sends them: a source address can be forged.
+	UDP bool
+	// Limits bound each connection.
+	Limits Limits
+	// JoinWithin is how long a connection may take to be admitted (Conn.Admit) before it is dropped (10 s).
+	JoinWithin time.Duration
+	// MaxPending is how many connections not yet admitted are held (256), MaxPendingPerAddr how many of them from one
+	// address (32). Past either, new ones are refused; admitted players are untouched.
+	MaxPending, MaxPendingPerAddr int
+	Log                           *slog.Logger
+}
+
+// Listener is a port being served.
+type Listener struct {
+	o     Options
+	conns chan *Conn
+	ctx   context.Context //nolint:containedctx // the listener's own life
+	stop  context.CancelFunc
+	port  int
+
+	mu      sync.Mutex
+	pending map[string]int // connections not yet admitted, by address
+	total   int
+	closers []func()
+}
+
+// Listen serves the port until Close.
+func Listen(o Options) (*Listener, error) {
+	def(&o.Path, DefaultPath)
+	def(&o.JoinWithin, DefaultJoinWithin)
+	def(&o.MaxPending, DefaultMaxPending)
+	def(&o.MaxPendingPerAddr, DefaultMaxPendingPerAddr)
+	o.Limits.defaults()
+	if o.Log == nil {
+		o.Log = slog.Default()
+	}
+	l := &Listener{o: o, conns: make(chan *Conn), pending: map[string]int{}}
+	l.ctx, l.stop = context.WithCancel(context.Background())
+
+	tcp, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(o.Port)))
+	if err != nil {
+		return nil, err
+	}
+	l.port = tcp.Addr().(*net.TCPAddr).Port
+	l.closers = append(l.closers, func() { _ = tcp.Close() })
+	udp, err := net.ListenPacket("udp", net.JoinHostPort("", strconv.Itoa(l.port)))
+	if err != nil {
+		l.Close()
+		return nil, err
+	}
+	l.closers = append(l.closers, func() { _ = udp.Close() })
+
+	mux := http.NewServeMux()
+	mux.HandleFunc(o.Path, l.webSocket)
+	ws := &http.Server{Handler: mux, ReadHeaderTimeout: o.JoinWithin, IdleTimeout: o.JoinWithin, ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+		if p, ok := c.(*peekedConn); ok {
+			return context.WithValue(ctx, leaveKey{}, p.leave)
+		}
+		return ctx
+	}}
+	toHTTP := &handoff{Listener: tcp, conns: make(chan net.Conn), done: l.ctx.Done()}
+	l.closers = append(l.closers, func() { _ = ws.Close() })
+	go func() { _ = ws.Serve(toHTTP) }()
+	go l.tcp(tcp, toHTTP)
+
+	switch {
+	case o.UDP:
+		go l.udp(udp)
+	case o.Certs != nil:
+		if err := l.quic(udp); err != nil {
+			l.Close()
+			return nil, err
+		}
+	}
+	return l, nil
+}
+
+// Port is the port served: the one asked for, or the one the system chose for 0.
+func (l *Listener) Port() int { return l.port }
+
+// Accept waits for the next player's connection. The game reads its first message, checks the seat (slot.Join) and calls
+// Admit, or Closes it.
+func (l *Listener) Accept(ctx context.Context) (*Conn, error) {
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.ctx.Done():
+		return nil, ErrClosed
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// Close stops taking connections. Those accepted go on, but for WebTransport's and UDP's, whose socket ends with it: Close
+// the players' connections first.
+func (l *Listener) Close() {
+	l.stop()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i := len(l.closers) - 1; i >= 0; i-- {
+		l.closers[i]()
+	}
+	l.closers = nil
+}
+
+// enter counts a connection that has not joined; it answers nil past a limit, else what uncounts it, once.
+func (l *Listener) enter(addr net.Addr) func() {
+	host, _, err := net.SplitHostPort(addr.String())
+	if err != nil {
+		host = addr.String()
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.total >= l.o.MaxPending || l.pending[host] >= l.o.MaxPendingPerAddr {
+		return nil
+	}
+	l.total++
+	l.pending[host]++
+	return sync.OnceFunc(func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.total--
+		if l.pending[host]--; l.pending[host] == 0 {
+			delete(l.pending, host)
+		}
+	})
+}
+
+// give hands a connection to Accept, and drops it when it is not admitted in time.
+func (l *Listener) give(c *Conn, leave func()) {
+	deadline := time.AfterFunc(l.o.JoinWithin, func() { c.fail(ErrIdle) })
+	c.admitted = func() { deadline.Stop(); leave() }
+	context.AfterFunc(c.ctx, c.admitted)
+	select {
+	case l.conns <- c:
+	case <-c.ctx.Done():
+	case <-l.ctx.Done():
+		c.fail(ErrClosed)
+	}
+}
+
+// tcp reads each connection's first byte: TLS is a tcp-tls player, anything else goes to the WebSocket server.
+func (l *Listener) tcp(tcp net.Listener, toHTTP *handoff) {
+	for {
+		c, err := tcp.Accept()
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
+		if err != nil { // out of files, or the peer was gone already: go on
+			time.Sleep(time.Millisecond)
+			continue
+		}
+		leave := l.enter(c.RemoteAddr())
+		if leave == nil {
+			_ = c.Close()
+			continue
+		}
+		go func() {
+			by := time.Now().Add(l.o.JoinWithin)
+			_ = c.SetReadDeadline(by)
+			r := bufio.NewReader(c)
+			first, err := r.Peek(1)
+			_ = c.SetReadDeadline(time.Time{})
+			peeked := &peekedConn{Conn: c, r: r, leave: leave}
+			switch {
+			case err != nil, first[0] == tlsRecord && l.o.Certs == nil:
+				_ = peeked.Close()
+			case first[0] != tlsRecord:
+				toHTTP.give(peeked)
+			default:
+				t := tls.Server(peeked, &tls.Config{GetCertificate: l.o.Certs.Get, MinVersion: tls.VersionTLS13})
+				ctx, cancel := context.WithDeadline(l.ctx, by)
+				defer cancel()
+				if t.HandshakeContext(ctx) != nil {
+					_ = peeked.Close()
+					return
+				}
+				l.give(newConn(newTLSCarrier(t, l.o.Limits.MaxMessage), l.o.Limits), leave)
+			}
+		}()
+	}
+}
+
+func (l *Listener) webSocket(w http.ResponseWriter, r *http.Request) {
+	// Any origin: a player is admitted by its seat, never by a cookie.
+	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return // Accept has answered
+	}
+	addr, err := net.ResolveTCPAddr("tcp", r.RemoteAddr)
+	if err != nil {
+		_ = c.CloseNow()
+		return
+	}
+	// The TCP side counted it as it came in, and uncounts it when its socket closes: Admit uncounts it before that.
+	leave, _ := r.Context().Value(leaveKey{}).(func())
+	if leave == nil {
+		leave = func() {}
+	}
+	l.give(newConn(newWSCarrier(c, addr, l.o.Limits.MaxMessage), l.o.Limits), leave)
+}
+
+// quic serves WebTransport on the UDP side. An address is made to prove itself once connections pile up.
+func (l *Listener) quic(udp net.PacketConn) error {
+	mux := http.NewServeMux()
+	wt := &webtransport.Server{
+		H3:          &http3.Server{Handler: mux},
+		CheckOrigin: func(*http.Request) bool { return true }, // as for WebSocket
+	}
+	webtransport.ConfigureHTTP3Server(wt.H3)
+	mux.HandleFunc(l.o.Path, func(w http.ResponseWriter, r *http.Request) {
+		sess, err := wt.Upgrade(w, r)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		leave := l.enter(sess.RemoteAddr())
+		if leave == nil {
+			_ = sess.CloseWithError(0, "busy")
+			return
+		}
+		ctx, cancel := context.WithTimeout(l.ctx, l.o.JoinWithin)
+		defer cancel()
+		s, err := sess.AcceptStream(ctx)
+		if err != nil {
+			leave()
+			_ = sess.CloseWithError(0, "no stream")
+			return
+		}
+		l.give(newConn(newWTCarrier(sess, s, l.o.Limits, nil), l.o.Limits), leave)
+	})
+	tr := &quic.Transport{Conn: udp, VerifySourceAddress: func(net.Addr) bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.total >= l.o.MaxPending/2 //nolint:mnd // half full: more than players arriving
+	}}
+	ln, err := tr.ListenEarly(http3.ConfigureTLSConfig(&tls.Config{GetCertificate: l.o.Certs.Get, MinVersion: tls.VersionTLS13}),
+		&quic.Config{EnableDatagrams: true, EnableStreamResetPartialDelivery: true, RequireStreamCreditRelease: true, HandshakeIdleTimeout: l.o.JoinWithin})
+	if err != nil {
+		return err
+	}
+	l.closers = append(l.closers, func() { _ = wt.Close(); _ = ln.Close(); _ = tr.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept(l.ctx)
+			if err != nil {
+				return
+			}
+			go func() { _ = wt.ServeQUICConn(c) }()
+		}
+	}()
+	return nil
+}
+
+// udp gives each address that sends packets a connection of its own.
+func (l *Listener) udp(pc net.PacketConn) {
+	var mu sync.Mutex
+	peers := map[string]*udpCarrier{}
+	buf := make([]byte, l.o.Limits.MaxMessage+1)
+	for {
+		n, addr, err := pc.ReadFrom(buf)
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
+		if err != nil || n > l.o.Limits.MaxMessage {
+			continue
+		}
+		key := addr.String()
+		mu.Lock()
+		u := peers[key]
+		if u == nil {
+			leave := l.enter(addr)
+			if leave == nil {
+				mu.Unlock()
+				continue
+			}
+			u = &udpCarrier{addr: addr, in: make(chan []byte, l.o.Limits.Queue), over: make(chan struct{})}
+			u.send = func(b []byte) error { _, err := pc.WriteTo(b, addr); return err }
+			u.stop = sync.OnceFunc(func() {
+				mu.Lock()
+				delete(peers, key)
+				mu.Unlock()
+				close(u.over)
+			})
+			peers[key] = u
+			go l.give(newConn(u, l.o.Limits), leave)
+		}
+		mu.Unlock()
+		select {
+		case u.in <- bytes.Clone(buf[:n]):
+		default: // the game is behind
+		}
+	}
+}
+
+// peekedConn is a TCP connection whose first bytes were read into r; closing it uncounts it.
+type peekedConn struct {
+	net.Conn
+	r     *bufio.Reader
+	leave func()
+}
+
+func (p *peekedConn) Read(b []byte) (int, error) { return p.r.Read(b) }
+func (p *peekedConn) Close() error               { p.leave(); return p.Conn.Close() }
+
+// leaveKey is where a WebSocket's request finds its connection's leave.
+type leaveKey struct{}
+
+// handoff is the listener the WebSocket server accepts from: the TCP side's connections that are not TLS.
+type handoff struct {
+	net.Listener // for Addr; tcp accepts from it
+	conns        chan net.Conn
+	done         <-chan struct{}
+}
+
+func (h *handoff) Accept() (net.Conn, error) {
+	select {
+	case c := <-h.conns:
+		return c, nil
+	case <-h.done:
+		return nil, net.ErrClosed
+	}
+}
+
+func (h *handoff) give(c net.Conn) {
+	select {
+	case h.conns <- c:
+	case <-h.done:
+		_ = c.Close()
+	}
+}
+func (h *handoff) Close() error { return nil }
