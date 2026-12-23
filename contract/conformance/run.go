@@ -657,15 +657,15 @@ func (s *session) advise(item int, name, what, observed string, st Status, detai
 
 // firstRun is the heartbeats of the game's first run, for a harness that does not see the game's process: on a node
 // a game that exits is started again by FluxOS and says hello again, and the gap between its runs is item 8's
-// failure (checkReset), not item 3's. The Docker harness sees an exit and starts no game again.
+// failure (checkReset), not item 3's. Nor are the heartbeats before its first hello its own: they are of the process
+// the agent had restart so the suite sees the game from its start. The Docker harness sees an exit and starts no game again.
 func firstRun(o mockagent.Observations) []mockagent.Timed[agentapi.Heartbeat] {
-	if len(o.Hellos) < 2 {
+	if len(o.Hellos) == 0 {
 		return o.Heartbeats
 	}
-	again := o.Hellos[1].At
 	var out []mockagent.Timed[agentapi.Heartbeat]
 	for _, b := range o.Heartbeats {
-		if b.At.Before(again) {
+		if !b.At.Before(o.Hellos[0].At) && (len(o.Hellos) == 1 || b.At.Before(o.Hellos[1].At)) {
 			out = append(out, b)
 		}
 	}

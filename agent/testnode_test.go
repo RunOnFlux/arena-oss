@@ -117,8 +117,8 @@ func TestAgentTestNode(t *testing.T) {
 		if !n.a.slot.IsTesting() {
 			t.Fatal("undrained with a check due, the slot is not held from Ready")
 		}
-		if r := n.report(t, 3*time.Minute); r.GetCheckId() != "chk_2" || r.Level == nil {
-			t.Fatalf("report %v, want chk_2 passed", prototext.Format(r))
+		if r := n.report(t, 3*time.Minute); r.GetCheckId() != "chk_2" || r.Level == nil || r.GetLevel() != 1 {
+			t.Fatalf("report %v, want chk_2 passed at level 1", prototext.Format(r))
 		}
 	})
 	t.Run("drained-mid-check", func(t *testing.T) {
@@ -315,7 +315,9 @@ func newTestNode(t *testing.T, mis mockgame.Misbehaviour, drop int, opts ...func
 	addr := l.Addr().String()
 	n.start(t)
 
-	gameCfg := mockgame.Config{Level: 1, Ports: cfg.GamePorts, DataDir: cfg.GameDir, AgentURL: "http://" + addr,
+	// The game sees a restart it is asked for once its wait for a match ends. The contract's 30 s fit in the check's
+	// 60 s for hello; they are scaled down with fastCheck's 5 s, or a restarted game is checked at level 0.
+	gameCfg := mockgame.Config{Level: 1, AllocationWait: 1, Ports: cfg.GamePorts, DataDir: cfg.GameDir, AgentURL: "http://" + addr,
 		ControlPort: testkit.FreePort(t), Misbehave: mis, Matches: n.matches, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

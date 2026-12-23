@@ -220,3 +220,21 @@ func TestCheckKept(t *testing.T) {
 		}
 	}
 }
+
+// TestFirstRun: the heartbeats judged are those between the game's first hello and its second, if any.
+func TestFirstRun(t *testing.T) {
+	at := func(s int) time.Time { return time.Unix(int64(s), 0) }
+	var o mockagent.Observations
+	for s := range 8 {
+		o.Heartbeats = append(o.Heartbeats, mockagent.Timed[agentapi.Heartbeat]{At: at(s)})
+	}
+	for _, c := range []struct{ hellos, from, n int }{{0, 0, 8}, {1, 2, 6}, {2, 2, 3}} {
+		o.Hellos = nil
+		for i := range c.hellos {
+			o.Hellos = append(o.Hellos, mockagent.Timed[agentapi.Hello]{At: at(2 + 3*i)})
+		}
+		if got := firstRun(o); len(got) != c.n || !got[0].At.Equal(at(c.from)) {
+			t.Errorf("%d hellos: %d heartbeats", c.hellos, len(got))
+		}
+	}
+}
