@@ -28,6 +28,7 @@ type agentRig struct {
 	t                   *testing.T
 	dir, state, url     string
 	port                int
+	ports               []int // more match ports than the one (limit_test.go)
 	now                 func() time.Time
 	events              chan *natsapi.MatchEvent
 	mu                  sync.Mutex
@@ -64,7 +65,14 @@ func (r *agentRig) start() *Slot {
 	r.gen++
 	gen := r.gen
 	r.mu.Unlock()
-	s, err := New(Config{SlotID: "s1", DataDir: r.dir, StateDir: r.state, GameHost: "127.0.0.1", Ports: []Port{{r.port, r.port}},
+	ports := []Port{{r.port, r.port}}
+	if r.ports != nil {
+		ports = nil
+		for _, p := range r.ports {
+			ports = append(ports, Port{p, p})
+		}
+	}
+	s, err := New(Config{SlotID: "s1", DataDir: r.dir, StateDir: r.state, GameHost: "127.0.0.1", Ports: ports,
 		HeartbeatEvery: r.beatEvery, Watchdog: r.watchdog, ConfirmWithin: 2 * time.Second, HelloWithin: 500 * time.Millisecond,
 		ProbeEvery: 50 * time.Millisecond, MaxWait: time.Second, Now: func() time.Time { return r.now() },
 		Events: func(e *natsapi.MatchEvent) {

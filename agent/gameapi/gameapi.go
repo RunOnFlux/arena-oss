@@ -144,6 +144,8 @@ const (
 	// (Architecture › The agent, step 11).
 	TermEnding = "term_ending"
 	Cancelling = "cancelling"
+	// Full: the slot holds as many matches as it may at once (limit; arena plan P2.11 D3, D4).
+	Full = "full"
 )
 
 // match is a match the slot holds, from allocation to its end.
@@ -169,27 +171,29 @@ type Slot struct {
 
 	saveMu sync.Mutex // orders the writes of the state file (state.go)
 
-	mu        sync.Mutex
-	tun       tunables            // the settings in force
-	sc        *natsapi.SlotConfig // nil until fleet sent it, or the one saved before a restart until fleet sends it
-	applied   bool                // fleet sent the slot config since the agent started: the slot may take matches
-	uid, gid  int                 // the game's user, who owns .arena/
-	helloed   bool                // a game process said hello
-	level     int                 // the level accepted at the last hello
-	level0    bool                // no hello came in time: the game runs at level 0
-	gameReady bool                // the game can take a match: ready at level 1+, its ports or ready file at level 0
-	awaitExit bool                // level 0: a match ended; the game exits before it is ready again
-	matches   map[string]*match
-	pending   []agentapi.MatchContext // allocations the game has not taken through GET /v1/allocation
-	offered   chan struct{}           // closed and replaced when an allocation is queued
-	seated    chan struct{}           // closed and replaced when a seat is given in a held match, or a match ends
-	seq       int64
-	drain     bool
-	restart   bool // asked the game to exit with code 0 after its matches
-	lastBeat  time.Time
-	tripped   bool // the watchdog fired for the current silence
-	events    []time.Time
-	saver     saver
+	mu       sync.Mutex
+	tun      tunables            // the settings in force
+	sc       *natsapi.SlotConfig // nil until fleet sent it, or the one saved before a restart until fleet sends it
+	applied  bool                // fleet sent the slot config since the agent started: the slot may take matches
+	uid, gid int                 // the game's user, who owns .arena/
+	helloed  bool                // a game process said hello
+	level    int                 // the level accepted at the last hello
+	// gameMatches is the most matches the game said it runs at once in its last hello (contract 1.3); 0 when it did not.
+	gameMatches int
+	level0      bool // no hello came in time: the game runs at level 0
+	gameReady   bool // the game can take a match: ready at level 1+, its ports or ready file at level 0
+	awaitExit   bool // level 0: a match ended; the game exits before it is ready again
+	matches     map[string]*match
+	pending     []agentapi.MatchContext // allocations the game has not taken through GET /v1/allocation
+	offered     chan struct{}           // closed and replaced when an allocation is queued
+	seated      chan struct{}           // closed and replaced when a seat is given in a held match, or a match ends
+	seq         int64
+	drain       bool
+	restart     bool // asked the game to exit with code 0 after its matches
+	lastBeat    time.Time
+	tripped     bool // the watchdog fired for the current silence
+	events      []time.Time
+	saver       saver
 	// restoredAt is when matches were taken back after a restart, which the watchdog counts from; adopting is true
 	// until the game's first heartbeat since then (state.go).
 	restoredAt time.Time
@@ -315,6 +319,9 @@ func (s *Slot) allocate(m *natsapi.Match) (agentapi.MatchContext, string) {
 		if h.ctx.Port == ctx.Port {
 			return ctx, PortBusy
 		}
+	}
+	if len(s.matches) >= s.limit() {
+		return ctx, Full
 	}
 	s.seq++
 	ctx.Seq, ctx.SlotId, ctx.Contract = s.seq, s.cfg.SlotID, testkit.Contract
@@ -546,14 +553,15 @@ func (s *Slot) State() *natsapi.Game {
 	if !s.lastBeat.IsZero() {
 		g.LastHeartbeat = timestamppb.New(s.lastBeat)
 	}
-	busy := map[int]bool{}
 	for _, m := range s.matches {
-		busy[m.ctx.Port] = true
 		g.Matches = append(g.Matches, &natsapi.RunningMatch{MatchId: m.ctx.MatchId, PublicPort: uint32(m.ctx.Port),
 			Players: uint32(m.players), Confirmed: m.confirmed})
 	}
 	slices.SortFunc(g.Matches, func(a, b *natsapi.RunningMatch) int { return int(a.PublicPort) - int(b.PublicPort) })
-	free := len(busy) < len(s.cfg.Ports) && (!s.level0 || len(s.matches) == 0)
+	free := len(s.matches) < s.limit()
+	if s.helloed || s.level0 {
+		g.MaxMatches = uint32(s.limit()) //nolint:gosec // at most the slot's ports
+	}
 	g.Ready = s.applied && s.gameReady && !s.drain && !s.restart && free && s.termGuard(0) == "" && !s.testing && !s.codeHold
 	return g
 }
@@ -654,10 +662,30 @@ func (s *Slot) termGuard(maxDurationS int) string {
 	return ""
 }
 
-// FreePorts are the public ports no match holds.
+// limit is the most matches the slot holds at once (arena plan P2.11 D3): the lowest of its ports, its build's
+// matches per server and what the game said in hello, each where told, and one at level 0, whose game reads one
+// match.json. s.mu is held.
+func (s *Slot) limit() int {
+	if s.level0 {
+		return 1
+	}
+	n := len(s.cfg.Ports)
+	for _, l := range []int{int(s.sc.GetMatchesPerServer()), s.gameMatches} {
+		if l > 0 {
+			n = min(n, l)
+		}
+	}
+	return n
+}
+
+// FreePorts are the public ports the slot takes a match on: those no match holds, or none once it holds as many
+// matches as it may (limit). Below its limit it answers every free port, so an idle slot answers them all.
 func (s *Slot) FreePorts() []int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if len(s.matches) >= s.limit() {
+		return nil
+	}
 	var free []int
 	for _, p := range s.cfg.Ports {
 		busy := false

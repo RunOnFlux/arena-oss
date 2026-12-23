@@ -324,7 +324,8 @@ type Announce struct {
 	NodeIp string `protobuf:"bytes,3,opt,name=node_ip,json=nodeIp,proto3" json:"node_ip,omitempty"`
 	// Every match port of the slot: the public port and the game's container port it maps to.
 	Ports []*Port `protobuf:"bytes,4,rep,name=ports,proto3" json:"ports,omitempty"`
-	// The public ports with no match on them.
+	// The public ports a match can go on: those with no match, or none once the game holds as many matches as it may
+	// (Game.max_matches; arena plan P2.11 D4). Below that every free port is named, so an idle slot names them all.
 	FreePorts []uint32 `protobuf:"varint,5,rep,packed,name=free_ports,json=freePorts,proto3" json:"free_ports,omitempty"`
 	// The game, as the agent sees it; empty until the agent serves the contract (plan P1.2 T04).
 	Game *Game `protobuf:"bytes,6,opt,name=game,proto3" json:"game,omitempty"`
@@ -629,6 +630,9 @@ type Game struct {
 	LastHeartbeat *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=last_heartbeat,json=lastHeartbeat,proto3" json:"last_heartbeat,omitempty"`
 	// The version of the slot config the agent applies; empty until it has one.
 	ConfigVersion string `protobuf:"bytes,6,opt,name=config_version,json=configVersion,proto3" json:"config_version,omitempty"`
+	// The most matches the game holds at once (arena plan P2.11 D3): the lowest of the slot's match ports, the build's
+	// matches per server and hello's matches, and 1 at level 0. 0 from an agent before it, and until the game is known.
+	MaxMatches    uint32 `protobuf:"varint,7,opt,name=max_matches,json=maxMatches,proto3" json:"max_matches,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -703,6 +707,13 @@ func (x *Game) GetConfigVersion() string {
 		return x.ConfigVersion
 	}
 	return ""
+}
+
+func (x *Game) GetMaxMatches() uint32 {
+	if x != nil {
+		return x.MaxMatches
+	}
+	return 0
 }
 
 // RunningMatch is one match the game holds.
@@ -1054,7 +1065,8 @@ type AllocateReply struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Accepted bool                   `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
 	// Why the agent refused: "not_ready", "draining", "port_busy", "no_config", "duplicate", "bad_request",
-	// "term_ending" (the match could outlast the slot's term) or "cancelling" (plan P1.2 D21, T05).
+	// "term_ending" (the match could outlast the slot's term), "cancelling" (plan P1.2 D21, T05) or "full" (the game holds as
+	// many matches as it may at once, plan P2.11 D4).
 	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1693,9 +1705,12 @@ type SlotConfig struct {
 	// fetches it, checks its SHA-256, unpacks it into its cache, copies it to .arena/code/<sha256>/ and has the launcher
 	// run it. game_uid and game_gid are then 0: the game runs as a user the agent draws from code.launcher's range,
 	// .arena/ stays root's, and level 0's ready and ended files are not read (arena plan P2.8 Q16 A).
-	Code          *SlotCode `protobuf:"bytes,15,opt,name=code,proto3" json:"code,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Code *SlotCode `protobuf:"bytes,15,opt,name=code,proto3" json:"code,omitempty"`
+	// The build's matches per server (Architecture › Build settings; arena plan P2.11 D4): the slot takes no more at
+	// once, however many of its ports are free. 0 from a fleet before it: no limit but the ports and hello's.
+	MatchesPerServer uint32 `protobuf:"varint,16,opt,name=matches_per_server,json=matchesPerServer,proto3" json:"matches_per_server,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SlotConfig) Reset() {
@@ -1831,6 +1846,13 @@ func (x *SlotConfig) GetCode() *SlotCode {
 		return x.Code
 	}
 	return nil
+}
+
+func (x *SlotConfig) GetMatchesPerServer() uint32 {
+	if x != nil {
+		return x.MatchesPerServer
+	}
+	return 0
 }
 
 // SlotCode is the code a runtime slot runs, and how (arena plan P2.8 D9, D10, D13, D28).
@@ -3953,14 +3975,16 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x04Port\x12\x1f\n" +
 	"\vpublic_port\x18\x01 \x01(\rR\n" +
 	"publicPort\x12%\n" +
-	"\x0econtainer_port\x18\x02 \x01(\rR\rcontainerPort\"\xea\x01\n" +
+	"\x0econtainer_port\x18\x02 \x01(\rR\rcontainerPort\"\x8b\x02\n" +
 	"\x04Game\x12\x14\n" +
 	"\x05level\x18\x01 \x01(\x05R\x05level\x12\x14\n" +
 	"\x05ready\x18\x02 \x01(\bR\x05ready\x120\n" +
 	"\amatches\x18\x03 \x03(\v2\x16.agent.v1.RunningMatchR\amatches\x12\x1a\n" +
 	"\bdraining\x18\x04 \x01(\bR\bdraining\x12A\n" +
 	"\x0elast_heartbeat\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\rlastHeartbeat\x12%\n" +
-	"\x0econfig_version\x18\x06 \x01(\tR\rconfigVersion\"\x82\x01\n" +
+	"\x0econfig_version\x18\x06 \x01(\tR\rconfigVersion\x12\x1f\n" +
+	"\vmax_matches\x18\a \x01(\rR\n" +
+	"maxMatches\"\x82\x01\n" +
 	"\fRunningMatch\x12\x19\n" +
 	"\bmatch_id\x18\x01 \x01(\tR\amatchId\x12\x1f\n" +
 	"\vpublic_port\x18\x02 \x01(\rR\n" +
@@ -4056,7 +4080,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\taddresses\x18\x02 \x03(\tR\taddresses\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\"-\n" +
 	"\x11SlotConfigRequest\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\tR\aversion\"\xb2\x06\n" +
+	"\aversion\x18\x01 \x01(\tR\aversion\"\xe0\x06\n" +
 	"\n" +
 	"SlotConfig\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x126\n" +
@@ -4076,7 +4100,8 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x05check\x18\f \x01(\v2\x13.agent.v1.TestCheckR\x05check\x12 \n" +
 	"\tmax_level\x18\r \x01(\rH\x00R\bmaxLevel\x88\x01\x01\x12(\n" +
 	"\x05ports\x18\x0e \x03(\v2\x12.agent.v1.GamePortR\x05ports\x12&\n" +
-	"\x04code\x18\x0f \x01(\v2\x12.agent.v1.SlotCodeR\x04code\"G\n" +
+	"\x04code\x18\x0f \x01(\v2\x12.agent.v1.SlotCodeR\x04code\x12,\n" +
+	"\x12matches_per_server\x18\x10 \x01(\rR\x10matchesPerServer\"G\n" +
 	"\aRecycle\x12\x17\n" +
 	"\x13RECYCLE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rRECYCLE_RESET\x10\x01\x12\x10\n" +

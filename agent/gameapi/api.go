@@ -58,6 +58,11 @@ func (h *server) Hello(_ context.Context, req agentapi.HelloRequestObject) (agen
 	lost := s.held()
 	s.helloed, s.level0, s.level, s.gameReady, s.awaitExit = true, false, level, false, false
 	s.restart, s.lastBeat, s.tripped = false, time.Time{}, false
+	s.gameMatches = 0 // this process's own word, not the previous one's
+	if hello.Matches != nil && *hello.Matches > 0 {
+		s.gameMatches = *hello.Matches
+	}
+	limit := s.limit()
 	s.adopting = false // the matches taken back after a restart end below with the rest
 	heartbeat := s.tun.heartbeat
 	s.mu.Unlock()
@@ -65,7 +70,7 @@ func (h *server) Hello(_ context.Context, req agentapi.HelloRequestObject) (agen
 		s.end(id, "game_restarted", 0, nil, "")
 	}
 	_ = s.flagFile(restartFile, false, "")
-	s.cfg.Log.Info("the game said hello", "level", level, "capabilities", accepted)
+	s.cfg.Log.Info("the game said hello", "level", level, "matches", limit, "capabilities", accepted)
 	s.changed()
 	sp := secretPath
 	return agentapi.Hello200JSONResponse{SlotId: s.cfg.SlotID, Contract: testkit.Contract, Level: level,

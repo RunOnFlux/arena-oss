@@ -3,6 +3,17 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## Unreleased
+
+Arena Contract 1.3 (arena plan P2.11): how many matches a server holds. Additive: a game that speaks contract 1.0 to
+1.2 runs unchanged, and an agent before it ignores the new field.
+
+- **Contract 1.3, `matches` in hello.** The most matches your process runs at once; optional, and no limit without it.
+- **Agent:** a slot takes no more matches than the lowest of its ports, its build's matches per server and hello's
+  `matches`, and one at level 0; one more is refused as `full`, and a full slot announces no free port. Before, only
+  the ports limited it, so a build with several ports and one match per server could be given several. Kept across an
+  agent restart. Builds with one port behave as before.
+
 ## v0.7.0 (2026-12-23)
 
 The SDK's first slice (arena plan P2.5): a Go server framework, a Go client and the Web SDK from sign-in to a joined

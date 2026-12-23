@@ -77,6 +77,9 @@ type savedGame struct {
 	// (arena plan P2.2 Q17, the owner's answer, 2026-12-20). It is no longer written.
 	Drain   bool `json:"drain,omitempty"`
 	Restart bool `json:"restart"`
+	// Matches is the most matches the game said it runs at once (contract 1.3), 0 when it did not; an older reader
+	// ignores it. The build's own number is in SlotConfig.
+	Matches int `json:"matches,omitempty"`
 }
 
 // savedMatch is one match the slot holds: its context (its players and allocatedAt, its start, among them), whether
@@ -141,7 +144,7 @@ func (s *Slot) save() {
 func (s *Slot) snapshot() savedState {
 	st := savedState{Format: stateFormat, SlotID: s.cfg.SlotID, SavedAt: s.cfg.Now().UTC(), Seq: s.seq,
 		Game: savedGame{Helloed: s.helloed, Level: s.level, Level0: s.level0, GameReady: s.gameReady,
-			AwaitExit: s.awaitExit, Restart: s.restart}, Matches: []savedMatch{}}
+			AwaitExit: s.awaitExit, Restart: s.restart, Matches: s.gameMatches}, Matches: []savedMatch{}}
 	if s.sc != nil {
 		st.SlotConfig, _ = proto.Marshal(s.sc)
 	}
@@ -228,7 +231,7 @@ func (s *Slot) restore() {
 	// A saved drain (g.Drain, older files) is not restored: fleet's word decides, and fleet tells a slot it drains
 	// again when its agent announces undrained (arena plan P2.2 Q17). A move's redeployed agent keeps its volume and
 	// must start undrained (P1.3 F34, D58).
-	s.awaitExit, s.restart = g.AwaitExit, g.Restart
+	s.awaitExit, s.restart, s.gameMatches = g.AwaitExit, g.Restart, g.Matches
 	s.restoredAt = s.cfg.Now()
 	verify := !s.level0 // a level 0 game sends no heartbeat to check its match against
 	var ids []string

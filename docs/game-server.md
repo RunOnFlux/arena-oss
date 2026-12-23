@@ -31,6 +31,9 @@ and a TCP protocol at once; the sample serves WebTransport on UDP 7001, and WebS
 
 - Listen on every interface (`0.0.0.0` or `::`), never `127.0.0.1`: the agent and the players come from outside your
   container.
+- A server may hold several matches at once, each on a port of its own (level 1 and up). It takes the lowest of your
+  build's *matches per server*, its ports, and the `matches` your hello gives (contract 1.3); without `matches`, your
+  game sets no limit of its own. If your process can only hold one match, say `"matches":1`.
 - Players never see your container port. Each deployment gets other public ports, and a player learns the one of its
   match from its assignment. The match context tells your game both: `port` (public) and `containerPort` (yours).
 - Every port must be listening soon after the container starts; the conformance suite allows 60 s.
@@ -49,7 +52,7 @@ sample is level 1:
 | Step | Call | When | In [`framework/slot`](../framework/slot/slot.go) |
 | --- | --- | --- | --- |
 | 1. Listen | none | On start, before anything else | `Listen` ([`framework/transport`](../framework/transport)) |
-| 2. Hello | `POST /v1/hello` `{"contract":"1.2","level":1}` | Within 60 s of the agent's start, or the agent runs your game at level 0. Retry while the agent is not up yet: it may start after your game | `hello` |
+| 2. Hello | `POST /v1/hello` `{"contract":"1.3","level":1,"matches":1}` | Within 60 s of the agent's start, or the agent runs your game at level 0. Retry while the agent is not up yet: it may start after your game | `hello` |
 | 3. Heartbeats | `POST /v1/heartbeat` `{"matches":[{"matchId":"...","players":2}]}` (the list may be empty) | Every `heartbeatMs` of the hello reply (5 s). Three missed while you hold a match trip the watchdog: the match ends and the game is asked to restart. The reply carries `drain` (take no more matches) and `restart` (exit 0 once the match ends) | `heartbeats` |
 | 4. Ready | `POST /v1/ready` `{}` | Once you can take a match | `Run` |
 | 5. Wait for a match | `GET /v1/allocation?wait=30` | A long poll: `200` with the match context, or `204`: call again at once | `take` |
