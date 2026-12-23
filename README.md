@@ -69,7 +69,7 @@ How your game server and the agent talk: a small, versioned HTTP API published a
 | 3 Framework | Also capacity, snapshots, replays, spectating, profiling | Many rooms per process, room migration, replays and spectators |
 
 `arena contract test` runs the conformance suite against your image on your own machine, with a mock agent, and
-tells you which level it passes.
+tells you which level it passes. With `--matches <n>` it also checks that several matches in one server stay apart.
 
 ## What's in this repository
 

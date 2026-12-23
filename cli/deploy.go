@@ -34,7 +34,7 @@ import (
 const deployUsage = "usage: arena deploy --upload <bundle or Go package folder> --project <prj_...> [--api <url>]\n" +
 	"                    [--port <udp|tcp|both|ws>[:<name>]]... [--size s|m|l] [--players-per-match n] [--matches-per-server n]\n" +
 	"                    [--max-match <duration>] [--between-matches exit|reset] [--readiness probe|api] [--env KEY=VALUE]...\n" +
-	"                    [--settings-from <environment>] [--parallel n] [--wait [--wait-timeout <duration>]] [--json]\n" +
+	"                    [--settings-from <environment>] [--framework <go/x.y.z|none>] [--parallel n] [--wait [--wait-timeout <duration>]] [--json]\n" +
 	"  ARENA_TOKEN: a member's session or an AI agent's token; ARENA_API: the API's address, as --api"
 
 // The upload's own behaviour, not the platform's tunables (those are artifacts' settings, read on the server).
@@ -94,6 +94,10 @@ type (
 				CodeVersionID string `json:"codeVersionId"`
 				Sha256        string `json:"sha256"`
 			} `json:"code"`
+			Settings *struct {
+				MatchesPerServer int               `json:"matchesPerServer"`
+				Ports            []json.RawMessage `json:"ports"`
+			} `json:"settings,omitempty"`
 		} `json:"build"`
 		Check *buildCheck `json:"check"`
 	}
@@ -195,6 +199,7 @@ func (c *client) put(ctx context.Context, link string, b []byte) error {
 type deployOptions struct {
 	source, project, api, settingsFrom string
 	settings                           map[string]any
+	framework                          string // what --framework says; empty: found in a folder, not known of a bundle
 	parallel                           int
 	wait                               bool
 	waitTimeout                        time.Duration
@@ -242,6 +247,7 @@ func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 	readiness := fs.String("readiness", "", "how the server says it is ready: probe or api (a runtime has no .arena/ready)")
 	fs.Var(&env, "env", "an environment variable of the server, KEY=VALUE (repeatable)")
 	fs.StringVar(&o.settingsFrom, "settings-from", "", "the environment whose current build's settings fill those not given (e.g. production)")
+	fs.StringVar(&o.framework, "framework", "", "the FluxArena framework the server is written with, as arena build prints it (go/0.8.0), or none; a folder's is found by itself")
 	fs.IntVar(&o.parallel, "parallel", 4, "parts sent at once")
 	fs.BoolVar(&o.wait, "wait", false, "follow the build's check and exit 0 only on a pass")
 	fs.DurationVar(&o.waitTimeout, "wait-timeout", 15*time.Minute, "how long --wait follows the check")
@@ -336,6 +342,9 @@ func runDeploy(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		_ = enc.Encode(d)
 	} else {
 		_, _ = fmt.Fprintf(stdout, "%s\n  code     %s (sha256 %s)\n", d.Build.ID, d.Build.Code.CodeVersionID, d.Build.Code.Sha256)
+		if s := d.Build.Settings; s != nil && s.MatchesPerServer > 0 {
+			_, _ = fmt.Fprintf(stdout, "  matches  %d per server, on %s\n", s.MatchesPerServer, count(len(s.Ports), "port"))
+		}
 		if d.Check != nil {
 			_, _ = fmt.Fprintf(stdout, "  check    %s %s\n", strings.ToLower(strings.TrimPrefix(d.Check.State, "STATE_")), d.Check.Reason)
 		}
@@ -344,6 +353,13 @@ func runDeploy(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 1
 	}
 	return 0
+}
+
+func count(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
 }
 
 // deploy uploads the bundle, adds the build and, with wait, follows its check.
@@ -362,6 +378,9 @@ func deploy(ctx context.Context, c *client, o deployOptions, log io.Writer) (*bu
 			return nil, fmt.Errorf("build: %w", err)
 		}
 		path = res.path
+		if o.framework == "" {
+			o.framework = res.framework
+		}
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -380,6 +399,10 @@ func deploy(ctx context.Context, c *client, o deployOptions, log io.Writer) (*bu
 		return nil, err
 	}
 	req := map[string]any{"code": map[string]string{"codeVersionId": v}}
+	if o.framework != "" && o.framework != "none" {
+		o.settings["framework"] = o.framework
+		_, _ = fmt.Fprintf(log, "on FluxArena's framework, %s\n", o.framework)
+	}
 	if len(o.settings) > 0 {
 		req["settings"] = o.settings
 	}

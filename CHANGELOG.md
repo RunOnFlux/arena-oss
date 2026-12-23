@@ -18,13 +18,20 @@ Arena Contract 1.3 (arena plan P2.11): how many matches a server holds. Additive
   could take it, not from the first try, and the heartbeats of the process before a restart the check asked for no
   longer count.
 - **Conformance, item 12:** a build with several matches per server is given them all at once and must keep them apart.
-  Not checked for a build with one, nor yet by `arena contract test`.
+  Not checked for a build with one. `arena contract test --matches <n>` runs it on your machine, and the check's
+  report says how many matches the game's hello gave.
 - **`framework/slot`:** `NewPerMatch` makes one value for each match and holds five at once; a panic in one ends that
   match only (`Match.Do`). `Match.Log` names the match on its lines, `Env().Ports` lists the server's ports, and hello
   says how many matches the game holds. A game made with `New` still holds one unless it says more.
 - **`framework/transport`:** `ListenAll` serves several ports as one listener, with one limit on strangers.
 - **`framework/slottest`** (new): `Isolated` plays several matches at once in your server, in your own tests, and fails
   when one shows in another. `slot.EnvFrom` reads the server's environment from a test.
+  `Game.Wait` keeps a waiting match's players connected.
+- **CLI:** `arena build` says which version of the framework a server is written with, and `arena deploy` sends it, so
+  the build gets the framework's defaults: 5 matches per server on 5 ports. For a bundle made earlier, say
+  `--framework go/0.8.0`; `none` keeps the defaults of any other game.
+- **The sample web game** (image 0.4.0) and **`examples/coins`** play five matches at once, on ports 7001 to 7005. The web
+  game's protocol is unchanged; it logs at each match's end how its ticks went.
 
 ## v0.7.0 (2026-12-23)
 

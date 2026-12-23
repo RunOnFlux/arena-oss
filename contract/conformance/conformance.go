@@ -204,6 +204,7 @@ type Report struct {
 	Image    string  `json:"image"`
 	Harness  string  `json:"harness"`  // the harness that ran it: "docker" or "live"
 	Declared int     `json:"declared"` // the level in hello; 0 without one
+	Matches  int     `json:"matches"`  // the most matches at once in hello (contract 1.3); 0 when it says none
 	Accepted int     `json:"accepted"` // the level the agent accepted from hello
 	Level    int     `json:"level"`    // the certified level: Accepted, at most MaxLevel, when every check passed; else -1
 	Checks   []Check `json:"checks"`

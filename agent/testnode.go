@@ -272,7 +272,8 @@ func (a *Agent) runSuite(ctx context.Context, sc *natsapi.SlotConfig) (*natsapi.
 		return nil, err
 	}
 	out := &natsapi.CheckReport{CheckId: c.GetCheckId(), SlotId: a.cfg.SlotID, DeclaredLevel: uint32(max(rep.Declared, 0)), //nolint:gosec // a contract level
-		AgentVersion: a.cfg.Version, At: timestamppb.Now(), Capabilities: d.capabilities()}
+		AgentVersion: a.cfg.Version, At: timestamppb.Now(), Capabilities: d.capabilities(),
+		DeclaredMatches: uint32(max(rep.Matches, 0))} //nolint:gosec // as many as the game says
 	if rep.Level >= 0 {
 		l := uint32(rep.Level) //nolint:gosec // 0 or 1
 		out.Level = &l

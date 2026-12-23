@@ -10,7 +10,7 @@
 // member or AI agent whose token is in ARENA_TOKEN (arena plan P2.8 T13; deploy.go).
 //
 //	arena contract test --image <ref> --agent-image <ref> [--agent-binary <path>] [--ports 7001/udp,7002/tcp] [--env KEY=VALUE]...
-//	                    [--client-image <ref> [--client-env KEY=VALUE]...] [--bundle <file>] [--json]
+//	                    [--client-image <ref> [--client-env KEY=VALUE]...] [--bundle <file>] [--matches <n>] [--json]
 //
 // runs the Arena Contract's conformance suite, levels 0 and 1 (contract/conformance, arena plan P1.2 T02), against a
 // game image on this machine's Docker and prints the report. --ports are the build's container ports with their
@@ -19,7 +19,8 @@
 // runs the real agent in its driver mode instead (arena plan P1.2 T04). --client-image is the build's test client, which joins the game as a player
 // (plan P1.2 D14): without it, a game that only admits players who connect cannot pass level 1. --bundle checks a
 // code bundle (`arena build`'s .arenabundle) on a runtime image given as --image (images/runtime-go): the agent's own
-// image serves it to the image's launcher as on a runtime slot (arena plan P2.8 D39). It exits 0 when the
+// image serves it to the image's launcher as on a runtime slot (arena plan P2.8 D39). --matches is the build's matches per server:
+// above 1, the suite gives the game that many at once, one on each port (item 12; arena plan P2.11). It exits 0 when the
 // game passes, 1 when a check fails or could not run, and 2 when the suite itself cannot run.
 package main
 
@@ -46,7 +47,7 @@ func main() {
 }
 
 const usage = "usage: arena contract test --image <ref> --agent-image <ref> [--agent-binary <path>] [--ports 7001/udp,7002/tcp] [--env KEY=VALUE]...\n" +
-	"                           [--client-image <ref> [--client-env KEY=VALUE]...] [--json]"
+	"                           [--client-image <ref> [--client-env KEY=VALUE]...] [--bundle <file>] [--matches <n>] [--json]"
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) >= 1 && args[0] == "build" {
@@ -111,6 +112,7 @@ func parse(args []string, stderr io.Writer) (conformance.Options, bool, error) {
 	fs.StringVar(&o.AgentBinary, "agent-binary", "", "the command in the agent image (default /mockagent; /agent in the agent's own image)")
 	fs.Var(&env, "env", "an environment variable of the build, KEY=VALUE (repeatable)")
 	fs.StringVar(&o.Bundle, "bundle", "", "a code bundle to run on the runtime image given as --image (needs the agent's own image)")
+	fs.IntVar(&o.Matches, "matches", 1, "the build's matches per server: above 1, that many are played at once, one on each of --ports")
 	asJSON := fs.Bool("json", false, "print the report as JSON")
 	if err := fs.Parse(args); err != nil {
 		return o, false, err
@@ -132,6 +134,9 @@ func parse(args []string, stderr io.Writer) (conformance.Options, bool, error) {
 			}
 			o.Ports = append(o.Ports, port)
 		}
+	}
+	if o.Matches < 1 || o.Matches > max(len(o.Ports), 1) {
+		return o, false, fmt.Errorf("--matches %d: 1 to the number of --ports, since each match has a port of its own", o.Matches)
 	}
 	if len(clientEnv) > 0 && o.ClientImage == "" {
 		return o, false, errors.New("--client-env needs --client-image")

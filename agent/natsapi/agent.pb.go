@@ -2499,10 +2499,12 @@ type CheckReport struct {
 	DeclaredLevel uint32   `protobuf:"varint,5,opt,name=declared_level,json=declaredLevel,proto3" json:"declared_level,omitempty"`
 	Capabilities  []string `protobuf:"bytes,6,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
 	// The agent's version, and when the suite ended.
-	AgentVersion  string                 `protobuf:"bytes,7,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
-	At            *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=at,proto3" json:"at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	AgentVersion string                 `protobuf:"bytes,7,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
+	At           *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=at,proto3" json:"at,omitempty"`
+	// The most matches the game said it holds at once, in hello (contract 1.3; arena plan P2.11 D3). 0: it did not say.
+	DeclaredMatches uint32 `protobuf:"varint,9,opt,name=declared_matches,json=declaredMatches,proto3" json:"declared_matches,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *CheckReport) Reset() {
@@ -2589,6 +2591,13 @@ func (x *CheckReport) GetAt() *timestamppb.Timestamp {
 		return x.At
 	}
 	return nil
+}
+
+func (x *CheckReport) GetDeclaredMatches() uint32 {
+	if x != nil {
+		return x.DeclaredMatches
+	}
+	return 0
 }
 
 // CheckAck is buildcheck's answer to a CheckReport: stored, or refused with why (a check of another slot, an unknown
@@ -4186,7 +4195,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"exitWithin\x12\x1f\n" +
 	"\vtest_client\x18\f \x01(\bR\n" +
 	"testClientB\x11\n" +
-	"\x0f_min_heartbeats\"\xd5\x04\n" +
+	"\x0f_min_heartbeats\"\x80\x05\n" +
 	"\vCheckReport\x12\x19\n" +
 	"\bcheck_id\x18\x01 \x01(\tR\acheckId\x12\x17\n" +
 	"\aslot_id\x18\x02 \x01(\tR\x06slotId\x125\n" +
@@ -4195,7 +4204,8 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x0edeclared_level\x18\x05 \x01(\rR\rdeclaredLevel\x12\"\n" +
 	"\fcapabilities\x18\x06 \x03(\tR\fcapabilities\x12#\n" +
 	"\ragent_version\x18\a \x01(\tR\fagentVersion\x12*\n" +
-	"\x02at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x1a\x99\x02\n" +
+	"\x02at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12)\n" +
+	"\x10declared_matches\x18\t \x01(\rR\x0fdeclaredMatches\x1a\x99\x02\n" +
 	"\tCheckItem\x12\x12\n" +
 	"\x04item\x18\x01 \x01(\rR\x04item\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +

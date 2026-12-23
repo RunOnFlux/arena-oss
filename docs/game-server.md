@@ -149,7 +149,8 @@ bin/arena contract test --image <your image> --agent-image arena:mockagent-<vers
   --client-image <your test client image>
 ```
 
-`--ports` lists your container ports with `udp`, `tcp` or `both`. The test client is an image of your own that joins
+`--ports` lists your container ports with `udp`, `tcp` or `both`. With `--matches <n>`, up to one for each port, the
+suite also gives your game that many matches at once and checks that it keeps them apart (item 12). The test client is an image of your own that joins
 as one player (the suite runs it with a good seat and with a bad one), with `GAME_HOST`, `GAME_PORT`, `MATCH_ID`,
 `PLAYER_ID`, `SEAT` and `SLOT_CERT_SHA256` set: the sample's is
 [`examples/web-game/client`](../examples/web-game/client). `go test ./examples/web-game -run TestPassesConformance -v`

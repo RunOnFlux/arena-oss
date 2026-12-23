@@ -69,6 +69,9 @@ func runBuild(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	_, _ = fmt.Fprintf(stdout, "%s\n  runtime  go (runtimeApi %d)\n  size     %d bytes (%d unpacked)\n  sha256   %s\n",
 		res.path, goRuntimeAPI, res.size, res.manifest.UnpackedBytes, res.sha256)
+	if res.framework != "" {
+		_, _ = fmt.Fprintf(stdout, "  on FluxArena's framework, %s: deploy this file with --framework %s\n", res.framework, res.framework)
+	}
 	return 0
 }
 
@@ -77,6 +80,8 @@ type buildResult struct {
 	size     int64
 	sha256   string
 	manifest bundle.Manifest
+	// framework is the FluxArena framework the server is written with, or empty.
+	framework string
 }
 
 // goEnv is the environment of every go command arena build runs: the studio's, with the target fixed.
@@ -111,6 +116,10 @@ func buildGo(ctx context.Context, dir, out string, stderr io.Writer) (buildResul
 	name, importPath, _ := strings.Cut(strings.TrimSpace(string(so)), " ")
 	if name != "main" {
 		return res, fmt.Errorf("%s is the package %s, not a main package: point arena build at your server's main package", importPath, name)
+	}
+	framework, err := frameworkOf(ctx, dir)
+	if err != nil {
+		return res, err
 	}
 	work, err := os.MkdirTemp("", "arena-build-")
 	if err != nil {
@@ -150,7 +159,7 @@ func buildGo(ctx context.Context, dir, out string, stderr io.Writer) (buildResul
 	if err := os.Rename(tmp.Name(), out); err != nil {
 		return res, err
 	}
-	return buildResult{path: out, size: cw.n, sha256: hex.EncodeToString(h.Sum(nil)), manifest: m}, nil
+	return buildResult{path: out, size: cw.n, sha256: hex.EncodeToString(h.Sum(nil)), manifest: m, framework: framework}, nil
 }
 
 // cgoPackages names the packages outside the standard library that the server imports and that use cgo.

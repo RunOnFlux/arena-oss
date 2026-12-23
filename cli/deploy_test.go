@@ -143,7 +143,7 @@ func (s *standIn) detail(state string) map[string]any {
 		c["reason"] = "Check 4 (bad seat) failed"
 	}
 	return map[string]any{"build": map[string]any{"id": "bld_1", "code": map[string]any{"codeVersionId": "cv_1",
-		"sha256": s.declared["sha256"]}}, "check": c}
+		"sha256": s.declared["sha256"]}, "settings": map[string]any{"matchesPerServer": 5, "ports": make([]struct{}, 5)}}, "check": c}
 }
 
 // testBundle writes a bundle of a random file of n bytes and answers its path and bytes.

@@ -44,6 +44,9 @@ bin/arena contract test --image <namespace>/<repository>:<version> --agent-image
   --ports 7001/both --client-image <namespace>/<repository>-client:<version>
 ```
 
+A server that holds several matches is checked with all its ports and `--matches <n>`, one port for each match:
+`--ports 7001/both,7002/both,7003/both --matches 3`.
+
 It must end with `passes level 1` (or the level you aim for) and every check `pass`.
 
 ## What to send us
@@ -52,6 +55,7 @@ It must end with `passes level 1` (or the level you aim for) and every check `pa
 | --- | --- | --- |
 | The image | `<namespace>/<repository>:<version>` | Pushed, public, amd64 |
 | Its container ports | `7001` | 1 to 5; each is opened for TCP and UDP |
+| Matches per server | `5` | How many matches one server runs at once, each on a port of its own. 5 for a game on [our framework](framework.md), 1 for any other, unless you say otherwise |
 | Its transports | `webtransport:/play,ws:/play` | In the order clients should try them, each `type` or `type:path` ([transports.md](transports.md#what-an-assignment-lists)) |
 | Between matches | `reset` or `exit` | Whether your game takes the next match in memory or exits to be restarted |
 | The longest match | `1800` s | In seconds: no match runs longer (the match context's `maxDurationS`) |

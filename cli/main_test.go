@@ -13,10 +13,10 @@ import (
 func TestParse(t *testing.T) {
 	var stderr bytes.Buffer
 	o, asJSON, err := parse([]string{"--image", "g:1", "--agent-image", "a:1", "--ports", "7001, 7002/tcp,7003/both",
-		"--env", "A=1", "--env", "B=x=y", "--client-image", "c:1", "--client-env", "T=quic", "--json"}, &stderr)
+		"--env", "A=1", "--env", "B=x=y", "--client-image", "c:1", "--client-env", "T=quic", "--matches", "3", "--json"}, &stderr)
 	want := []conformance.Port{{Number: 7001, Protocol: "udp"}, {Number: 7002, Protocol: "tcp"}, {Number: 7003, Protocol: "both"}}
 	if err != nil || o.Image != "g:1" || o.AgentImage != "a:1" || !slices.Equal(o.Ports, want) ||
-		!slices.Equal(o.Env, []string{"A=1", "B=x=y"}) || o.ClientImage != "c:1" || !slices.Equal(o.ClientEnv, []string{"T=quic"}) || !asJSON {
+		!slices.Equal(o.Env, []string{"A=1", "B=x=y"}) || o.ClientImage != "c:1" || !slices.Equal(o.ClientEnv, []string{"T=quic"}) || o.Matches != 3 || !asJSON {
 		t.Errorf("%+v %v %v", o, asJSON, err)
 	}
 	t.Setenv("ARENA_MOCKAGENT_IMAGE", "")
@@ -28,6 +28,8 @@ func TestParse(t *testing.T) {
 		{"--image", "g:1", "--agent-image", "a:1", "extra"},
 		{"--image", "g:1", "--agent-image", "a:1", "--ports", "7001/sctp"},
 		{"--image", "g:1", "--agent-image", "a:1", "--client-env", "A=1"},
+		{"--image", "g:1", "--agent-image", "a:1", "--matches", "2"},
+		{"--image", "g:1", "--agent-image", "a:1", "--matches", "0"},
 		{"--image", "rt:1", "--agent-image", "a:1", "--bundle", "g.arenabundle"},
 	} {
 		if _, _, err := parse(bad, &stderr); err == nil {

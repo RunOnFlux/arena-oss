@@ -130,6 +130,9 @@ func (s *session) play(ctx context.Context) error {
 	}
 	if said {
 		s.report.Declared, s.report.Accepted = o.Hellos[0].Body.Level, o.Level
+		if n := o.Hellos[0].Body.Matches; n != nil {
+			s.report.Matches = *n
+		}
 		s.logf("hello: level %d declared, %d accepted", s.report.Declared, s.report.Accepted)
 		if !s.checkHello(o) {
 			return s.level0(ctx)
