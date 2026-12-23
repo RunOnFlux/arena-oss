@@ -3,7 +3,7 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## Unreleased
+## v0.8.0 (2026-12-23)
 
 Arena Contract 1.3 (arena plan P2.11): how many matches a server holds. Additive: a game that speaks contract 1.0 to
 1.2 runs unchanged, and an agent before it ignores the new field.
