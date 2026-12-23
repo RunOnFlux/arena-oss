@@ -43,6 +43,8 @@ namespace FluxArena.Contract.Agent.Models
         public int? ControlPort { get; set; }
         /// <summary>Contract level: 0 compatible, 1 integrated, 2 controllable, 3 framework.</summary>
         public int? Level { get; set; }
+        /// <summary>The most matches the process runs at once (1.3). The server takes no more than this, its build&apos;s matchesper server and its match ports allow, whichever is lowest, and one at level 0. Without it, the game sets nolimit of its own.</summary>
+        public int? Matches { get; set; }
         /// <summary>Rooms in this process.</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -90,6 +92,7 @@ namespace FluxArena.Contract.Agent.Models
                 { "contract", n => { Contract = n.GetStringValue(); } },
                 { "controlPort", n => { ControlPort = n.GetIntValue(); } },
                 { "level", n => { Level = n.GetIntValue(); } },
+                { "matches", n => { Matches = n.GetIntValue(); } },
                 { "rooms", n => { Rooms = n.GetObjectValue<global::FluxArena.Contract.Agent.Models.Hello_rooms>(global::FluxArena.Contract.Agent.Models.Hello_rooms.CreateFromDiscriminatorValue); } },
                 { "sdk", n => { Sdk = n.GetStringValue(); } },
             };
@@ -106,6 +109,7 @@ namespace FluxArena.Contract.Agent.Models
             writer.WriteStringValue("contract", Contract);
             writer.WriteIntValue("controlPort", ControlPort);
             writer.WriteIntValue("level", Level);
+            writer.WriteIntValue("matches", Matches);
             writer.WriteObjectValue<global::FluxArena.Contract.Agent.Models.Hello_rooms>("rooms", Rooms);
             writer.WriteStringValue("sdk", Sdk);
             writer.WriteAdditionalData(AdditionalData);

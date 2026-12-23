@@ -335,6 +335,12 @@ export interface components {
                 /** @description The most rooms the process hosts at once. */
                 max?: number;
             };
+            /**
+             * @description The most matches the process runs at once (1.3). The server takes no more than this, its build's matches
+             *     per server and its match ports allow, whichever is lowest, and one at level 0. Without it, the game sets no
+             *     limit of its own.
+             */
+            matches?: number;
             /** @description The SDK and its version, such as `go/1.4.0`. */
             sdk?: string;
         };

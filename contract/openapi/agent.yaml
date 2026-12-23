@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Arena Contract — agent API
-  version: 1.2.0
+  version: 1.3.0
   summary: The API the game calls on its agent (game → agent).
   description: |
-    Arena Contract 1.2, agent API (FluxArena Architecture › Game server contract › Agent API). The game finds the agent
+    Arena Contract 1.3, agent API (FluxArena Architecture › Game server contract › Agent API). The game finds the agent
     at `AGENT_URL`, or at `http://fluxagent_${FLUX_APP_NAME}:7070` when `AGENT_URL` is unset (arena plan P1.2 D2).
 
     HTTP/1.1 with JSON bodies. There is no authentication: the API is reachable only from the app's bridge network,
@@ -421,6 +421,13 @@ components:
               type: integer
               minimum: 1
               description: The most rooms the process hosts at once.
+        matches:
+          type: integer
+          minimum: 1
+          description: |
+            The most matches the process runs at once (1.3). The server takes no more than this, its build's matches
+            per server and its match ports allow, whichever is lowest, and one at level 0. Without it, the game sets no
+            limit of its own.
         sdk:
           type: string
           description: The SDK and its version, such as `go/1.4.0`.
