@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -141,6 +142,18 @@ func TestAgentTestNode(t *testing.T) {
 			t.Fatalf("%d reports from a check its slot drained during", n.reports())
 		}
 	})
+	// A build with several matches per server is checked with that many at once (arena plan P2.11 T07).
+	t.Run("several-matches", func(t *testing.T) {
+		t.Parallel()
+		n := newTestNode(t, mockgame.Misbehaviour{}, 0, func(n *node) { n.sc.MatchesPerServer = 2; n.matches = 2 })
+		r := n.report(t, 3*time.Minute)
+		if !slices.ContainsFunc(r.GetItems(), func(i *natsapi.CheckReport_CheckItem) bool {
+			return i.GetItem() == 12 && i.GetStatus() == natsapi.CheckReport_CheckItem_STATUS_PASSED && i.GetLevel() == 1
+		}) || r.Level == nil {
+			t.Fatalf("report %v, want item 12 passed", prototext.Format(r))
+		}
+		n.waitReady(t, true)
+	})
 	capped := func(n *node) { withoutCheck(n); zero := uint32(0); n.sc.MaxLevel = &zero }
 	// The game says hello after the slot config came: its hello is answered at the certified level.
 	t.Run("level-capped/hello-after-config", func(t *testing.T) {
@@ -191,6 +204,7 @@ type node struct {
 	// configGate, when set, holds slot.s1.config unanswered until closed; gameGate holds the game's start.
 	configGate, gameGate chan struct{}
 	apiAddr              string
+	matches              int // the game's, when several
 }
 
 func withoutCheck(n *node) { n.sc.Check = nil }
@@ -302,7 +316,7 @@ func newTestNode(t *testing.T, mis mockgame.Misbehaviour, drop int, opts ...func
 	n.start(t)
 
 	gameCfg := mockgame.Config{Level: 1, Ports: cfg.GamePorts, DataDir: cfg.GameDir, AgentURL: "http://" + addr,
-		ControlPort: testkit.FreePort(t), Misbehave: mis, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		ControlPort: testkit.FreePort(t), Misbehave: mis, Matches: n.matches, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {

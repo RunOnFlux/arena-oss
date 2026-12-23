@@ -34,6 +34,9 @@ and a TCP protocol at once; the sample serves WebTransport on UDP 7001, and WebS
 - A server may hold several matches at once, each on a port of its own (level 1 and up). It takes the lowest of your
   build's *matches per server*, its ports, and the `matches` your hello gives (contract 1.3); without `matches`, your
   game sets no limit of its own. If your process can only hold one match, say `"matches":1`.
+  FluxArena's check of such a build gives it that many matches at once, one on each port, and it must pass (item 12): all
+  are confirmed, each heartbeat lists the ones being played, each ends under its own ID and when its own time is up, the
+  same process takes the next one, and every port still answers.
 - Players never see your container port. Each deployment gets other public ports, and a player learns the one of its
   match from its assignment. The match context tells your game both: `port` (public) and `containerPort` (yours).
 - Every port must be listening soon after the container starts; the conformance suite allows 60 s.

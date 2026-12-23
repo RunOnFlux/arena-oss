@@ -51,6 +51,10 @@ type Misbehaviour struct {
 	NonZeroExit           bool          // a level 0 game exits with code 1 after its match [9]
 	ExitOnAgentError      bool          // gives up when a call or heartbeat does not reach the agent, as while it restarts [10, advice]
 	IgnoreSeats           bool          // never reads the seats given after a match starts (contract 1.2) [11, advice]
+	EndTogether           bool          // with Matches above 1: one match's end ends them all [12]
+	MixMatches            bool          // with Matches above 1: a match's end is reported under another's ID [12]
+	TakeOne               bool          // with Matches above 1: takes one match at a time all the same [12]
+	ListenFirstPort       bool          // listens on the first of its ports only [1, 9]
 }
 
 // Config configures the mock game. Zero values take the defaults named on each field.
@@ -66,6 +70,10 @@ type Config struct {
 	Joins string
 	// Host is the address it listens on (default 0.0.0.0).
 	Host string
+	// Matches is how many matches a level 1 game with simulated joins holds at once, each on a port of its own, as its
+	// hello then says (default 1, and hello says nothing).
+	Matches int
+	silent  bool // Matches was not given
 	// DataDir is its volume (default /data); the agent writes .arena/ there.
 	DataDir string
 	// AgentURL is the agent API's address (default: AGENT_URL, else http://fluxagent_<FLUX_APP_NAME>:7070).
@@ -92,6 +100,9 @@ func (c *Config) defaults() {
 	}
 	if c.Host == "" {
 		c.Host = "0.0.0.0"
+	}
+	if c.Matches == 0 {
+		c.Matches, c.silent = 1, true
 	}
 	if c.Joins == "" {
 		c.Joins = JoinsSimulated
@@ -141,6 +152,7 @@ type room struct {
 	Players []string // players in the room, sorted
 	Paused  bool
 	done    chan struct{} // closed when the match ends
+	stop    chan struct{} // closed when another match's end ends this one (EndTogether)
 	// kicked are the players staff kicked from this match: a simulated join whose verdict comes after the kick does
 	// not bring them back.
 	kicked map[string]bool
@@ -156,8 +168,9 @@ type Game struct {
 	control  *http.Server
 
 	mu           sync.Mutex
-	room         *room
-	endRoom      chan string // receives a reason to end the current match early
+	room         *room            // the match being played, the latest of several
+	rooms        map[string]*room // by match ID; more than one with Config.Matches
+	endRoom      chan string      // receives a reason to end the current match early
 	draining     bool
 	restartAfter bool
 	restartNow   chan struct{}
@@ -179,6 +192,9 @@ func New(cfg Config) (*Game, error) {
 	if cfg.Joins != JoinsSimulated && cfg.Joins != JoinsClients {
 		return nil, fmt.Errorf("mockgame: joins %q is not %s or %s", cfg.Joins, JoinsSimulated, JoinsClients)
 	}
+	if cfg.Matches > 1 && (cfg.Level != 1 || cfg.Joins != JoinsSimulated) {
+		return nil, errors.New("mockgame: several matches need level 1 and simulated joins")
+	}
 	for p, t := range cfg.Transports {
 		if !mockwire.Valid(t) || !slices.Contains(cfg.Ports, p) {
 			return nil, fmt.Errorf("mockgame: transport %q for port %d", t, p)
@@ -192,7 +208,7 @@ func New(cfg Config) (*Game, error) {
 	if err != nil {
 		return nil, err
 	}
-	g := &Game{cfg: cfg, agent: agent, endRoom: make(chan string, 1), restartNow: make(chan struct{}), agentLost: make(chan struct{})}
+	g := &Game{cfg: cfg, agent: agent, rooms: map[string]*room{}, endRoom: make(chan string, 1), restartNow: make(chan struct{}), agentLost: make(chan struct{})}
 	g.caps = testkit.Capabilities(cfg.Level)
 	if cfg.Level == 1 && cfg.Misbehave.OverclaimCapabilities {
 		g.caps = []string{"snapshot", "spectate"}
@@ -232,6 +248,9 @@ func (g *Game) Run(ctx context.Context) (int, error) {
 // listen opens every game port on Host: its transport (Config.Transports), else TCP and UDP echo.
 func (g *Game) listen() error {
 	for i, p := range g.cfg.Ports {
+		if i > 0 && g.cfg.Misbehave.ListenFirstPort {
+			break
+		}
 		addr := net.JoinHostPort(g.cfg.Host, strconv.Itoa(p))
 		if t := g.cfg.Transports[p]; t != "" && t != mockwire.Echo {
 			if err := g.serveTransport(t, addr); err != nil {
@@ -312,7 +331,7 @@ func (g *Game) runLevel0(ctx context.Context) (int, error) {
 			}
 			g.start(m, true)
 			reason := g.play(ctx, m, true)
-			g.finish()
+			g.finish(m.MatchId)
 			results, _ := json.Marshal(map[string]any{"winner": firstPlayer(m), "reason": reason})
 			if err := os.WriteFile(g.arena("ended"), results, 0o644); err != nil {
 				return 1, err
@@ -367,6 +386,9 @@ func (g *Game) runIntegrated(ctx context.Context) (int, error) {
 			return 1, err
 		}
 	}
+	if g.cfg.Matches > 1 {
+		return g.runSeveral(ctx)
+	}
 	for {
 		if g.shouldExit() {
 			return 0, nil
@@ -410,6 +432,9 @@ func (g *Game) hello(ctx context.Context) (*agentapi.HelloReply, error) {
 	}
 	sdk := "mockgame/" + testkit.Contract
 	h.Sdk = &sdk
+	if !g.cfg.silent {
+		h.Matches = &g.cfg.Matches
+	}
 	if g.cfg.Level >= 2 {
 		port := g.ControlPort()
 		h.ControlPort = &port
@@ -449,8 +474,8 @@ func (g *Game) heartbeats(ctx context.Context, every time.Duration) {
 		}
 		g.mu.Lock()
 		hb := testkit.Beat()
-		if g.room != nil {
-			hb = testkit.Beat(agentapi.MatchLoad{MatchId: g.room.Match.MatchId, Players: len(g.room.Players)})
+		for _, r := range g.rooms {
+			hb.Matches = append(hb.Matches, agentapi.MatchLoad{MatchId: r.Match.MatchId, Players: len(r.Players)})
 		}
 		g.mu.Unlock()
 		resp, err := g.agent.HeartbeatWithResponse(ctx, hb)
@@ -474,7 +499,7 @@ func (g *Game) heartbeats(ctx context.Context, every time.Duration) {
 func (g *Game) shouldExit() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.restartAfter && g.room == nil
+	return g.restartAfter && len(g.rooms) == 0
 }
 
 func (g *Game) isDraining() bool {
@@ -510,12 +535,19 @@ func (g *Game) match(ctx context.Context, m agentapi.MatchContext) (agentapi.Mat
 	reason := g.play(ctx, m, false)
 	stopSeats()
 	<-seatsDone
-	g.finish()
+	g.finish(m.MatchId)
+	endedID := g.endedID(m.MatchId)
 	results := map[string]any{"winner": firstPlayer(m)}
 	durationS := int(time.Since(began).Seconds())
-	resp, err := g.agent.MatchEndedWithResponse(ctx, agentapi.MatchEnded{MatchId: m.MatchId, Reason: reason, DurationS: &durationS, Results: &results})
+	resp, err := g.agent.MatchEndedWithResponse(ctx, agentapi.MatchEnded{MatchId: endedID, Reason: reason, DurationS: &durationS, Results: &results})
 	g.mu.Lock()
-	g.room = nil
+	if g.cfg.Matches == 1 || g.room == g.rooms[m.MatchId] {
+		g.room = nil
+	}
+	delete(g.rooms, m.MatchId)
+	if g.room == nil && g.cfg.Matches == 1 {
+		clear(g.rooms) // a restored room goes with the match it came beside
+	}
 	g.mu.Unlock()
 	if err != nil {
 		return "", err
@@ -537,7 +569,7 @@ func (g *Game) simulateJoin(ctx context.Context, matchID string, p agentapi.Play
 	}
 	// Admitted as its verdict comes, as a real game counts a player; a kick that came meanwhile holds.
 	g.mu.Lock()
-	if r := g.room; r != nil && r.Match.MatchId == matchID && !r.kicked[p.PlayerId] && !slices.Contains(r.Players, p.PlayerId) {
+	if r := g.rooms[matchID]; r != nil && !r.kicked[p.PlayerId] && !slices.Contains(r.Players, p.PlayerId) {
 		r.Players = append(r.Players, p.PlayerId)
 		slices.Sort(r.Players)
 	}
@@ -568,7 +600,7 @@ func (g *Game) readSeats(ctx context.Context, matchID string) {
 		}
 		after = resp.JSON200.Next
 		g.mu.Lock()
-		if r := g.room; r != nil && r.Match.MatchId == matchID {
+		if r := g.rooms[matchID]; r != nil {
 			r.Seats = append(r.Seats, resp.JSON200.Seats...)
 		}
 		g.mu.Unlock()
@@ -614,7 +646,8 @@ func (g *Game) start(m agentapi.MatchContext, level0 bool) {
 		}
 		slices.Sort(players)
 	}
-	g.room = &room{ID: "room-" + m.MatchId, Match: m, Players: players, done: make(chan struct{})}
+	g.room = &room{ID: "room-" + m.MatchId, Match: m, Players: players, done: make(chan struct{}), stop: make(chan struct{})}
+	g.rooms[m.MatchId] = g.room
 	select { // drop a stale end request from an earlier match
 	case <-g.endRoom:
 	default:
@@ -622,12 +655,12 @@ func (g *Game) start(m agentapi.MatchContext, level0 bool) {
 }
 
 // finish tells the connected players the match is over.
-func (g *Game) finish() {
+func (g *Game) finish(matchID string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.room != nil && g.room.done != nil {
-		close(g.room.done)
-		g.room.done = nil
+	if r := g.rooms[matchID]; r != nil && r.done != nil {
+		close(r.done)
+		r.done = nil
 	}
 }
 
@@ -638,6 +671,9 @@ func (g *Game) play(ctx context.Context, m agentapi.MatchContext, level0 bool) s
 	if m.MaxDurationS > 0 && !g.cfg.Misbehave.IgnoreMaxDuration {
 		limit = min(limit, time.Until(m.AllocatedAt.Add(time.Duration(m.MaxDurationS)*time.Second)))
 	}
+	g.mu.Lock()
+	stop := g.rooms[m.MatchId].stop
+	g.mu.Unlock()
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	poll := time.NewTicker(g.cfg.Poll)
@@ -650,6 +686,8 @@ func (g *Game) play(ctx context.Context, m agentapi.MatchContext, level0 bool) s
 			return "completed"
 		case r := <-g.endRoom:
 			return r
+		case <-stop:
+			return "completed"
 		case <-g.restartNow:
 			return "restart"
 		case <-poll.C:

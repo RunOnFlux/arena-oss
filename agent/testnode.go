@@ -258,7 +258,7 @@ func (a *Agent) runSuite(ctx context.Context, sc *natsapi.SlotConfig) (*natsapi.
 			return nil, err
 		}
 	}
-	o := conformance.Options{Ports: checkPorts(sc), PortsWithin: dur(c.GetPortsWithin()), HelloWithin: dur(c.GetHelloWithin()),
+	o := conformance.Options{Ports: checkPorts(sc), Matches: int(sc.GetMatchesPerServer()), PortsWithin: dur(c.GetPortsWithin()), HelloWithin: dur(c.GetHelloWithin()),
 		Heartbeat: dur(c.GetHeartbeat()), HeartbeatSlack: dur(c.GetHeartbeatSlack()), ConfirmWithin: dur(c.GetConfirmWithin()),
 		ControlWithin: dur(c.GetControlWithin()), MatchLength: dur(c.GetMatchLength()), ExitWithin: dur(c.GetExitWithin())}
 	if c.MinHeartbeats != nil {
@@ -278,7 +278,7 @@ func (a *Agent) runSuite(ctx context.Context, sc *natsapi.SlotConfig) (*natsapi.
 		out.Level = &l
 	}
 	for _, ch := range rep.Checks {
-		out.Items = append(out.Items, &natsapi.CheckReport_CheckItem{Item: uint32(max(ch.Item, 0)), Name: ch.Name, //nolint:gosec // 1-10
+		out.Items = append(out.Items, &natsapi.CheckReport_CheckItem{Item: uint32(max(ch.Item, 0)), Name: ch.Name, //nolint:gosec // 1-12
 			Level: itemLevel(ch.Item), Status: itemStatus(ch.Status), Detail: ch.Detail, Observed: ch.Observed})
 	}
 	return out, nil

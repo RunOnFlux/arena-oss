@@ -16,6 +16,8 @@ Arena Contract 1.3 (arena plan P2.11): how many matches a server holds. Additive
 - **Agent, build check:** a good game's check could fail when the slot's settings came while the agent was answering the
   game's hello: the agent restarted the game in the middle of its check. A test match is also timed from when the game
   could take it, not from the first try.
+- **Conformance, item 12:** a build with several matches per server is given them all at once and must keep them apart.
+  Not checked for a build with one, nor yet by `arena contract test`.
 - **`framework/slot`:** `NewPerMatch` makes one value for each match and holds five at once; a panic in one ends that
   match only (`Match.Do`). `Match.Log` names the match on its lines, `Env().Ports` lists the server's ports, and hello
   says how many matches the game holds. A game made with `New` still holds one unless it says more.

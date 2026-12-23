@@ -6,6 +6,7 @@
 //	MOCKGAME_PORTS           container ports, comma-separated, each with an optional /transport (mockwire: udp, tcp,
 //	                         ws, quic, webtransport; default echo), e.g. 7001/quic,7002/ws (default 7001)
 //	MOCKGAME_JOINS           simulated (default) or clients: players join by connecting (contract/testkit/mockclient)
+//	MOCKGAME_MATCHES         matches held at once, each on a port of its own (default 1)
 //	MOCKGAME_MATCH_DURATION  a match's length unless maxDurationS is shorter (default 10s)
 //	MOCKGAME_MISBEHAVE       mockgame.Misbehaviour fields, comma-separated: a flag by name, a duration as Name=10s
 //
@@ -70,6 +71,13 @@ func config() (mockgame.Config, error) {
 		}
 	}
 	cfg.Joins = os.Getenv("MOCKGAME_JOINS")
+	if v := os.Getenv("MOCKGAME_MATCHES"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return cfg, fmt.Errorf("MOCKGAME_MATCHES: %w", err)
+		}
+		cfg.Matches = n
+	}
 	if v := os.Getenv("MOCKGAME_MATCH_DURATION"); v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil {

@@ -2,7 +2,8 @@
 // Conformance and certification, items 1–5, 8 and 9; arena plan P1.2 T02, D11–D13), item 10, contract 1.1's
 // advice that a game keeps its matches through an agent restart (arena plan P2.3 T30), checked by restarting the
 // agent during a match, and item 11, contract 1.2's advice that a game reads the seats given in a running match
-// (arena plan P2.3 T06, Q16), checked by giving one during the first match. The suite steers an agent, plays matches, and reports each check, how it was observed, and the
+// (arena plan P2.3 T06, Q16), checked by giving one during the first match. For a build with several matches per server
+// it also checks item 12 (arena plan P2.11 T07): that they are played at once and kept apart. The suite steers an agent, plays matches, and reports each check, how it was observed, and the
 // level the game is certified for.
 //
 // It runs behind a Harness (arena plan P2.2 D4), which runs the game and shows the suite what the agent API does not.
@@ -61,6 +62,10 @@ type Options struct {
 	App string
 	// Log receives a line per step (default: discarded).
 	Log io.Writer
+
+	// Matches is the build's matches per server (default 1). With more, a game at level 1 must also pass item 12: as
+	// many matches at once as the build, its hello and its ports allow, kept apart.
+	Matches int
 
 	// PortsWithin is how soon after starting every port must listen on 0.0.0.0 (default 60 s, item 1).
 	PortsWithin time.Duration

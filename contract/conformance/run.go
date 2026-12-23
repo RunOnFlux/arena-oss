@@ -221,19 +221,26 @@ func (s *session) match(ctx context.Context, n int) (agentapi.MatchContext, erro
 
 // matchFor is match with a maxDurationS of length.
 func (s *session) matchFor(ctx context.Context, n int, length time.Duration) (agentapi.MatchContext, error) {
-	id := fmt.Sprintf("m_%s_%d", s.o.App, n)
-	seat, err := s.agent.Seat(ctx, id, goodPlayer)
+	m, err := s.matchOn(ctx, fmt.Sprintf("m_%s_%d", s.o.App, n), s.o.Ports[0].Number, length, goodPlayer, badPlayer, nil)
+	if err == nil {
+		s.last = m
+	}
+	return m, err
+}
+
+// matchOn hands out match id on a port, to a player whose seat the agent accepts and one whose seat it refuses.
+func (s *session) matchOn(ctx context.Context, id string, port int, length time.Duration, good, bad string, mapName *string) (agentapi.MatchContext, error) {
+	seat, err := s.agent.Seat(ctx, id, good)
 	if err != nil {
 		return agentapi.MatchContext{}, err
 	}
 	m, err := s.agent.Allocate(ctx, agentapi.MatchContext{
-		MatchId: id, MatchToken: "conformance", Port: s.o.Ports[0].Number, ContainerPort: s.o.Ports[0].Number,
+		MatchId: id, MatchToken: "conformance", Port: port, ContainerPort: port, Map: mapName,
 		MaxDurationS: int(length / time.Second),
-		Players:      []agentapi.Player{{PlayerId: goodPlayer, Seat: seat}, {PlayerId: badPlayer, Seat: badSeat}},
+		Players:      []agentapi.Player{{PlayerId: good, Seat: seat}, {PlayerId: bad, Seat: badSeat}},
 	})
 	if err == nil {
 		s.logf("match %s handed out", id)
-		s.last = m
 	}
 	return m, err
 }
@@ -362,6 +369,12 @@ func (s *session) level1(ctx context.Context, h agentapi.Hello) error {
 	}
 	status, detail = checkHeartbeats(beats, s.o.Heartbeat, s.o.HeartbeatSlack, s.o.MinHeartbeats)
 	s.add(3, "heartbeats", fmt.Sprintf("heartbeats every %s ± %s", s.o.Heartbeat, s.o.HeartbeatSlack), viaAgentAPI, status, "%s", detail)
+
+	if s.o.Matches > 1 {
+		if err := s.checkSeveral(ctx, h, len(o.Hellos)); err != nil {
+			return err
+		}
+	}
 
 	if len(endpoints) > 0 { // a game that ignores the secret may act on these calls
 		if err := s.checkControl(ctx, h, port, endpoints); err != nil {

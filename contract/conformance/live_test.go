@@ -48,7 +48,7 @@ var liveCannotSee = map[string]struct {
 
 // runLive runs the suite with the live harness against the mock game at level with misbehave, its players joining
 // through clients of transport when one is named.
-func runLive(t *testing.T, level int, misbehave, transport string) *Report {
+func runLive(t *testing.T, level int, misbehave, transport string, edit ...func(*Options, *mockgame.Config)) *Report {
 	t.Helper()
 	mis, err := mockgame.ParseMisbehaviour(misbehave)
 	if err != nil {
@@ -72,6 +72,9 @@ func runLive(t *testing.T, level int, misbehave, transport string) *Report {
 		cfg.Transports, cfg.Joins = map[int]string{cfg.Ports[0]: transport}, mockgame.JoinsClients
 		o.Ports = []Port{{cfg.Ports[0], mockwire.Protocol(transport)}}
 		o.MatchLength = overClients(o, transport).MatchLength
+	}
+	for _, f := range edit {
+		f(&o, &cfg)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	t.Cleanup(cancel)

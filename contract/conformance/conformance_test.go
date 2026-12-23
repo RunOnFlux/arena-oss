@@ -236,7 +236,7 @@ var notInThisSuite = []string{"IgnoreDrain", "BadSnapshot", "NoHello"}
 
 func TestMisbehaviourFailsItsCheck(t *testing.T) {
 	for f := range reflect.TypeFor[mockgame.Misbehaviour]().Fields() {
-		if _, ok := misbehaviours[f.Name]; !ok && !slices.Contains(notInThisSuite, f.Name) {
+		if _, ok := misbehaviours[f.Name]; !ok && !slices.Contains(notInThisSuite, f.Name) && !slices.Contains(severalMisbehaviours, f.Name) {
 			t.Errorf("misbehaviour %s has no case here", f.Name)
 		}
 	}
