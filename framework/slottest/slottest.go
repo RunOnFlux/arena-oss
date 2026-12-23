@@ -37,6 +37,7 @@ const (
 	perMatch  = 2                      // players in each match
 	settle    = 100 * time.Millisecond // for an end to reach the players of a match it is not of
 	more      = 500 * time.Millisecond // for what else is wrong to show, once something is
+	waitEvery = time.Second            // between two calls of Game.Wait
 	stopWait  = 15 * time.Second       // for the server to stop: more than slot.DefaultShutdownWait
 	heartbeat = 50                     // ms
 )
@@ -49,6 +50,9 @@ type Game struct {
 	// one it got before. It answers with p.Send, so that the match ends in the end, or leaves with p.Leave.
 	Play func(p *Player, msg []byte)
 
+	// Wait is called each second for a player whose match is not played yet: send what your clients send to stay, such
+	// as a ping, if your server hangs up on a silent player (transport.Limits.Idle).
+	Wait func(p *Player)
 	// Join connects and joins with the player's seat, and answers the server's first message. By default it is
 	// play.Join, the Web SDK's join.
 	Join func(ctx context.Context, to *play.Assignment, playerID string) (*transport.Conn, []byte, error)
@@ -300,8 +304,14 @@ func (r *run) read(p *Player) {
 // follow looks at what the player gets, and plays once the match is on.
 func (r *run) follow(m *match, p *Player) {
 	on, playing := m.on, false
+	waiting := time.NewTicker(waitEvery)
+	defer waiting.Stop()
 	for {
 		select {
+		case <-waiting.C:
+			if !playing && r.g.Wait != nil {
+				r.g.Wait(p)
+			}
 		case <-on:
 			on, playing = nil, true
 			r.g.Play(p, p.last)

@@ -1,6 +1,7 @@
 // Command coins is a small whole game on FluxArena's framework (docs/framework.md), to copy and start from: players race
 // for coins, and the first to Goal wins. Everything a server needs is in this file; `arena deploy --upload
-// ./examples/coins` runs it on FluxArena, with no image.
+// ./examples/coins` runs it on FluxArena, with no image. A server plays up to five matches at once, each in a race of its
+// own.
 //
 // Its messages are JSON. A player sends the Web SDK's join, then {"type":"move","x":..,"y":..} with where to go, and gets
 // {"type":"state",...} twenty times a second and {"type":"ended","winner":".."} at the end.
@@ -28,13 +29,15 @@ import (
 
 // The rules.
 const (
-	Port   = 7001
 	Goal   = 5     // coins to win
 	Size   = 100.0 // the field is Size by Size
 	step   = 2.0   // how far a player moves in a tick
 	reach  = 3.0   // how close takes the coin
 	tickMs = 50
 )
+
+// ports are the game's own as an image; as server code it takes those FluxArena gives it. One for each match at once.
+var ports = []int{7001, 7002, 7003, 7004, 7005}
 
 type message struct {
 	Type     string    `json:"type"`
@@ -62,78 +65,82 @@ type player struct {
 	c     *transport.Conn // nil while away: a player who comes back has their coins
 }
 
-type game struct {
+// race is one match. Everything a match has is in here, so two matches never share anything.
+type race struct {
+	match *slot.Match
+
 	mu      sync.Mutex
-	match   *slot.Match
 	players map[string]*player
 	coin    point
 	winner  string
+	over    bool
 }
 
 func somewhere() point { return point{rand.Float64() * Size, rand.Float64() * Size} } //nolint:gosec // a game's dice
 
-func (g *game) MatchStarted(m *slot.Match) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.match, g.players, g.coin, g.winner = m, map[string]*player{}, somewhere(), ""
+// newRace starts a match.
+func newRace(m *slot.Match) slot.MatchHandler {
+	r := &race{match: m, players: map[string]*player{}, coin: somewhere()}
 	ctx, stop := context.WithCancel(context.Background())
 	go func() { <-m.Done(); stop() }()
 	ticks := netcode.Ticker{StepMs: tickMs}
-	go ticks.Run(ctx, func(int) { g.tick(m) })
+	go m.Do(func() { ticks.Run(ctx, func(int) { r.tick() }) }) // in Do, a panic ends this match and no other
+	return r
 }
 
-func (g *game) MatchEnded(m *slot.Match, reason string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
+// Ended tells the players who won.
+func (r *race) Ended(reason string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.over = true
 	coins := map[string]any{}
-	for _, p := range g.players {
+	for _, p := range r.players {
 		coins[p.ID] = p.Coins
 		if p.c != nil {
-			send(p.c, message{Type: "ended", Reason: reason, Winner: g.winner})
+			send(p.c, message{Type: "ended", Reason: reason, Winner: r.winner})
 			p.c.Close()
 		}
 	}
-	m.SetResults(map[string]any{"winner": g.winner, "coins": coins})
-	g.match = nil
+	r.match.SetResults(map[string]any{"winner": r.winner, "coins": coins})
 }
 
 // tick moves everyone toward where they are going, hands out the coin, and sends the state.
-func (g *game) tick(m *slot.Match) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.match != m || g.winner != "" {
+func (r *race) tick() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.over || r.winner != "" {
 		return
 	}
-	state := message{Type: "state", Coin: &g.coin}
-	for _, p := range g.players {
+	state := message{Type: "state", Coin: &r.coin}
+	for _, p := range r.players {
 		dx, dy := p.to.X-p.At.X, p.to.Y-p.At.Y
 		if far := math.Hypot(dx, dy); far > step {
 			dx, dy = dx/far*step, dy/far*step
 		}
 		p.At = point{p.At.X + dx, p.At.Y + dy}
-		if math.Hypot(p.At.X-g.coin.X, p.At.Y-g.coin.Y) < reach {
+		if math.Hypot(p.At.X-r.coin.X, p.At.Y-r.coin.Y) < reach {
 			p.Coins++
-			g.coin = somewhere()
+			r.coin = somewhere()
 		}
-		if p.Coins == Goal && g.winner == "" {
-			g.winner = p.ID
+		if p.Coins == Goal && r.winner == "" {
+			r.winner = p.ID
 		}
 		state.Players = append(state.Players, p)
 	}
 	slices.SortFunc(state.Players, func(a, b *player) int { return strings.Compare(a.ID, b.ID) })
 	b, _ := json.Marshal(state)
-	for _, p := range g.players {
+	for _, p := range r.players {
 		if p.c != nil {
 			_ = p.c.SendLatest(b)
 		}
 	}
-	if g.winner != "" {
-		m.End("won", nil)
+	if r.winner != "" {
+		r.match.End("won", nil)
 	}
 }
 
 // session is one connection, from its join to its end.
-func (g *game) session(ctx context.Context, s *slot.Slot, c *transport.Conn) {
+func session(ctx context.Context, s *slot.Slot, c *transport.Conn) {
 	defer c.Close()
 	first, err := receive(ctx, c)
 	if err != nil {
@@ -145,7 +152,12 @@ func (g *game) session(ctx context.Context, s *slot.Slot, c *transport.Conn) {
 		return
 	}
 	c.Admit()
-	p := g.enter(m, first.PlayerID, c)
+	m.Do(func() { m.Handler().(*race).play(ctx, first.PlayerID, c) })
+}
+
+// play is a player's part of the race.
+func (r *race) play(ctx context.Context, id string, c *transport.Conn) {
+	p := r.enter(id, c)
 	if p == nil {
 		send(c, message{Type: "refused", Reason: slot.NoMatch})
 		return
@@ -153,28 +165,28 @@ func (g *game) session(ctx context.Context, s *slot.Slot, c *transport.Conn) {
 	for {
 		msg, err := receive(ctx, c)
 		if err != nil {
-			g.leave(m, p, c)
+			r.leave(p, c)
 			return
 		}
 		if msg.Type == "move" {
-			g.mu.Lock()
+			r.mu.Lock()
 			p.to = point{min(max(msg.X, 0), Size), min(max(msg.Y, 0), Size)}
-			g.mu.Unlock()
+			r.mu.Unlock()
 		}
 	}
 }
 
-func (g *game) enter(m *slot.Match, id string, c *transport.Conn) *player {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.match != m {
+func (r *race) enter(id string, c *transport.Conn) *player {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.over {
 		return nil
 	}
-	p := g.players[id]
+	p := r.players[id]
 	if p == nil {
 		at := somewhere()
 		p = &player{ID: id, At: at, to: at}
-		g.players[id] = p
+		r.players[id] = p
 	}
 	if p.c != nil {
 		p.c.Close() // the newest connection counts
@@ -184,20 +196,20 @@ func (g *game) enter(m *slot.Match, id string, c *transport.Conn) *player {
 	return p
 }
 
-func (g *game) leave(m *slot.Match, p *player, c *transport.Conn) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.match != m || p.c != c {
+func (r *race) leave(p *player, c *transport.Conn) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.over || p.c != c {
 		return
 	}
 	p.c = nil
-	m.Leave(p.ID, "")
-	for _, other := range g.players {
+	r.match.Leave(p.ID, "")
+	for _, other := range r.players {
 		if other.c != nil {
 			return
 		}
 	}
-	m.End("everyone_left", nil)
+	r.match.End("everyone_left", nil)
 }
 
 func receive(ctx context.Context, c *transport.Conn) (message, error) {
@@ -223,11 +235,10 @@ func main() {
 }
 
 func run(ctx context.Context, env slot.Environment) error {
-	g := &game{}
-	s := slot.New(slot.Options{AgentURL: env.AgentURL, SDK: "coins/1"}, g)
+	s := slot.NewPerMatch(slot.Options{AgentURL: env.AgentURL, SDK: "coins/2"}, newRace)
 	certs := slotcert.New(slotcert.Options{Dir: filepath.Join(env.Volume, ".arena", "tls")})
 	go certs.Watch(ctx)
-	l, err := transport.Listen(transport.Options{Port: env.Port(Port), Certs: certs})
+	l, err := transport.ListenAll(transport.Options{Certs: certs}, env.Ports(ports...)...)
 	if err != nil {
 		return err
 	}
@@ -238,7 +249,7 @@ func run(ctx context.Context, env slot.Environment) error {
 			if err != nil {
 				return
 			}
-			go g.session(context.Background(), s, c)
+			go session(context.Background(), s, c)
 		}
 	}()
 	return s.Run(ctx)

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http/httptest"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"github.com/runonflux/arena-oss/contract/agentapi"
 	"github.com/runonflux/arena-oss/contract/testkit/mockagent"
 	"github.com/runonflux/arena-oss/framework/slot"
+	"github.com/runonflux/arena-oss/framework/slottest"
 	"github.com/runonflux/arena-oss/framework/transport"
 	"github.com/runonflux/arena-oss/sdk/go/play"
 )
@@ -99,4 +101,26 @@ func chase(ctx context.Context, t *testing.T, to *play.Assignment, id string, co
 	}
 	t.Errorf("%s: %v", id, err)
 	return ""
+}
+
+// TestCoinsApart plays five races at once in one server, two players in each, and nothing of one shows in another (arena
+// plan P2.11 T10).
+func TestCoinsApart(t *testing.T) {
+	slottest.Isolated(t, slottest.Game{
+		Run: run,
+		Play: func(p *slottest.Player, b []byte) {
+			if m := (message{}); json.Unmarshal(b, &m) == nil && m.Coin != nil {
+				to, _ := json.Marshal(message{Type: "move", X: m.Coin.X, Y: m.Coin.Y})
+				p.Send(to)
+			}
+		},
+		Wait: func(p *slottest.Player) { p.Send([]byte(`{"type":"ping"}`)) }, // or the server takes them for gone
+		Own: func(b []byte) []string { // where a race's coin is, which names no player
+			m := message{}
+			if json.Unmarshal(b, &m) != nil || m.Coin == nil {
+				return nil
+			}
+			return []string{fmt.Sprint("the coin at ", *m.Coin)}
+		},
+	})
 }

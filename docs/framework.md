@@ -144,7 +144,7 @@ func main() {
 ```
 
 [`examples/coins`](../examples/coins) is a small whole game to copy and start from: a race for coins, with a winner and
-results, in one file. The sample web game ([`examples/web-game/game/game.go`](../examples/web-game/game/game.go)) is a whole game on it: a
+results, five races at a time, in one file. The sample web game ([`examples/web-game/game/game.go`](../examples/web-game/game/game.go)) is a whole game on it: a
 tick, a player coming back to their place, late joiners.
 
 ## Matches
@@ -205,6 +205,9 @@ func TestMatchesStayApart(t *testing.T) {
 	})
 }
 ```
+
+A player that waits is silent, and `transport` hangs up on one silent for 10 seconds: have `Game.Wait` send what your
+clients send to stay connected.
 
 State that names no player, such as where the ball is, can be shared unseen: list such values with `Game.Own`, and one
 seen in two matches fails the test too.
