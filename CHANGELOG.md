@@ -3,7 +3,7 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## Unreleased
+## v0.7.0 (2026-12-23)
 
 The SDK's first slice (arena plan P2.5): a Go server framework, a Go client and the Web SDK from sign-in to a joined
 match. Additive: the contract, the agent and the images are unchanged.
