@@ -359,6 +359,20 @@ export interface components {
             /** @description Matchmaking attributes, passed through as-is. */
             attrs?: Record<string, unknown>;
         };
+        /** @description One port of a match (1.4). */
+        MatchPort: {
+            /** @description The build's name for the port, such as `game` or `query`; different for each port of a match. */
+            name: string;
+            /** @description The public port players connect to. */
+            port: number;
+            /** @description The port the game listens on. */
+            containerPort: number;
+            /**
+             * @description How the build says the port is reached; `both` is UDP and TCP on the same number.
+             * @enum {string}
+             */
+            protocol: "udp" | "tcp" | "both" | "ws";
+        };
         /**
          * @description The current match (also published as `match.schema.json`). The agent writes it to
          *     `/data/.arena/match.json` (via `match.json.tmp` and a rename) and returns it from `GET /v1/allocation`.
@@ -381,6 +395,8 @@ export interface components {
             port: number;
             /** @description The port the game listens on for this match. */
             containerPort: number;
+            /** @description Every port of the match (1.4), in the build's order; the first is `port` and `containerPort`. A build with one port per match has one. Absent from an agent before 1.4: the match has that one port. */
+            ports?: components["schemas"]["MatchPort"][];
             mode?: string;
             map?: string;
             /** @description The matchmaker's or remote config's payload, passed through as-is. */

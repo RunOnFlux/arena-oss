@@ -89,6 +89,14 @@ namespace FluxArena.Contract.Control.Models
 #endif
         /// <summary>The public port players connect to.</summary>
         public int? Port { get; set; }
+        /// <summary>Every port of the match (1.4), in the build&apos;s order; the first is `port` and `containerPort`. A build with one port per match has one. Absent from an agent before 1.4: the match has that one port.</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public List<global::FluxArena.Contract.Control.Models.MatchPort>? Ports { get; set; }
+#nullable restore
+#else
+        public List<global::FluxArena.Contract.Control.Models.MatchPort> Ports { get; set; }
+#endif
         /// <summary>The region property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -145,6 +153,7 @@ namespace FluxArena.Contract.Control.Models
                 { "mode", n => { Mode = n.GetStringValue(); } },
                 { "players", n => { Players = n.GetCollectionOfObjectValues<global::FluxArena.Contract.Control.Models.Player>(global::FluxArena.Contract.Control.Models.Player.CreateFromDiscriminatorValue)?.AsList(); } },
                 { "port", n => { Port = n.GetIntValue(); } },
+                { "ports", n => { Ports = n.GetCollectionOfObjectValues<global::FluxArena.Contract.Control.Models.MatchPort>(global::FluxArena.Contract.Control.Models.MatchPort.CreateFromDiscriminatorValue)?.AsList(); } },
                 { "region", n => { Region = n.GetStringValue(); } },
                 { "seq", n => { Seq = n.GetLongValue(); } },
                 { "slotId", n => { SlotId = n.GetStringValue(); } },
@@ -170,6 +179,7 @@ namespace FluxArena.Contract.Control.Models
             writer.WriteStringValue("mode", Mode);
             writer.WriteCollectionOfObjectValues<global::FluxArena.Contract.Control.Models.Player>("players", Players);
             writer.WriteIntValue("port", Port);
+            writer.WriteCollectionOfObjectValues<global::FluxArena.Contract.Control.Models.MatchPort>("ports", Ports);
             writer.WriteStringValue("region", Region);
             writer.WriteLongValue("seq", Seq);
             writer.WriteStringValue("slotId", SlotId);

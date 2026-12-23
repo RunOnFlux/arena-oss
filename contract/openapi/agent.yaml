@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Arena Contract — agent API
-  version: 1.3.0
+  version: 1.4.0
   summary: The API the game calls on its agent (game → agent).
   description: |
-    Arena Contract 1.3, agent API (FluxArena Architecture › Game server contract › Agent API). The game finds the agent
+    Arena Contract 1.4, agent API (FluxArena Architecture › Game server contract › Agent API). The game finds the agent
     at `AGENT_URL`, or at `http://fluxagent_${FLUX_APP_NAME}:7070` when `AGENT_URL` is unset (arena plan P1.2 D2).
 
     HTTP/1.1 with JSON bodies. There is no authentication: the API is reachable only from the app's bridge network,
@@ -28,6 +28,10 @@ info:
     the game about each, with the player's team, party and attributes. It is optional: a game that never calls it
     still admits these players, since `players/joined` checks any seat token issued for the match, and a 1.1 game
     keeps working unchanged. The match context (`match.json`, `GET /v1/allocation`) stays as allocated.
+
+    Ports per match (1.4): a build may give each match several ports, such as one for the game and one for queries. The
+    match context lists them in `ports`, with the build's names. `port` and `containerPort` stay the first, so a game
+    that reads only those keeps working unchanged.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -471,6 +475,28 @@ components:
         attrs:
           type: object
           description: Matchmaking attributes, passed through as-is.
+    MatchPort:
+      type: object
+      description: One port of a match (1.4).
+      required: [name, port, containerPort, protocol]
+      properties:
+        name:
+          type: string
+          description: The build's name for the port, such as `game` or `query`; different for each port of a match.
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: The public port players connect to.
+        containerPort:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: The port the game listens on.
+        protocol:
+          type: string
+          enum: [udp, tcp, both, ws]
+          description: How the build says the port is reached; `both` is UDP and TCP on the same number.
     MatchContext:
       type: object
       description: |
@@ -503,6 +529,13 @@ components:
           minimum: 1
           maximum: 65535
           description: The port the game listens on for this match.
+        ports:
+          type: array
+          minItems: 1
+          description: >
+            Every port of the match (1.4), in the build's order; the first is `port` and `containerPort`. A build with one
+            port per match has one. Absent from an agent before 1.4: the match has that one port.
+          items: { $ref: "#/components/schemas/MatchPort" }
         mode: { type: string }
         map: { type: string }
         config:

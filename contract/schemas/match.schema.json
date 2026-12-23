@@ -43,6 +43,14 @@
       "maximum": 65535,
       "description": "The port the game listens on for this match."
     },
+    "ports": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Every port of the match (1.4), in the build's order; the first is `port` and `containerPort`. A build with one port per match has one. Absent from an agent before 1.4: the match has that one port.\n",
+      "items": {
+        "$ref": "#/$defs/MatchPort"
+      }
+    },
     "mode": {
       "type": "string"
     },
@@ -79,6 +87,34 @@
       "description": "A contract version, `\u003cmajor\u003e.\u003cminor\u003e`.",
       "pattern": "^[0-9]+\\.[0-9]+$",
       "examples": ["1.0"]
+    },
+    "MatchPort": {
+      "type": "object",
+      "description": "One port of a match (1.4).",
+      "required": ["name", "port", "containerPort", "protocol"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The build's name for the port, such as `game` or `query`; different for each port of a match."
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "The public port players connect to."
+        },
+        "containerPort": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "The port the game listens on."
+        },
+        "protocol": {
+          "type": "string",
+          "enum": ["udp", "tcp", "both", "ws"],
+          "description": "How the build says the port is reached; `both` is UDP and TCP on the same number."
+        }
+      }
     },
     "Player": {
       "type": "object",
