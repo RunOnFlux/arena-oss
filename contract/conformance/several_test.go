@@ -19,12 +19,14 @@ func TestSeveralMatches(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
 		build, holds int
+		ports        int // as many as build, unless said
 		misbehave    string
 		ends         time.Duration // the game's own length of a match
 		items        []int
 		says         string
 	}{
 		"five":           {build: 5, holds: 5, ends: time.Minute},
+		"two-ports-each": {build: 2, ports: 4, holds: 5, ends: time.Minute, says: "2 matches at once on 4 ports"},
 		"early-together": {build: 5, holds: 5, ends: 2500 * time.Millisecond}, // a game may give up on all its empty matches at once
 		"holds-one":      {build: 5, holds: 1, ends: time.Minute, says: "the game holds 1"},
 		"mixed":          {build: 5, holds: 5, misbehave: "MixMatches", ends: time.Minute, items: []int{12}, says: "'s time was up"},
@@ -37,9 +39,12 @@ func TestSeveralMatches(t *testing.T) {
 			r := runLive(t, 1, c.misbehave, "", func(o *Options, g *mockgame.Config) {
 				o.Matches, g.Matches, g.MatchDuration = c.build, c.holds, c.ends
 				o.Ports, g.Ports = nil, nil
-				for range c.build {
+				if c.ports > 0 {
+					o.PortsPerMatch = c.ports / c.build
+				}
+				for range max(c.ports, c.build) {
 					p := testkit.FreePort(t)
-					o.Ports, g.Ports = append(o.Ports, Port{p, Both}), append(g.Ports, p)
+					o.Ports, g.Ports = append(o.Ports, Port{Number: p, Protocol: Both}), append(g.Ports, p)
 				}
 			})
 			want := -1

@@ -159,7 +159,7 @@ arguments only, none for the game server on a slot, or `-page :8080 -api <api> -
 
 ```sh
 make build image-webgame image-mockagent
-bin/arena contract test --image arena:webgame-0.4.0 --agent-image arena:mockagent-<version> \
+bin/arena contract test --image arena:webgame-0.4.1 --agent-image arena:mockagent-<version> \
   --ports 7001/both,7002/both,7003/both,7004/both,7005/both --matches 5 --client-image arena:webgame-client-0.4.0 [--client-env WEBGAME_TRANSPORT=ws|tcp-tls]
 ```
 

@@ -3,6 +3,28 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## v0.9.0 (not released yet)
+
+Arena Contract 1.4 (arena plan P2.11): several ports for each match, such as game and query. Additive: a game that reads
+only `port` runs unchanged, and so does one whose build gives each match one port.
+
+Images: the agent 0.11.0, the mock agent 0.5.0 (contract 1.4), the echo game 0.2.0 and the sample web game 0.4.1 (rebuilt
+on this framework, no change of its own).
+
+- **Contract 1.4, `ports` in the match context:** each of the match's ports with its name, public and container number and
+  protocol. `port` and `containerPort` stay the first one's.
+- **Agent:** a build may group its ports, in their order, and a match gets a whole group. Its room, its free ports and the
+  most matches it takes are counted by group. An agent before 0.11.0 is given no match of such a build.
+- **Conformance, item 12:** `--ports-per-match` gives each match its group, `--ports 7001/udp:game` names a port.
+- **`framework/slot`:** `Match.Listener(name)` takes a match's own port: its `Accept` answers that port's connections to
+  that match alone, until it is over. `Match.PortNamed` is the port's number. Set `Options.Listener`.
+- **`framework/transport`:** `Listener.Take` gives one port's connections to one taker.
+- **`framework/slottest`:** `Game.Ports` names each match's ports.
+- **`sdk/go/play`** and the **Web SDK:** an assignment's `ports` by name; `Assignment.For(name)` and `onPort` connect to
+  one that is not the first.
+- **CLI:** `arena deploy --ports-per-match`.
+- **The echo game** plays five matches at once (one before), and with a second port for each match answers who plays there.
+
 ## v0.8.0 (2026-12-23)
 
 Arena Contract 1.3 (arena plan P2.11): how many matches a server holds. Additive: a game that speaks contract 1.0 to

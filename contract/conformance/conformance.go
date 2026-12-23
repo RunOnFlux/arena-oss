@@ -20,9 +20,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/runonflux/arena-oss/contract/agentapi"
 )
 
 // MaxLevel is the highest level this suite certifies: levels 2 and 3 also need items 6 and 7, which arrive with the
@@ -66,6 +69,9 @@ type Options struct {
 	// Matches is the build's matches per server (default 1). With more, a game at level 1 must also pass item 12: as
 	// many matches at once as the build, its hello and its ports allow, kept apart.
 	Matches int
+	// PortsPerMatch is the build's ports per match (default 1; arena plan P2.11 D10): Ports in their order, that many to
+	// each match.
+	PortsPerMatch int
 
 	// PortsWithin is how soon after starting every port must listen on 0.0.0.0 (default 60 s, item 1).
 	PortsWithin time.Duration
@@ -99,14 +105,17 @@ const (
 type Port struct {
 	Number   int
 	Protocol string // UDP, TCP or Both
+	Name     string // the build's name for it, or empty
 }
 
 // String is the port as `arena contract test --ports` takes it: 7001/udp.
 func (p Port) String() string { return fmt.Sprintf("%d/%s", p.Number, p.Protocol) }
 
-// ParsePort reads "7001", "7001/udp", "7001/tcp" or "7001/both"; without a protocol, UDP (the build setting's default).
+// ParsePort reads "7001", "7001/udp", "7001/tcp" or "7001/both", each with ":<name>" or without; without a protocol, UDP
+// (the build setting's default).
 func ParsePort(s string) (Port, error) {
-	num, proto, _ := strings.Cut(strings.TrimSpace(s), "/")
+	port, name, _ := strings.Cut(strings.TrimSpace(s), ":")
+	num, proto, _ := strings.Cut(port, "/")
 	n, err := strconv.Atoi(num)
 	if err != nil || n < 1 || n > 65535 {
 		return Port{}, fmt.Errorf("%q is not a port", s)
@@ -117,7 +126,26 @@ func ParsePort(s string) (Port, error) {
 	if proto != UDP && proto != TCP && proto != Both {
 		return Port{}, fmt.Errorf("%q: the protocol is udp, tcp or both", s)
 	}
-	return Port{n, proto}, nil
+	return Port{n, proto, name}, nil
+}
+
+// groupFrom are the ports of the match whose first port is port, as its context lists them.
+func (o *Options) groupFrom(port int) *[]agentapi.MatchPort {
+	i := slices.IndexFunc(o.Ports, func(p Port) bool { return p.Number == port })
+	if i < 0 || i+o.PortsPerMatch > len(o.Ports) {
+		return nil
+	}
+	var out []agentapi.MatchPort
+	for n, p := range o.Ports[i : i+o.PortsPerMatch] {
+		// The names the platform gives where the build gives none.
+		if p.Name == "" && n == 0 {
+			p.Name = "game"
+		} else if p.Name == "" {
+			p.Name = fmt.Sprintf("port%d", n+1)
+		}
+		out = append(out, agentapi.MatchPort{Name: p.Name, Port: p.Number, ContainerPort: p.Number, Protocol: agentapi.MatchPortProtocol(p.Protocol)})
+	}
+	return &out
 }
 
 // numbers returns the ports' numbers.
@@ -131,7 +159,11 @@ func numbers(ports []Port) []int {
 
 func (o *Options) defaults() error {
 	if len(o.Ports) == 0 {
-		o.Ports = []Port{{7001, UDP}}
+		o.Ports = []Port{{Number: 7001, Protocol: UDP}}
+	}
+	o.PortsPerMatch = max(o.PortsPerMatch, 1)
+	if len(o.Ports)%o.PortsPerMatch != 0 {
+		return fmt.Errorf("conformance: %d ports are not whole groups of %d per match", len(o.Ports), o.PortsPerMatch)
 	}
 	if o.Docker == "" {
 		o.Docker = "docker"

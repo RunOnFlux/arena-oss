@@ -271,7 +271,7 @@ func (a *Agent) runSuite(ctx context.Context, sc *natsapi.SlotConfig) (*natsapi.
 			return nil, err
 		}
 	}
-	o := conformance.Options{Ports: checkPorts(sc), Matches: int(sc.GetMatchesPerServer()), PortsWithin: dur(c.GetPortsWithin()), HelloWithin: dur(c.GetHelloWithin()),
+	o := conformance.Options{Ports: checkPorts(sc), Matches: int(sc.GetMatchesPerServer()), PortsPerMatch: int(sc.GetPortsPerMatch()), PortsWithin: dur(c.GetPortsWithin()), HelloWithin: dur(c.GetHelloWithin()),
 		Heartbeat: dur(c.GetHeartbeat()), HeartbeatSlack: dur(c.GetHeartbeatSlack()), ConfirmWithin: dur(c.GetConfirmWithin()),
 		ControlWithin: dur(c.GetControlWithin()), MatchLength: dur(c.GetMatchLength()), ExitWithin: dur(c.GetExitWithin())}
 	if c.MinHeartbeats != nil {
@@ -286,7 +286,7 @@ func (a *Agent) runSuite(ctx context.Context, sc *natsapi.SlotConfig) (*natsapi.
 	}
 	out := &natsapi.CheckReport{CheckId: c.GetCheckId(), SlotId: a.cfg.SlotID, DeclaredLevel: uint32(max(rep.Declared, 0)), //nolint:gosec // a contract level
 		AgentVersion: a.cfg.Version, At: timestamppb.Now(), Capabilities: d.capabilities(),
-		DeclaredMatches: uint32(max(rep.Matches, 0))} //nolint:gosec // as many as the game says
+		DeclaredMatches: uint32(max(rep.Matches, 0)), PortsPerMatch: max(sc.GetPortsPerMatch(), 1)} //nolint:gosec // as many as the game says
 	if rep.Level >= 0 {
 		l := uint32(rep.Level) //nolint:gosec // 0 or 1
 		out.Level = &l
@@ -336,7 +336,7 @@ func checkPorts(sc *natsapi.SlotConfig) []conformance.Port {
 		case natsapi.GamePort_PROTOCOL_BOTH:
 			proto = "both"
 		}
-		out = append(out, conformance.Port{Number: int(p.GetNumber()), Protocol: proto})
+		out = append(out, conformance.Port{Number: int(p.GetNumber()), Protocol: proto, Name: p.GetName()})
 	}
 	return out
 }
@@ -418,8 +418,14 @@ func (d *checkDriven) Allocate(m agentapi.MatchContext) (agentapi.MatchContext, 
 	}
 	// The suite names the game's port; the slot's matches go by the public port FluxOS maps to it.
 	for i, c := range d.a.cfg.GamePorts {
+		public := uint32(d.a.cfg.PublicPorts[i]) //nolint:gosec // ports are checked to be 1-65535
 		if c == m.ContainerPort {
-			nm.Port = uint32(d.a.cfg.PublicPorts[i]) //nolint:gosec // ports are checked to be 1-65535
+			nm.Port = public
+		}
+		for _, p := range nm.GetPorts() {
+			if int(p.GetContainerPort()) == c {
+				p.Port = public
+			}
 		}
 	}
 	deadline := time.Now().Add(allocateRetry)

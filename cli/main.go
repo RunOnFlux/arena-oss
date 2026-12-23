@@ -10,7 +10,7 @@
 // member or AI agent whose token is in ARENA_TOKEN (arena plan P2.8 T13; deploy.go).
 //
 //	arena contract test --image <ref> --agent-image <ref> [--agent-binary <path>] [--ports 7001/udp,7002/tcp] [--env KEY=VALUE]...
-//	                    [--client-image <ref> [--client-env KEY=VALUE]...] [--bundle <file>] [--matches <n>] [--json]
+//	                    [--client-image <ref> [--client-env KEY=VALUE]...] [--bundle <file>] [--matches <n>] [--ports-per-match <n>] [--json]
 //
 // runs the Arena Contract's conformance suite, levels 0 and 1 (contract/conformance, arena plan P1.2 T02), against a
 // game image on this machine's Docker and prints the report. --ports are the build's container ports with their
@@ -47,7 +47,7 @@ func main() {
 }
 
 const usage = "usage: arena contract test --image <ref> --agent-image <ref> [--agent-binary <path>] [--ports 7001/udp,7002/tcp] [--env KEY=VALUE]...\n" +
-	"                           [--client-image <ref> [--client-env KEY=VALUE]...] [--bundle <file>] [--matches <n>] [--json]"
+	"                           [--client-image <ref> [--client-env KEY=VALUE]...] [--bundle <file>] [--matches <n>] [--ports-per-match <n>] [--json]"
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) >= 1 && args[0] == "build" {
@@ -104,7 +104,7 @@ func parse(args []string, stderr io.Writer) (conformance.Options, bool, error) {
 	fs.SetOutput(stderr)
 	var o conformance.Options
 	var env, clientEnv envList
-	ports := fs.String("ports", "", "the build's container ports and protocols (udp, tcp, both), comma-separated (default 7001/udp)")
+	ports := fs.String("ports", "", "the build's container ports, each with its protocol (udp, tcp, both) and name, comma-separated, such as 7001/udp:game (default 7001/udp)")
 	fs.StringVar(&o.ClientImage, "client-image", "", "the build's test client, which joins the game as a player")
 	fs.Var(&clientEnv, "client-env", "an environment variable of the test client, KEY=VALUE (repeatable)")
 	fs.StringVar(&o.Image, "image", "", "the game image to check")
@@ -112,7 +112,8 @@ func parse(args []string, stderr io.Writer) (conformance.Options, bool, error) {
 	fs.StringVar(&o.AgentBinary, "agent-binary", "", "the command in the agent image (default /mockagent; /agent in the agent's own image)")
 	fs.Var(&env, "env", "an environment variable of the build, KEY=VALUE (repeatable)")
 	fs.StringVar(&o.Bundle, "bundle", "", "a code bundle to run on the runtime image given as --image (needs the agent's own image)")
-	fs.IntVar(&o.Matches, "matches", 1, "the build's matches per server: above 1, that many are played at once, one on each of --ports")
+	fs.IntVar(&o.Matches, "matches", 1, "the build's matches per server: above 1, that many are played at once, each on ports of its own")
+	fs.IntVar(&o.PortsPerMatch, "ports-per-match", 1, "the build's ports per match: --ports, in their order, that many to each match")
 	asJSON := fs.Bool("json", false, "print the report as JSON")
 	if err := fs.Parse(args); err != nil {
 		return o, false, err
@@ -135,8 +136,12 @@ func parse(args []string, stderr io.Writer) (conformance.Options, bool, error) {
 			o.Ports = append(o.Ports, port)
 		}
 	}
-	if o.Matches < 1 || o.Matches > max(len(o.Ports), 1) {
-		return o, false, fmt.Errorf("--matches %d: 1 to the number of --ports, since each match has a port of its own", o.Matches)
+	n := max(len(o.Ports), 1)
+	if o.PortsPerMatch < 1 || n%o.PortsPerMatch != 0 {
+		return o, false, fmt.Errorf("--ports-per-match %d: the %d of --ports must be whole groups of it", o.PortsPerMatch, n)
+	}
+	if o.Matches < 1 || o.Matches > n/o.PortsPerMatch {
+		return o, false, fmt.Errorf("--matches %d: 1 to %d, since each match has ports of its own", o.Matches, n/o.PortsPerMatch)
 	}
 	if len(clientEnv) > 0 && o.ClientImage == "" {
 		return o, false, errors.New("--client-env needs --client-image")

@@ -32,10 +32,10 @@ type several struct {
 	ends    []time.Time // when each is over at the latest
 }
 
-// checkSeveral gives the game as many matches at once as it may hold, one on each port, each with players, a map and a
+// checkSeveral gives the game as many matches at once as it may hold, each on ports of its own, each with players, a map and a
 // length of its own, and one match more once they are over.
 func (s *session) checkSeveral(ctx context.Context, h agentapi.Hello, hellos int) error {
-	n := min(s.o.Matches, len(s.o.Ports))
+	n := min(s.o.Matches, len(s.o.Ports)/s.o.PortsPerMatch)
 	if h.Matches != nil {
 		n = min(n, *h.Matches)
 	}
@@ -118,13 +118,13 @@ func (s *session) checkSeveral(ctx context.Context, h agentapi.Hello, hellos int
 	} else if len(missing) > 0 {
 		return fail("after them a port no longer answers: " + detail)
 	}
-	s.add(12, severalName, severalWhat, viaAgentAPI, Pass, "%d matches at once on %d ports, each ended under its own ID, then %s with the same process", n, n, next.MatchId)
+	s.add(12, severalName, severalWhat, viaAgentAPI, Pass, "%d matches at once on %d ports, each ended under its own ID, then %s with the same process", n, n*s.o.PortsPerMatch, next.MatchId)
 	return nil
 }
 
 func (s *session) severalMatch(ctx context.Context, i int, length time.Duration) (agentapi.MatchContext, error) {
 	mapName := fmt.Sprintf("conformance-%d", i+1)
-	return s.matchOn(ctx, fmt.Sprintf("m_%s_at_once_%d", s.o.App, i+1), s.o.Ports[i].Number, length,
+	return s.matchOn(ctx, fmt.Sprintf("m_%s_at_once_%d", s.o.App, i+1), s.o.Ports[i*s.o.PortsPerMatch].Number, length,
 		fmt.Sprintf("%s_%d", goodPlayer, i+1), fmt.Sprintf("%s_%d", badPlayer, i+1), &mapName)
 }
 

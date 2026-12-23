@@ -66,11 +66,11 @@ func runLive(t *testing.T, level int, misbehave, transport string, edit ...func(
 	cfg := mockgame.Config{Level: level, DataDir: dir, AgentURL: srv.URL, ControlPort: testkit.FreePort(t), Misbehave: mis}
 	if transport == "" {
 		cfg.Ports = []int{testkit.FreePort(t), testkit.FreePort(t)}
-		o.Ports = []Port{{cfg.Ports[0], Both}, {cfg.Ports[1], Both}}
+		o.Ports = []Port{{Number: cfg.Ports[0], Protocol: Both}, {Number: cfg.Ports[1], Protocol: Both}}
 	} else {
 		cfg.Ports = []int{testkit.FreePort(t)}
 		cfg.Transports, cfg.Joins = map[int]string{cfg.Ports[0]: transport}, mockgame.JoinsClients
-		o.Ports = []Port{{cfg.Ports[0], mockwire.Protocol(transport)}}
+		o.Ports = []Port{{Number: cfg.Ports[0], Protocol: mockwire.Protocol(transport)}}
 		o.MatchLength = overClients(o, transport).MatchLength
 	}
 	for _, f := range edit {

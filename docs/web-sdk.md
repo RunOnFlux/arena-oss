@@ -49,6 +49,9 @@ The server answers `{"type":"joined", ...}` or `{"type":"refused","reason":"..."
 second apart, while the server does not have the match yet. **To come back after a lost connection, call `join` again with
 the same assignment.** Send something at least every few seconds: a server drops a silent player.
 
+If the match has more ports than one, `connect` and `join` use the first. For another, name it:
+`connect(onPort(assignment, "query"))`.
+
 A `ConnectError` has a `code`:
 
 | `code` | What to do |
@@ -56,6 +59,7 @@ A `ConnectError` has a `code`:
 | `expired` | The match is over: queue again |
 | `no_usable_transport` | This page can use none of the server's transports. An `https://` page can't open `ws://`: queue again |
 | `connect_failed`, `connection_lost` | Try again, then queue again |
+| `no_port` | The match has no port of that name: check the build's ports |
 | `no_seat` | The assignment is another player's |
 | Anything else | The server's reason for refusing, such as `bad_signature` |
 

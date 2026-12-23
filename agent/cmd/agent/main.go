@@ -28,6 +28,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 
 	_ "golang.org/x/crypto/x509roots/fallback" // roots for an image with none (arena plan P1.3 D71)
@@ -129,6 +130,11 @@ func serve(ctx context.Context, args []string, log *slog.Logger) error {
 	}
 	for i := range container {
 		c.Ports = append(c.Ports, gameapi.Port{Public: public[i], Container: container[i]})
+	}
+	if v := os.Getenv("PORTS_PER_MATCH"); v != "" { // from the suite, in the environment: an agent before it ignores it
+		if c.PortsPerMatch, err = strconv.Atoi(v); err != nil || c.PortsPerMatch < 1 {
+			return fmt.Errorf("PORTS_PER_MATCH %q: 1 or more", v)
+		}
 	}
 	return agent.ServeDriver(ctx, c)
 }

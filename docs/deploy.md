@@ -45,7 +45,8 @@ bin/arena contract test --image <namespace>/<repository>:<version> --agent-image
 ```
 
 A server that holds several matches is checked with all its ports and `--matches <n>`, one port for each match:
-`--ports 7001/both,7002/both,7003/both --matches 3`.
+`--ports 7001/both,7002/both,7003/both --matches 3`. If each match needs more ports than one, add
+`--ports-per-match`: `--ports 7001/both:game,7002/udp:query,7003/both:game,7004/udp:query --ports-per-match 2 --matches 2`.
 
 It must end with `passes level 1` (or the level you aim for) and every check `pass`.
 
@@ -57,6 +58,7 @@ It must end with `passes level 1` (or the level you aim for) and every check `pa
 | Its container ports | `7001` | 1 to 5; each is opened for TCP and UDP |
 | Matches per server | `5` | How many matches one server runs at once, each on a port of its own. 5 for a game on [our framework](framework.md), 1 for any other, unless you say otherwise |
 | Its transports | `webtransport:/play,ws:/play` | In the order clients should try them, each `type` or `type:path` ([transports.md](transports.md#what-an-assignment-lists)) |
+| Ports per match | `1` | How many of the ports each match gets, in their order. 2 with ports 7001 to 7004 is two matches, on 7001 and 7002, and on 7003 and 7004. The ports must divide evenly. Changing it on a running game redeploys its servers |
 | Between matches | `reset` or `exit` | Whether your game takes the next match in memory or exits to be restarted |
 | The longest match | `1800` s | In seconds: no match runs longer (the match context's `maxDurationS`) |
 | Level 0 readiness | ports or file | Only for a level 0 game: ready when its ports answer, or when it writes `/data/.arena/ready` |

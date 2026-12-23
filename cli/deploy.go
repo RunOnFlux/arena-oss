@@ -32,7 +32,7 @@ import (
 // P2.2 T14's; the flags below are P2.2 D15's that apply to a code build.
 
 const deployUsage = "usage: arena deploy --upload <bundle or Go package folder> --project <prj_...> [--api <url>]\n" +
-	"                    [--port <udp|tcp|both|ws>[:<name>]]... [--size s|m|l] [--players-per-match n] [--matches-per-server n]\n" +
+	"                    [--port <udp|tcp|both|ws>[:<name>]]... [--size s|m|l] [--players-per-match n] [--matches-per-server n] [--ports-per-match n]\n" +
 	"                    [--max-match <duration>] [--between-matches exit|reset] [--readiness probe|api] [--env KEY=VALUE]...\n" +
 	"                    [--settings-from <environment>] [--framework <go/x.y.z|none>] [--parallel n] [--wait [--wait-timeout <duration>]] [--json]\n" +
 	"  ARENA_TOKEN: a member's session or an AI agent's token; ARENA_API: the API's address, as --api"
@@ -96,6 +96,7 @@ type (
 			} `json:"code"`
 			Settings *struct {
 				MatchesPerServer int               `json:"matchesPerServer"`
+				PortsPerMatch    int               `json:"portsPerMatch"`
 				Ports            []json.RawMessage `json:"ports"`
 			} `json:"settings,omitempty"`
 		} `json:"build"`
@@ -242,6 +243,7 @@ func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 	size := fs.String("size", "", "the server's size: s, m or l")
 	players := fs.Uint("players-per-match", 0, "the most players a match takes")
 	matches := fs.Uint("matches-per-server", 0, "matches a server runs at once")
+	perMatch := fs.Uint("ports-per-match", 0, "ports each match gets: the ports, in their order, in groups of this many")
 	maxMatch := fs.Duration("max-match", 0, "the longest a match may run")
 	between := fs.String("between-matches", "", "what the server does between matches: exit or reset")
 	readiness := fs.String("readiness", "", "how the server says it is ready: probe or api (a runtime has no .arena/ready)")
@@ -289,6 +291,9 @@ func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 	}
 	if *matches > 0 {
 		s["matchesPerServer"] = *matches
+	}
+	if *perMatch > 0 {
+		s["portsPerMatch"] = *perMatch
 	}
 	if *maxMatch > 0 {
 		s["maxMatchS"] = uint(maxMatch.Seconds())
@@ -343,7 +348,11 @@ func runDeploy(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	} else {
 		_, _ = fmt.Fprintf(stdout, "%s\n  code     %s (sha256 %s)\n", d.Build.ID, d.Build.Code.CodeVersionID, d.Build.Code.Sha256)
 		if s := d.Build.Settings; s != nil && s.MatchesPerServer > 0 {
-			_, _ = fmt.Fprintf(stdout, "  matches  %d per server, on %s\n", s.MatchesPerServer, count(len(s.Ports), "port"))
+			each := ""
+			if s.PortsPerMatch > 1 {
+				each = fmt.Sprintf(", %d for each match", s.PortsPerMatch)
+			}
+			_, _ = fmt.Fprintf(stdout, "  matches  %d per server, on %s%s\n", s.MatchesPerServer, count(len(s.Ports), "port"), each)
 		}
 		if d.Check != nil {
 			_, _ = fmt.Fprintf(stdout, "  check    %s %s\n", strings.ToLower(strings.TrimPrefix(d.Check.State, "STATE_")), d.Check.Reason)

@@ -30,6 +30,8 @@ func TestParse(t *testing.T) {
 		{"--image", "g:1", "--agent-image", "a:1", "--client-env", "A=1"},
 		{"--image", "g:1", "--agent-image", "a:1", "--matches", "2"},
 		{"--image", "g:1", "--agent-image", "a:1", "--matches", "0"},
+		{"--image", "g:1", "--agent-image", "a:1", "--ports", "1,2,3", "--ports-per-match", "2"},
+		{"--image", "g:1", "--agent-image", "a:1", "--ports", "1,2,3,4", "--ports-per-match", "2", "--matches", "3"},
 		{"--image", "rt:1", "--agent-image", "a:1", "--bundle", "g.arenabundle"},
 	} {
 		if _, _, err := parse(bad, &stderr); err == nil {

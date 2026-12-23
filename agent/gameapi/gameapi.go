@@ -312,19 +312,20 @@ func (s *Slot) allocate(m *natsapi.Match) (agentapi.MatchContext, string) {
 		return ctx, NotReady
 	case s.matches[ctx.MatchId] != nil:
 		return ctx, Duplicate
-	case !slices.Contains(s.cfg.Ports, Port{ctx.Port, ctx.ContainerPort}):
+	}
+	if err := s.checkPorts(&ctx); err != nil {
+		s.cfg.Log.Warn("gameapi: a match is refused", "match", ctx.MatchId, "err", err)
 		return ctx, BadRequest
 	}
-	for _, h := range s.matches {
-		if h.ctx.Port == ctx.Port {
-			return ctx, PortBusy
-		}
+	if g, _ := s.groupOf(Port{ctx.Port, ctx.ContainerPort}); s.holder(g) != nil {
+		return ctx, PortBusy
 	}
 	if len(s.matches) >= s.limit() {
 		return ctx, Full
 	}
 	s.seq++
 	ctx.Seq, ctx.SlotId, ctx.Contract = s.seq, s.cfg.SlotID, testkit.Contract
+	s.onePort(&ctx)
 	if err := s.writeMatch(ctx); err != nil {
 		s.cfg.Log.Error("gameapi: match.json", "match", ctx.MatchId, "err", err)
 		return ctx, NotReady
@@ -407,7 +408,7 @@ func contextOf(m *natsapi.Match) (agentapi.MatchContext, error) {
 		return agentapi.MatchContext{}, errors.New("a match needs an ID, ports and a maximum duration")
 	}
 	c := agentapi.MatchContext{MatchId: m.GetMatchId(), MatchToken: m.GetMatchToken(), Port: int(m.GetPort()),
-		ContainerPort: int(m.GetContainerPort()), MaxDurationS: int(m.GetMaxDurationS()),
+		ContainerPort: int(m.GetContainerPort()), Ports: portsOf(m.GetPorts()), MaxDurationS: int(m.GetMaxDurationS()),
 		AllocatedAt: m.GetAllocatedAt().AsTime().UTC(), Players: []agentapi.Player{}}
 	str := func(v string) *string {
 		if v == "" {
@@ -549,6 +550,7 @@ func (s *Slot) State() *natsapi.Game {
 	g := &natsapi.Game{Level: int32(s.level), Draining: s.drain}
 	if s.applied { // a config saved before a restart is not announced as the one in force
 		g.ConfigVersion = s.sc.GetVersion()
+		g.PortsPerMatch = uint32(s.portsPerMatch()) //nolint:gosec // 1 to 5
 	}
 	if !s.lastBeat.IsZero() {
 		g.LastHeartbeat = timestamppb.New(s.lastBeat)
@@ -662,14 +664,14 @@ func (s *Slot) termGuard(maxDurationS int) string {
 	return ""
 }
 
-// limit is the most matches the slot holds at once (arena plan P2.11 D3): the lowest of its ports, its build's
+// limit is the most matches the slot holds at once (arena plan P2.11 D3): the lowest of its groups of ports, its build's
 // matches per server and what the game said in hello, each where told, and one at level 0, whose game reads one
 // match.json. s.mu is held.
 func (s *Slot) limit() int {
 	if s.level0 {
 		return 1
 	}
-	n := len(s.cfg.Ports)
+	n := len(s.cfg.Ports) / s.portsPerMatch()
 	for _, l := range []int{int(s.sc.GetMatchesPerServer()), s.gameMatches} {
 		if l > 0 {
 			n = min(n, l)
@@ -678,7 +680,7 @@ func (s *Slot) limit() int {
 	return n
 }
 
-// FreePorts are the public ports the slot takes a match on: those no match holds, or none once it holds as many
+// FreePorts are the public ports the slot takes a match on: those of groups no match holds, or none once it holds as many
 // matches as it may (limit). Below its limit it answers every free port, so an idle slot answers them all.
 func (s *Slot) FreePorts() []int {
 	s.mu.Lock()
@@ -687,12 +689,8 @@ func (s *Slot) FreePorts() []int {
 		return nil
 	}
 	var free []int
-	for _, p := range s.cfg.Ports {
-		busy := false
-		for _, m := range s.matches {
-			busy = busy || m.ctx.Port == p.Public
-		}
-		if !busy {
+	for i, p := range s.cfg.Ports {
+		if s.holder(i/s.portsPerMatch()) == nil {
 			free = append(free, p.Public)
 		}
 	}

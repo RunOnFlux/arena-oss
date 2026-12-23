@@ -28,7 +28,7 @@ func main() {
 	for p := firstPort; p < firstPort+portCount; p++ {
 		ports = append(ports, p)
 	}
-	code, err := game.Run(ctx, game.Config{AgentURL: os.Getenv("AGENT_URL"), Ports: ports, Log: log})
+	code, err := game.Run(ctx, game.Config{AgentURL: os.Getenv("AGENT_URL"), Ports: ports, Matches: portCount, Log: log})
 	stop()
 	if err != nil {
 		log.Error("echo-game stopped", "err", err)

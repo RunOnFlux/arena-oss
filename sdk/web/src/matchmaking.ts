@@ -46,11 +46,33 @@ export interface VoteTally {
   voted: number;
 }
 
+/** One way to reach a port of the match. */
+export interface Transport {
+  type: string;
+  url?: string;
+  host?: string;
+  port?: number;
+  certSha256?: string;
+  nextCertSha256?: string;
+}
+
+/** One public port of the match, with the build's name and protocol for it, such as `query` and `udp`. */
+export interface MatchPort {
+  name: string;
+  host?: string;
+  port: number;
+  protocol?: string;
+  transports?: Transport[];
+}
+
 /** Where the match runs and this ticket's players' seats (the player-flow guide reads it). */
 export interface Assignment {
   matchId: string;
   region?: string;
-  transports?: { type: string; url?: string; host?: string; port?: number; certSha256?: string; nextCertSha256?: string }[];
+  /** The ways to the match's first port. */
+  transports?: Transport[];
+  /** All the match's ports, in the build's order. */
+  ports?: MatchPort[];
   seats?: { playerId: string; joinToken: string }[];
   expiresAt?: string;
   [field: string]: unknown;

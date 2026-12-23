@@ -35,6 +35,8 @@ import (
 type DriverConfig struct {
 	SlotID, GameDir, GameHost string
 	Ports                     []gameapi.Port
+	// PortsPerMatch is how many of Ports each match gets, in their order (default 1; arena plan P2.11 D10).
+	PortsPerMatch int
 	// HeartbeatMs is the interval the hello reply asks for (default 5000).
 	HeartbeatMs int
 	// GameUID and GameGID own .arena/ (plan P1.2 D16).
@@ -87,7 +89,8 @@ func ServeDriver(ctx context.Context, c DriverConfig) error {
 	}
 	defer func() { _ = slot.Close() }()
 	if err := slot.Apply(&natsapi.SlotConfig{Version: "driver", Recycle: natsapi.SlotConfig_RECYCLE_RESET,
-		GameUid: uint32(c.GameUID), GameGid: uint32(c.GameGID), Readiness: natsapi.SlotConfig_READINESS_PROBE}); err != nil { //nolint:gosec // IDs from flags, not negative
+		GameUid: uint32(c.GameUID), GameGid: uint32(c.GameGID), Readiness: natsapi.SlotConfig_READINESS_PROBE,
+		PortsPerMatch: uint32(max(c.PortsPerMatch, 0))}); err != nil { //nolint:gosec // IDs from flags, not negative
 		return err
 	}
 	// A runtime slot's .arena/ is its tenancy's before the secrets are written (arena plan P2.8 Q16 A).
@@ -226,7 +229,7 @@ func matchOf(m agentapi.MatchContext) (*natsapi.Match, error) {
 		return *p
 	}
 	nm := &natsapi.Match{MatchId: m.MatchId, MatchToken: m.MatchToken, Build: str(m.Build), Region: str(m.Region),
-		Port: uint32(m.Port), ContainerPort: uint32(m.ContainerPort), Mode: str(m.Mode), Map: str(m.Map), //nolint:gosec // ports are 1-65535
+		Port: uint32(m.Port), ContainerPort: uint32(m.ContainerPort), Ports: gameapi.WirePorts(m.Ports), Mode: str(m.Mode), Map: str(m.Map), //nolint:gosec // ports are 1-65535
 		MaxDurationS: uint32(m.MaxDurationS), AllocatedAt: timestamppb.New(m.AllocatedAt), Backfill: m.Backfill != nil && *m.Backfill} //nolint:gosec // positive
 	allocatedNow(nm, m)
 	if m.Config != nil {

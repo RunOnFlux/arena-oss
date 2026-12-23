@@ -9,6 +9,9 @@
 //  5. end the match when every player has left, or at maxDurationS, report it, and do what the agent answers: take the
 //     next match, or exit with code 0.
 //
+// It holds as many matches at once as Config.Matches says, each a running of its own. A build that gives each match two
+// ports, game and query, gets the second answered with who plays on the first (contract 1.4's ports).
+//
 // Players speak the echo game's own protocol (package wire, README.md); client/ is its test client.
 package game
 
@@ -19,6 +22,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,9 +34,9 @@ import (
 
 // The game's fixed settings. Its container ports are part of the image, as any game's are: a build declares those it
 // uses (Architecture › Build settings), fleet maps each to a public port, and players learn the public one from their
-// assignment. One match runs at a time, on all the build's ports.
+// assignment.
 const (
-	contractVersion = "1.1"
+	contractVersion = "1.4"
 	allocationWait  = 30               // seconds per long-poll, as in the contract's examples
 	idleAfter       = 10 * time.Second // a player silent this long has left: UDP has no hang-up
 	retryEvery      = time.Second      // while the agent is not reachable yet
@@ -44,6 +49,8 @@ type Config struct {
 	AgentURL string
 	Ports    []int
 	Log      *slog.Logger
+	// Matches is the most matches the game holds at once (1); the agent is told, and gives no more.
+	Matches int
 	// IdleAfter is how long a silent player stays (10 s); AllocationWait the seconds of each long-poll (30);
 	// RetryEvery the wait while the agent is not reachable yet (1 s).
 	IdleAfter      time.Duration
@@ -52,32 +59,65 @@ type Config struct {
 }
 
 type game struct {
-	cfg   Config
-	agent *agentapi.ClientWithResponses
-	conns []*net.UDPConn
+	cfg     Config
+	agent   *agentapi.ClientWithResponses
+	leaving chan struct{} // closed once the game is to exit after the matches it holds
+	leave1  sync.Once
 
 	mu       sync.Mutex
-	match    *agentapi.MatchContext // the match being played, nil between matches
-	players  map[string]*player     // the match's admitted players, by address
-	checking map[string]bool        // addresses whose seat the agent is checking
-	everyone chan struct{}          // closed when the last admitted player has left
-	emptied  bool                   // everyone is closed, or about to be
-	ending   string                 // the match whose match/ended is not answered yet: the heartbeats still list it
-	draining bool                   // the agent's heartbeat flags
-	restart  bool
+	changed  chan struct{}       // closed and replaced when a match is over or a flag changes
+	matches  map[string]*running // the matches being played, by ID
+	ending   map[string]bool     // those whose match/ended is not answered yet: the heartbeats still list them
+	players  map[string]*player  // the admitted players of every match, by address
+	checking map[string]bool     // addresses whose seat the agent is checking
+	draining bool                // the agent's heartbeat flag
+	failed   error
+}
+
+// running is one match being played, and nothing of another's.
+type running struct {
+	agentapi.MatchContext
+	in       int           // its admitted players
+	everyone chan struct{} // closed when the last of them has left
+	emptied  bool          // everyone is closed, or about to be
+}
+
+// portNamed is the container port of the match's port of that name; false when it has none.
+func (m *running) portNamed(name string) (int, bool) {
+	if m.Ports != nil {
+		for _, p := range *m.Ports {
+			if p.Name == name {
+				return p.ContainerPort, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// has reports whether a port is one of the match's.
+func (m *running) has(port int) bool {
+	return port == m.ContainerPort || m.Ports != nil &&
+		slices.ContainsFunc(*m.Ports, func(p agentapi.MatchPort) bool { return p.ContainerPort == port })
 }
 
 type player struct {
 	id   string
+	m    *running
 	conn *net.UDPConn
 	addr *net.UDPAddr
 	seen time.Time
 }
 
+// queryPort is the name of a match's port that answers wire.Query.
+const queryPort = "query"
+
 // Run plays matches until the agent says to stop or ctx ends; it returns the exit code the process should end with.
 func Run(ctx context.Context, cfg Config) (int, error) {
 	if cfg.AgentURL == "" {
 		return 1, errors.New("AGENT_URL is not set: the game runs beside the agent, whose address fleet sets there")
+	}
+	if cfg.Matches == 0 {
+		cfg.Matches = 1
 	}
 	if cfg.IdleAfter == 0 {
 		cfg.IdleAfter = idleAfter
@@ -94,7 +134,8 @@ func Run(ctx context.Context, cfg Config) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	g := &game{cfg: cfg, agent: agent}
+	g := &game{cfg: cfg, agent: agent, leaving: make(chan struct{}), changed: make(chan struct{}), matches: map[string]*running{},
+		ending: map[string]bool{}, players: map[string]*player{}, checking: map[string]bool{}}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -105,8 +146,7 @@ func Run(ctx context.Context, cfg Config) (int, error) {
 			return 1, err
 		}
 		defer func() { _ = conn.Close() }()
-		g.conns = append(g.conns, conn)
-		go g.serve(ctx, conn)
+		go g.serve(ctx, conn, port)
 	}
 	go g.sweep(ctx)
 
@@ -121,52 +161,101 @@ func Run(ctx context.Context, cfg Config) (int, error) {
 	}
 	cfg.Log.Info("ready", "ports", cfg.Ports, "level", reply.Level)
 
-	// 3-5. One match after another.
+	// 3-5. Matches, until the agent says to exit; those held are played to their ends first.
+	var playing sync.WaitGroup
+	for g.free(ctx) {
+		m := g.take(ctx)
+		if m == nil {
+			continue
+		}
+		playing.Go(func() {
+			next, err := g.play(ctx, m)
+			g.change(func() {
+				if err != nil && ctx.Err() == nil {
+					g.failed = err
+				}
+			})
+			if err != nil || next != agentapi.Reset { // exit or restart: exit 0, and FluxOS starts the game again
+				cfg.Log.Info("exiting after the matches", "next", next)
+				g.exit()
+			}
+		})
+	}
+	playing.Wait()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.failed != nil {
+		return 1, g.failed
+	}
+	return 0, nil
+}
+
+// change edits what the game holds and wakes free.
+func (g *game) change(f func()) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	f()
+	close(g.changed)
+	g.changed = make(chan struct{})
+}
+
+// exit has the game take no more matches and exit once those it holds are over.
+func (g *game) exit() { g.leave1.Do(func() { close(g.leaving) }) }
+
+// free waits until the game can take one more match; false once it is to stop.
+func (g *game) free(ctx context.Context) bool {
 	for {
 		g.mu.Lock()
-		restart, draining := g.restart, g.draining
+		held, draining, changed := len(g.matches)+len(g.ending), g.draining, g.changed
 		g.mu.Unlock()
-		switch {
-		case restart:
-			return 0, nil
-		case draining: // take no more matches; the agent restarts or stops the game
-			if err := sleep(ctx, cfg.RetryEvery); err != nil {
-				return 0, nil
-			}
-			continue
+		select {
+		case <-ctx.Done():
+			return false
+		case <-g.leaving:
+			return false
+		default:
 		}
-		wait := cfg.AllocationWait
-		resp, err := g.agent.GetAllocationWithResponse(ctx, &agentapi.GetAllocationParams{Wait: &wait})
-		if err != nil {
-			if ctx.Err() != nil {
-				return 0, nil
-			}
-			return 1, err
+		if held < g.cfg.Matches && !draining { // a draining game takes no more; the agent restarts or stops it
+			return true
 		}
-		g.mu.Lock()
-		draining = g.draining
-		g.mu.Unlock()
-		if resp.JSON200 == nil || draining { // no match, or one sent as the drain began: a draining game takes none
-			continue
-		}
-		next, err := g.play(ctx, *resp.JSON200)
-		if err != nil {
-			if ctx.Err() != nil {
-				return 0, nil
-			}
-			return 1, err
-		}
-		if next != agentapi.Reset { // exit or restart: exit 0, and FluxOS starts the game again
-			cfg.Log.Info("exiting after the match", "next", next)
-			return 0, nil
+		select {
+		case <-changed:
+		case <-g.leaving:
+		case <-ctx.Done():
 		}
 	}
+}
+
+// take waits once for a match; nil when none came.
+func (g *game) take(ctx context.Context) *running {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() { // told to exit while it waits
+		select {
+		case <-g.leaving:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	wait := g.cfg.AllocationWait
+	resp, err := g.agent.GetAllocationWithResponse(ctx, &agentapi.GetAllocationParams{Wait: &wait})
+	if err != nil || resp.JSON200 == nil {
+		return nil
+	}
+	m := &running{MatchContext: *resp.JSON200, everyone: make(chan struct{})}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.draining { // it was sent as the drain began
+		return nil
+	}
+	g.matches[m.MatchId] = m
+	return m
 }
 
 // hello declares level 1 with no capabilities; it waits for the agent, which may start after the game.
 func (g *game) hello(ctx context.Context) (*agentapi.HelloReply, error) {
 	sdk := "echo-game/" + contractVersion
-	h := agentapi.Hello{Contract: contractVersion, Level: 1, Sdk: &sdk}
+	h := agentapi.Hello{Contract: contractVersion, Level: 1, Sdk: &sdk, Matches: &g.cfg.Matches}
 	for {
 		resp, err := g.agent.HelloWithResponse(ctx, h)
 		switch {
@@ -184,7 +273,7 @@ func (g *game) hello(ctx context.Context) (*agentapi.HelloReply, error) {
 	}
 }
 
-// heartbeats reports the match and its player count every interval, and keeps the agent's drain and restart flags.
+// heartbeats reports the matches and their player counts every interval, and keeps the agent's drain and restart flags.
 func (g *game) heartbeats(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -196,10 +285,11 @@ func (g *game) heartbeats(ctx context.Context, every time.Duration) {
 		}
 		g.mu.Lock()
 		hb := agentapi.Heartbeat{Matches: []agentapi.MatchLoad{}} // the contract requires the list, even empty
-		if g.match != nil {
-			hb.Matches = append(hb.Matches, agentapi.MatchLoad{MatchId: g.match.MatchId, Players: len(g.players)})
-		} else if g.ending != "" { // listed until match/ended is answered, so a restarted agent keeps it
-			hb.Matches = append(hb.Matches, agentapi.MatchLoad{MatchId: g.ending, Players: 0})
+		for id, m := range g.matches {
+			hb.Matches = append(hb.Matches, agentapi.MatchLoad{MatchId: id, Players: m.in})
+		}
+		for id := range g.ending { // listed until match/ended is answered, so a restarted agent keeps it
+			hb.Matches = append(hb.Matches, agentapi.MatchLoad{MatchId: id, Players: 0})
 		}
 		g.mu.Unlock()
 		resp, err := g.agent.HeartbeatWithResponse(ctx, hb)
@@ -207,19 +297,17 @@ func (g *game) heartbeats(ctx context.Context, every time.Duration) {
 			g.cfg.Log.Warn("heartbeat", "err", err)
 			continue
 		}
-		g.mu.Lock()
-		g.draining = g.draining || resp.JSON200.Drain
-		g.restart = g.restart || resp.JSON200.Restart // acted on between matches
-		g.mu.Unlock()
+		if resp.JSON200.Drain {
+			g.change(func() { g.draining = true })
+		}
+		if resp.JSON200.Restart { // acted on between matches
+			g.exit()
+		}
 	}
 }
 
 // play runs one match and returns what the agent says to do next.
-func (g *game) play(ctx context.Context, m agentapi.MatchContext) (agentapi.MatchEndedReplyNext, error) {
-	everyone := make(chan struct{})
-	g.mu.Lock()
-	g.match, g.players, g.checking, g.everyone, g.emptied = &m, map[string]*player{}, map[string]bool{}, everyone, false
-	g.mu.Unlock()
+func (g *game) play(ctx context.Context, m *running) (agentapi.MatchEndedReplyNext, error) {
 	id := m.MatchId
 	if _, err := g.agent.ReadyWithResponse(ctx, agentapi.Ready{MatchId: &id}); err != nil {
 		return "", err
@@ -233,24 +321,26 @@ func (g *game) play(ctx context.Context, m agentapi.MatchContext) (agentapi.Matc
 	select {
 	case <-ctx.Done():
 		return "", ctx.Err()
-	case <-everyone:
+	case <-m.everyone:
 	case <-deadline.C:
 		reason = "max_duration"
 	}
 
 	g.mu.Lock()
-	admitted := len(g.players)
-	for _, p := range g.players {
-		p.send(wire.Message{Type: wire.Ended, MatchID: m.MatchId})
+	admitted := m.in
+	for key, p := range g.players {
+		if p.m == m {
+			p.send(wire.Message{Type: wire.Ended, MatchID: m.MatchId})
+			delete(g.players, key)
+		}
 	}
-	g.match, g.players, g.checking, g.ending = nil, nil, nil, m.MatchId
+	delete(g.matches, m.MatchId)
+	g.ending[m.MatchId] = true
 	g.mu.Unlock()
 	durationS := int(time.Since(m.AllocatedAt).Seconds())
 	results := map[string]any{"playersAtEnd": admitted}
 	resp, err := g.agent.MatchEndedWithResponse(ctx, agentapi.MatchEnded{MatchId: m.MatchId, Reason: reason, DurationS: &durationS, Results: &results})
-	g.mu.Lock()
-	g.ending = ""
-	g.mu.Unlock()
+	g.change(func() { delete(g.ending, m.MatchId) })
 	if err != nil {
 		return "", err
 	}
@@ -262,7 +352,7 @@ func (g *game) play(ctx context.Context, m agentapi.MatchContext) (agentapi.Matc
 }
 
 // serve reads one port's datagrams.
-func (g *game) serve(ctx context.Context, conn *net.UDPConn) {
+func (g *game) serve(ctx context.Context, conn *net.UDPConn, port int) {
 	buf := make([]byte, wire.MaxSize)
 	for {
 		n, addr, err := conn.ReadFromUDP(buf)
@@ -275,7 +365,9 @@ func (g *game) serve(ctx context.Context, conn *net.UDPConn) {
 		}
 		switch msg.Type {
 		case wire.Join:
-			go g.join(ctx, conn, addr, msg)
+			go g.join(ctx, conn, port, addr, msg)
+		case wire.Query:
+			g.query(conn, port, addr)
 		case wire.Echo:
 			g.echo(conn, addr, msg)
 		case wire.Leave:
@@ -284,13 +376,37 @@ func (g *game) serve(ctx context.Context, conn *net.UDPConn) {
 	}
 }
 
+// query answers who plays the match whose query port this is; no other match's players are named or counted.
+func (g *game) query(conn *net.UDPConn, port int, addr *net.UDPAddr) {
+	answer := wire.Message{Type: wire.Refused, Reason: wire.NoMatch}
+	g.mu.Lock()
+	for id, m := range g.matches {
+		if p, ok := m.portNamed(queryPort); ok && p == port {
+			answer = wire.Message{Type: wire.Status, MatchID: id, Data: strconv.Itoa(m.in)}
+		}
+	}
+	g.mu.Unlock()
+	_, _ = conn.WriteToUDP(wire.Encode(answer), addr)
+}
+
+// joinable is the match by its ID, nil when it is not played here or the port is another match's, or its query port.
+// g.mu is held.
+func (g *game) joinable(id string, port int) *running {
+	for other, m := range g.matches {
+		if q, ok := m.portNamed(queryPort); ok && q == port || other != id && m.has(port) {
+			return nil
+		}
+	}
+	return g.matches[id]
+}
+
 // join asks the agent whether the player's seat is good, and admits or refuses the player.
-func (g *game) join(ctx context.Context, conn *net.UDPConn, addr *net.UDPAddr, msg wire.Message) {
+func (g *game) join(ctx context.Context, conn *net.UDPConn, port int, addr *net.UDPAddr, msg wire.Message) {
 	reply := func(m wire.Message) { _, _ = conn.WriteToUDP(wire.Encode(m), addr) }
 	key := addr.String()
 	g.mu.Lock()
 	switch {
-	case g.match == nil || g.match.MatchId != msg.MatchID:
+	case g.joinable(msg.MatchID, port) == nil:
 		g.mu.Unlock()
 		reply(wire.Message{Type: wire.Refused, MatchID: msg.MatchID, Reason: wire.NoMatch})
 		return
@@ -308,11 +424,12 @@ func (g *game) join(ctx context.Context, conn *net.UDPConn, addr *net.UDPAddr, m
 	resp, err := g.agent.PlayerJoinedWithResponse(ctx, agentapi.PlayerJoined{MatchId: msg.MatchID, PlayerId: msg.PlayerID, Seat: msg.Seat})
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.match == nil || g.match.MatchId != msg.MatchID { // the match ended meanwhile
+	delete(g.checking, key)
+	m := g.matches[msg.MatchID]
+	if m == nil { // the match ended meanwhile
 		reply(wire.Message{Type: wire.Refused, MatchID: msg.MatchID, Reason: wire.NoMatch})
 		return
 	}
-	delete(g.checking, key)
 	switch {
 	case err != nil || resp.JSON200 == nil:
 		g.cfg.Log.Warn("players/joined", "err", err)
@@ -325,7 +442,8 @@ func (g *game) join(ctx context.Context, conn *net.UDPConn, addr *net.UDPAddr, m
 		g.cfg.Log.Info("player refused", "player", msg.PlayerID, "reason", reason)
 		reply(wire.Message{Type: wire.Refused, MatchID: msg.MatchID, Reason: reason})
 	default:
-		g.players[key] = &player{id: msg.PlayerID, conn: conn, addr: addr, seen: time.Now()}
+		m.in++
+		g.players[key] = &player{id: msg.PlayerID, m: m, conn: conn, addr: addr, seen: time.Now()}
 		g.cfg.Log.Info("player joined", "player", msg.PlayerID)
 		reply(wire.Message{Type: wire.Joined, MatchID: msg.MatchID})
 	}
@@ -355,16 +473,17 @@ func (g *game) leave(ctx context.Context, key, why string) {
 		return
 	}
 	delete(g.players, key)
-	matchID, everyone := g.match.MatchId, g.everyone
-	last := len(g.players) == 0 && !g.emptied
-	g.emptied = g.emptied || last
+	m := p.m
+	m.in--
+	last := m.in == 0 && !m.emptied
+	m.emptied = m.emptied || last
 	g.mu.Unlock()
 	g.cfg.Log.Info("player left", "player", p.id, "why", why)
-	if _, err := g.agent.PlayerLeftWithResponse(ctx, agentapi.PlayerLeft{MatchId: matchID, PlayerId: p.id, Reason: &why}); err != nil {
+	if _, err := g.agent.PlayerLeftWithResponse(ctx, agentapi.PlayerLeft{MatchId: m.MatchId, PlayerId: p.id, Reason: &why}); err != nil {
 		g.cfg.Log.Warn("players/left", "err", err)
 	}
 	if last { // only after players/left, so the agent hears the player leave before the match ends
-		close(everyone)
+		close(m.everyone)
 	}
 }
 

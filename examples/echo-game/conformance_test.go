@@ -14,11 +14,11 @@ import (
 )
 
 // TestPassesConformance is T07's done-when: the echo game, as an image, passes the conformance suite at level 1 with
-// its test client, on one port and on five. The images are built here, FROM scratch, running as a non-root user as
+// its test client, on one port, on five, and with two matches of two ports each. The images are built here, FROM scratch, running as a non-root user as
 // the published sample does; the suite's times are scaled down.
 func TestPassesConformance(t *testing.T) {
 	images := buildImages(t)
-	for _, ports := range []int{1, 5} {
+	for ports, each := range map[int]int{1: 1, 4: 2, 5: 1} { // 4: two matches of a game and a query port each
 		t.Run(fmt.Sprintf("%d-ports", ports), func(t *testing.T) {
 			t.Parallel()
 			o := conformance.Options{
@@ -28,6 +28,12 @@ func TestPassesConformance(t *testing.T) {
 			}
 			for p := firstPort; p < firstPort+ports; p++ {
 				o.Ports = append(o.Ports, conformance.Port{Number: p, Protocol: conformance.UDP})
+			}
+			if each > 1 {
+				o.PortsPerMatch, o.Matches = each, ports/each
+				for i := range o.Ports {
+					o.Ports[i].Name = []string{"game", "query"}[i%each]
+				}
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()

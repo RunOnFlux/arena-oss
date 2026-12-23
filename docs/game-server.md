@@ -37,6 +37,10 @@ and a TCP protocol at once; the sample serves WebTransport on UDP 7001, and WebS
   FluxArena's check of such a build gives it that many matches at once, one on each port, and it must pass (item 12): all
   are confirmed, each heartbeat lists the ones being played, each ends under its own ID and when its own time is up, the
   same process takes the next one, and every port still answers.
+- A match may have several ports, such as game and query: the build's *ports per match* groups its ports in their order, and
+  the match context lists the match's own in `ports` (contract 1.4), each with its `name`, `port`, `containerPort` and
+  `protocol`. Listen on every port of the build, and answer on each only for the match that has it now. A server holds at
+  most as many matches as it has whole groups.
 - Players never see your container port. Each deployment gets other public ports, and a player learns the one of its
   match from its assignment. The match context tells your game both: `port` (public) and `containerPort` (yours).
 - Every port must be listening soon after the container starts; the conformance suite allows 60 s.
@@ -77,7 +81,7 @@ again. `arena contract test` checks this as advice, by restarting the agent duri
 
 The match context (`GET /v1/allocation`, also written to `.arena/match.json`) holds what a match needs: `matchId`,
 `players` (each `playerId` with its `seat`, and `team`, `partyId`, `attrs` when the matchmaker set them), `port`,
-`containerPort`, `allocatedAt`, `maxDurationS`, `region`, `config` (the matchmaker's payload, as is) and `seq`, which
+`containerPort`, `ports` (contract 1.4: all the match's ports by name, the first of them `port`), `allocatedAt`, `maxDurationS`, `region`, `config` (the matchmaker's payload, as is) and `seq`, which
 grows with every allocation, so a game that resets in memory tells a new match from one it already read.
 
 **Seats after the start** (contract 1.2). A queue with late join gives seats in a running match to players who queued
@@ -150,7 +154,8 @@ bin/arena contract test --image <your image> --agent-image arena:mockagent-<vers
 ```
 
 `--ports` lists your container ports with `udp`, `tcp` or `both`. With `--matches <n>`, up to one for each port, the
-suite also gives your game that many matches at once and checks that it keeps them apart (item 12). The test client is an image of your own that joins
+suite also gives your game that many matches at once and checks that it keeps them apart (item 12). For a build with several
+ports for each match add `--ports-per-match <n>`, and name the ports: `--ports 7001/udp:game,7002/udp:query`. The test client is an image of your own that joins
 as one player (the suite runs it with a good seat and with a bad one), with `GAME_HOST`, `GAME_PORT`, `MATCH_ID`,
 `PLAYER_ID`, `SEAT` and `SLOT_CERT_SHA256` set: the sample's is
 [`examples/web-game/client`](../examples/web-game/client). `go test ./examples/web-game -run TestPassesConformance -v`

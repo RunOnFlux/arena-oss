@@ -29,6 +29,11 @@ Which types your game's assignments list, in which order and at which path, is a
 `webtransport:/play,ws:/play`. Tell us yours when you deploy ([deploy.md](deploy.md)); your game must serve each type
 listed on the port it declares.
 
+A match may have more ports than one ([game-server.md](game-server.md#ports)). `transports` is always the first one's; the
+assignment's `ports` lists each with its `name`, `host`, `port`, `protocol` and its own `transports`: those of the setting
+that the protocol can carry (`udp` and `webtransport` over UDP, `ws` and `tcp-tls` over TCP). A client never falls back
+from one port to another: it asks for a port by name.
+
 ## One port, both sides
 
 FluxOS maps every container port for TCP and for UDP. So one declared port serves a UDP transport and a TCP

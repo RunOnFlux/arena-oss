@@ -22,7 +22,9 @@ type Assignment struct {
 	Region     string      `json:"region,omitempty"`
 	Transports []Transport `json:"transports,omitempty"`
 	Seats      []Seat      `json:"seats,omitempty"`
-	ExpiresAt  time.Time   `json:"expiresAt,omitzero"`
+	// Ports are all the match's public ports; Transports are the first one's. For reads another by its name.
+	Ports     []Port    `json:"ports,omitempty"`
+	ExpiresAt time.Time `json:"expiresAt,omitzero"`
 }
 
 // Transport is one way to reach the server.
@@ -33,6 +35,15 @@ type Transport struct {
 	Port           int            `json:"port,omitempty"`
 	CertSHA256     string         `json:"certSha256,omitempty"`
 	NextCertSHA256 string         `json:"nextCertSha256,omitempty"`
+}
+
+// Port is one public port of the match, in the build's order, with the build's name and protocol (udp, tcp, both or ws).
+type Port struct {
+	Name       string      `json:"name"`
+	Host       string      `json:"host,omitempty"`
+	Port       int         `json:"port"`
+	Protocol   string      `json:"protocol,omitempty"`
+	Transports []Transport `json:"transports,omitempty"`
 }
 
 // Seat is a player's place in the match: the join token shows it to the server. It is a secret.
@@ -51,8 +62,30 @@ func (a *Assignment) Seat(playerID string) string {
 	return ""
 }
 
+// Named is the match's port of that name, such as query; false when the match has none.
+func (a *Assignment) Named(name string) (Port, bool) {
+	i := slices.IndexFunc(a.Ports, func(p Port) bool { return p.Name == name })
+	if i < 0 {
+		return Port{}, false
+	}
+	return a.Ports[i], true
+}
+
+// For is the assignment with the transports of the match's port of that name, for Dial and Join to go there. They never
+// go to another port of the match by themselves.
+func (a *Assignment) For(name string) (*Assignment, error) {
+	p, ok := a.Named(name)
+	if !ok {
+		return nil, fmt.Errorf("%w: %q", ErrNoPort, name)
+	}
+	b := *a
+	b.Transports = p.Transports
+	return &b, nil
+}
+
 // Why there is no connection.
 var (
+	ErrNoPort      = errors.New("play: the match has no port of that name")
 	ErrExpired     = errors.New("play: the assignment has expired: queue again")
 	ErrNoTransport = errors.New("play: none of the server's transports can be used")
 	ErrNoSeat      = errors.New("play: the assignment has no seat for this player")

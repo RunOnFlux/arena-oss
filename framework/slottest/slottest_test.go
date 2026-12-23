@@ -192,6 +192,10 @@ func TestIsolated(t *testing.T) {
 		t.Parallel()
 		Isolated(t, Game{Run: serve(func(_, _ *table) {}, false), Play: chase, Own: coinIn})
 	})
+	t.Run("apart-on-two-ports-each", func(t *testing.T) {
+		t.Parallel()
+		Isolated(t, Game{Run: serve(func(_, _ *table) {}, false), Play: chase, Own: coinIn, Matches: 2, Ports: []string{"game", "query"}})
+	})
 	for name, c := range map[string]struct {
 		share func(mine, first *table)
 		says  string

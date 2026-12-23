@@ -47,7 +47,7 @@ func start(t *testing.T, ports int, agentCfg mockagent.Config) *echo {
 	t.Cleanup(cancel)
 	go func() {
 		code, err := Run(ctx, Config{AgentURL: srv.URL, Ports: e.ports, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-			IdleAfter: 20 * beat, AllocationWait: 1, RetryEvery: beat})
+			IdleAfter: 20 * beat, AllocationWait: 1, RetryEvery: beat, Matches: max(1, ports/2)})
 		if err != nil && ctx.Err() == nil {
 			t.Errorf("run: %v", err)
 		}
@@ -291,6 +291,58 @@ func TestEveryPortTakesPlayers(t *testing.T) {
 		if r := p.recv(wait); r.Data != strconv.Itoa(port) {
 			t.Errorf("port %d echoed %+v", port, r)
 		}
+	}
+}
+
+// TestTwoMatchesOnTwoPortsEach (arena plan P2.11 T25): with a game and a query port per match, two matches run at once;
+// each query port answers for its own match, and no player joins on another match's port or on a query port.
+func TestTwoMatchesOnTwoPortsEach(t *testing.T) {
+	e := start(t, 4, mockagent.Config{})
+	give := func(id, player string, first int) agentapi.MatchContext {
+		m, err := e.agent.Allocate(agentapi.MatchContext{MatchId: id, MatchToken: "t", Port: e.ports[first], ContainerPort: e.ports[first], MaxDurationS: 60,
+			Players: []agentapi.Player{{PlayerId: player, Seat: mockagent.Seat(id, player)}},
+			Ports: &[]agentapi.MatchPort{{Name: "game", Port: e.ports[first], ContainerPort: e.ports[first], Protocol: agentapi.Udp},
+				{Name: "query", Port: e.ports[first+1], ContainerPort: e.ports[first+1], Protocol: agentapi.Udp}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.waitFor(t, "confirmed", confirmed(id))
+		return m
+	}
+	ask := func(port int) wire.Message {
+		p := dial(t, port)
+		p.send(wire.Message{Type: wire.Query})
+		return p.recv(wait)
+	}
+	a, b := give("a", "ann", 0), give("b", "bob", 2)
+	if r := dial(t, e.ports[2]).join(a, "ann"); r.Reason != wire.NoMatch {
+		t.Errorf("a's player on b's port: %+v", r)
+	}
+	if r := dial(t, e.ports[1]).join(a, "ann"); r.Reason != wire.NoMatch {
+		t.Errorf("a player on a query port: %+v", r)
+	}
+	ann := dial(t, e.ports[0])
+	if r := ann.join(a, "ann"); r.Type != wire.Joined {
+		t.Fatalf("ann: %+v", r)
+	}
+	if ra, rb := ask(e.ports[1]), ask(e.ports[3]); ra.MatchID != "a" || ra.Data != "1" || rb.MatchID != "b" || rb.Data != "0" {
+		t.Errorf("queries: %+v and %+v", ra, rb)
+	}
+	if r := ask(e.ports[0]); r.Type != wire.Refused {
+		t.Errorf("a query on the game's port: %+v", r)
+	}
+	bob := dial(t, e.ports[2])
+	if r := bob.join(b, "bob"); r.Type != wire.Joined {
+		t.Fatalf("bob: %+v", r)
+	}
+	ann.send(wire.Message{Type: wire.Leave})
+	e.waitFor(t, "a ended", ended("a"))
+	bob.send(wire.Message{Type: wire.Echo, Data: "still here"})
+	if r := bob.recv(wait); r.Data != "still here" || ended("b")(e.agent.Observed()) {
+		t.Errorf("b after a's end: %+v", r)
+	}
+	if r := ask(e.ports[1]); r.Type != wire.Refused {
+		t.Errorf("a's query port after its end: %+v", r)
 	}
 }
 

@@ -109,7 +109,8 @@ func (d *Docker) Start(ctx context.Context, o Options) (Started, error) {
 		launcherKey = hex.EncodeToString(k)
 	}
 	args := []string{"create", "--name", d.agent, "--hostname", "agent", "--network", d.net, "--label", label,
-		"-e", "GAME_HOST=" + d.game, "-e", "GAME_PORTS=" + strings.Join(ports, ","), "-v", d.vol + ":/game"}
+		"-e", "GAME_HOST=" + d.game, "-e", "GAME_PORTS=" + strings.Join(ports, ","),
+		"-e", "PORTS_PER_MATCH=" + strconv.Itoa(o.PortsPerMatch), "-v", d.vol + ":/game"}
 	if launcherKey != "" {
 		args = append(args, "-e", "LAUNCHER_KEY="+launcherKey)
 	}

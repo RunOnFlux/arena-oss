@@ -146,15 +146,15 @@ func TestValidate(t *testing.T) {
 func TestWildcard(t *testing.T) {
 	socks := []mockagent.Socket{{Proto: "tcp", IP: "::", Port: 7001}, {Proto: "udp", IP: "0.0.0.0", Port: 7001},
 		{Proto: "tcp", IP: "127.0.0.1", Port: 7002}, {Proto: "udp", IP: "0.0.0.0", Port: 7004}}
-	ports := []Port{{7001, Both}, {7002, TCP}, {7003, UDP}, {7004, UDP}, {7004, Both}}
+	ports := []Port{{Number: 7001, Protocol: Both}, {Number: 7002, Protocol: TCP}, {Number: 7003, Protocol: UDP}, {Number: 7004, Protocol: UDP}, {Number: 7004, Protocol: Both}}
 	missing, detail := wildcard(ports, socks)
-	if want := []Port{{7002, TCP}, {7003, UDP}, {7004, Both}}; !slices.Equal(missing, want) {
+	if want := []Port{{Number: 7002, Protocol: TCP}, {Number: 7003, Protocol: UDP}, {Number: 7004, Protocol: Both}}; !slices.Equal(missing, want) {
 		t.Errorf("missing %v, want %v (%s)", missing, want, detail)
 	}
 }
 
 func TestParsePort(t *testing.T) {
-	for in, want := range map[string]Port{"7001": {7001, UDP}, " 7002/tcp": {7002, TCP}, "7003/both": {7003, Both}} {
+	for in, want := range map[string]Port{"7001": {Number: 7001, Protocol: UDP}, " 7002/tcp": {Number: 7002, Protocol: TCP}, "7003/both": {Number: 7003, Protocol: Both}} {
 		if got, err := ParsePort(in); err != nil || got != want {
 			t.Errorf("%q: %v, %v", in, got, err)
 		}

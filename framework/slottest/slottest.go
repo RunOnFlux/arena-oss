@@ -62,6 +62,9 @@ type Game struct {
 	Own func(msg []byte) []string
 	// Match sets what else the i-th match has: its map, mode or config.
 	Match func(i int, m *agentapi.MatchContext)
+	// Ports are the names of the ports each match gets, for a build with several ports per match, such as game and query:
+	// players join on the first. One, game, by default.
+	Ports []string
 	// Matches is how many play at once (5), and Path where players connect (/play).
 	Matches int
 	Path    string
@@ -136,6 +139,9 @@ func (r *run) report(format string, args ...any) {
 
 // isolated is what crossed, or why the test could not be done.
 func isolated(ctx context.Context, dir string, g Game) []string {
+	if len(g.Ports) == 0 {
+		g.Ports = []string{"game"}
+	}
 	if g.Matches == 0 {
 		g.Matches = DefaultMatches
 	}
@@ -169,7 +175,7 @@ func (r *run) play(ctx context.Context, dir string) error {
 	}
 	srv := httptest.NewServer(r.agent.Handler())
 	defer srv.Close()
-	ports, err := freePorts(r.g.Matches)
+	ports, err := freePorts(r.g.Matches * len(r.g.Ports))
 	if err != nil {
 		return err
 	}
@@ -219,8 +225,8 @@ func (r *run) play(ctx context.Context, dir string) error {
 			}
 		}
 	}()
-	for i, port := range ports {
-		if err := r.start(ctx, i, port, &playing); err != nil {
+	for i := range r.g.Matches {
+		if err := r.start(ctx, i, ports[i*len(r.g.Ports):(i+1)*len(r.g.Ports)], &playing); err != nil {
 			return errors.Join(err, context.Cause(ctx))
 		}
 	}
@@ -251,15 +257,25 @@ func (r *run) play(ctx context.Context, dir string) error {
 	return nil
 }
 
+// ways are how a port is reached.
+func (r *run) ways(port int) []play.Transport {
+	host := "127.0.0.1:" + strconv.Itoa(port) + r.g.Path
+	return []play.Transport{{Type: transport.WebTransport, URL: "https://" + host, CertSHA256: r.agent.CertSHA256()},
+		{Type: transport.WebSocket, URL: "ws://" + host}}
+}
+
 // start gives the server the i-th match and joins its players.
-func (r *run) start(ctx context.Context, i, port int, playing *sync.WaitGroup) error {
+func (r *run) start(ctx context.Context, i int, ports []int, playing *sync.WaitGroup) error {
 	letter := string(rune('a' + i))
 	m := &match{id: "arena-match-" + letter, on: make(chan struct{})}
-	mc := agentapi.MatchContext{MatchId: m.id, MatchToken: "token-" + letter, Port: port, ContainerPort: port, MaxDurationS: int(r.g.Timeout.Seconds()) + 1}
-	host := "127.0.0.1:" + strconv.Itoa(port) + r.g.Path
-	ways := []play.Transport{{Type: transport.WebTransport, URL: "https://" + host, CertSHA256: r.agent.CertSHA256()},
-		{Type: transport.WebSocket, URL: "ws://" + host}}
+	mc := agentapi.MatchContext{MatchId: m.id, MatchToken: "token-" + letter, Port: ports[0], ContainerPort: ports[0], MaxDurationS: int(r.g.Timeout.Seconds()) + 1}
 	to := &play.Assignment{MatchID: m.id}
+	theirs := make([]agentapi.MatchPort, len(ports))
+	for n, port := range ports {
+		theirs[n] = agentapi.MatchPort{Name: r.g.Ports[n], Port: port, ContainerPort: port, Protocol: agentapi.Both}
+		to.Ports = append(to.Ports, play.Port{Name: r.g.Ports[n], Host: "127.0.0.1", Port: port, Protocol: "both", Transports: r.ways(port)})
+	}
+	mc.Ports, to.Transports = &theirs, to.Ports[0].Transports
 	for n := range perMatch {
 		id := fmt.Sprintf("arena-player-%s%d", letter, n+1)
 		seat := mockagent.Seat(m.id, id)
@@ -276,7 +292,8 @@ func (r *run) start(ctx context.Context, i, port int, playing *sync.WaitGroup) e
 	r.matches = append(r.matches, m)
 	for n, p := range m.players {
 		by := *to
-		by.Transports = ways[n%len(ways) : n%len(ways)+1] // one by each
+		way := n % len(to.Transports)
+		by.Transports = to.Transports[way : way+1] // one by each
 		c, joined, err := r.g.Join(ctx, &by, p.ID)
 		if err != nil {
 			return fmt.Errorf("%s could not join %s by %s: %w", p.ID, m.id, by.Transports[0].Type, err)

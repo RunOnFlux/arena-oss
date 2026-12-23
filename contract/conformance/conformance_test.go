@@ -85,7 +85,7 @@ func buildImages() error {
 // against them. The game serves two echo ports (TCP and UDP) and simulates its players' joins.
 func fast(level int, misbehave string) Options {
 	return Options{
-		Image: gameImage, AgentImage: agentImage, Ports: []Port{{7001, Both}, {7002, Both}},
+		Image: gameImage, AgentImage: agentImage, Ports: []Port{{Number: 7001, Protocol: Both}, {Number: 7002, Protocol: Both}},
 		Env:         []string{fmt.Sprintf("MOCKGAME_LEVEL=%d", level), "MOCKGAME_PORTS=7001,7002", "MOCKGAME_MISBEHAVE=" + misbehave},
 		PortsWithin: 20 * time.Second, HelloWithin: 5 * time.Second,
 		Heartbeat: time.Second, HeartbeatSlack: 400 * time.Millisecond,
@@ -95,7 +95,7 @@ func fast(level int, misbehave string) Options {
 
 // overClients is a game whose players join only by connecting over transport, with the mock client as test client.
 func overClients(o Options, transport string) Options {
-	o.Ports = []Port{{7001, mockwire.Protocol(transport)}}
+	o.Ports = []Port{{Number: 7001, Protocol: mockwire.Protocol(transport)}}
 	o.Env = append(o.Env, "MOCKGAME_PORTS=7001/"+transport, "MOCKGAME_JOINS=clients")
 	o.ClientImage, o.ClientEnv = clientImage, []string{"MOCKCLIENT_TRANSPORT=" + transport, "MOCKCLIENT_WITHIN=30s"}
 	// Item 4 needs a heartbeat after the bad seat's refusal, inside the match: a client container's start and its

@@ -238,7 +238,7 @@ func (s *session) matchOn(ctx context.Context, id string, port int, length time.
 		return agentapi.MatchContext{}, err
 	}
 	m, err := s.agent.Allocate(ctx, agentapi.MatchContext{
-		MatchId: id, MatchToken: "conformance", Port: port, ContainerPort: port, Map: mapName,
+		MatchId: id, MatchToken: "conformance", Port: port, ContainerPort: port, Ports: s.o.groupFrom(port), Map: mapName,
 		MaxDurationS: int(length / time.Second),
 		Players:      []agentapi.Player{{PlayerId: good, Seat: seat}, {PlayerId: bad, Seat: badSeat}},
 	})

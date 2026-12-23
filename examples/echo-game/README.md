@@ -20,9 +20,10 @@ back every datagram they send. Its test client is in `client/`.
 
 ## Ports
 
-The game listens on UDP ports 7001 to 7005. Its build declares the ones it uses: 7001 alone, or all five. Either
-way one match runs at a time and players may join on any declared port. Players never see these container ports:
-fleet maps each to a public port per deployment, and a player learns the public address from its assignment.
+The game listens on UDP ports 7001 to 7005 and plays up to five matches at once, each on a port of its own. Its build
+declares the ones it uses. With 2 ports per match, named `game` and `query`, players join on the first, and the second
+answers anyone who asks who plays that match. Players never see these container ports: fleet maps each to a public port
+per deployment, and a player learns the public address from its assignment.
 
 ## The players' protocol
 
@@ -33,9 +34,11 @@ about how players talk to a game, only that the game asks the agent about each p
 | --- | --- | --- |
 | player | `{"type":"join","matchId":"m1","playerId":"p1","seat":"<token>"}` | Join, resent until answered |
 | game | `{"type":"joined","matchId":"m1"}` | Admitted |
-| game | `{"type":"refused","reason":"bad_signature"}` | Refused: the agent's reason, `no_match` (not this match yet: try again) or `not_joined` |
+| game | `{"type":"refused","reason":"bad_signature"}` | Refused: the agent's reason, `no_match` (not this match on this port yet: try again) or `not_joined` |
 | player | `{"type":"echo","data":"..."}` | Sent back as is; also keeps the player connected (silent for 10 s is gone) |
 | player | `{"type":"leave"}` | Leaving |
+| anyone, on the query port | `{"type":"query"}` | Who plays? No seat needed |
+| game | `{"type":"status","matchId":"m1","data":"2"}` | That port's match and how many play it |
 | game | `{"type":"ended","matchId":"m1"}` | The match is over |
 
 ## The test client
@@ -57,7 +60,7 @@ from `images/sample/` (the version is `images/sample/VERSION`; a published tag n
 go test ./examples/echo-game -run TestPassesConformance -v
 ```
 
-builds the game, its client and the mock agent as images and runs the suite with one port and with five. With images
+builds the game, its client and the mock agent as images and runs the suite with one port, with five, and with two matches of two ports each. With images
 you built yourself:
 
 ```sh

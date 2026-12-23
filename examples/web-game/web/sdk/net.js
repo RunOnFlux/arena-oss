@@ -1,6 +1,6 @@
 /**
  * Why there is no connection, in `code`: `expired` (the assignment has ended: queue again), `no_usable_transport` (this
- * page can use none of the server's transports), `connect_failed`, `connection_lost`, or the server's reason for
+ * page can use none of the server's transports), `no_port` (`onPort`), `connect_failed`, `connection_lost`, or the server's reason for
  * refusing the join.
  */
 export class ConnectError extends Error {
@@ -12,6 +12,16 @@ export class ConnectError extends Error {
     }
 }
 const defaults = { timeoutMs: 4000, retryMs: 1000, tries: 10 };
+/**
+ * The assignment with the ways to the match's port of that name, for a match with several: `connect` and `join` then go
+ * there. They never go to another port of the match by themselves.
+ */
+export function onPort(assignment, name) {
+    const port = assignment.ports?.find((p) => p.name === name);
+    if (!port)
+        throw new ConnectError("no_port", `match ${assignment.matchId} has no port named ${name}`);
+    return { ...assignment, transports: port.transports ?? [] };
+}
 /** Connects by the first transport that works: WebTransport, then WebSocket. */
 export async function connect(assignment, options = {}) {
     if (assignment.expiresAt && Date.parse(assignment.expiresAt) <= Date.now()) {

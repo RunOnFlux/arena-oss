@@ -109,7 +109,7 @@ The ticket's `assignment` once it is `HOST_ASSIGNED`:
      "certSha256": "<64 hex digits>", "nextCertSha256": "<64 hex digits, around a rotation only>"},
     {"type": "ws", "url": "ws://<node ip>:<public port>/play"}
   ],
-  "ports": [{"port": <public port>, "containerPort": 7001}],
+  "ports": [{"name": "game", "host": "<node ip>", "port": <public port>, "containerPort": 7001, "transports": [...]}],
   "seats": [{"playerId": "p_...", "joinToken": "<join token>"}],
   "expiresAt": "..."
 }
@@ -117,6 +117,8 @@ The ticket's `assignment` once it is `HOST_ASSIGNED`:
 
 - `transports` are the ways to reach the match, best first ([transports.md](transports.md)): which types appear, and
   their paths, are your game's setting. Skip a type you do not know.
+- `ports` are all the match's ports by name, each with its own `transports`; `transports` above are the first one's. To
+  reach another, such as `query`: `Assignment.For("query")` in Go, `onPort(assignment, "query")` in the Web SDK.
 - `seats` holds **only this ticket's players** and each one's `joinToken`: the seat the player shows your game.
 - `expiresAt` is when the match must have ended; the join token expires with it.
 

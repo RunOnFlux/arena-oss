@@ -26,9 +26,10 @@ import (
 	"time"
 
 	"github.com/runonflux/arena-oss/contract/agentapi"
+	"github.com/runonflux/arena-oss/framework/transport"
 )
 
-const contractVersion = "1.3"
+const contractVersion = "1.4"
 
 // The defaults of Options.
 const (
@@ -95,7 +96,7 @@ type Options struct {
 	AgentURL string
 	// SDK names the server in the hello, for logs; "arena-framework/<contract>" by default.
 	SDK string
-	// Matches is how many matches the process holds at once, each on a port of its own: 1, or 5 with NewPerMatch. The
+	// Matches is how many matches the process holds at once, each on ports of its own: 1, or 5 with NewPerMatch. The
 	// agent is told, and gives no more.
 	Matches int
 	// PollWait is how long one wait for a match lasts (30 s); RetryEvery the time between tries while the agent does
@@ -114,7 +115,9 @@ type Options struct {
 	ShutdownWait time.Duration
 	// TickMs, when set, is the game's latest tick length in milliseconds, sent with each heartbeat.
 	TickMs func() float32
-	Log    *slog.Logger
+	// Listener serves the build's ports, for Match.Listener: set it in a game whose build gives each match several ports.
+	Listener *transport.Listener
+	Log      *slog.Logger
 }
 
 func def[T comparable](v *T, d T) {
@@ -172,6 +175,9 @@ type Match struct {
 	players map[string]bool
 	soFar   map[string]any // SetResults
 	lefts   sync.WaitGroup // players/left calls under way: the match is reported ended after them
+	// taken are the ports Listener took for the match; portsGone, that they were given back.
+	taken     map[int]*transport.Port
+	portsGone bool
 }
 
 // End ends the match, with a reason and what the game wants kept of it; the first call counts. An empty reason is
@@ -481,6 +487,7 @@ func (s *Slot) play(m *Match) {
 
 	s.change(func() { delete(s.matches, m.MatchId); s.ending[m.MatchId] = true })
 	s.h.MatchEnded(m, m.reason)
+	m.releasePorts()
 	m.mu.Lock() // no Leave adds a call after this
 	results := m.results
 	if results == nil {

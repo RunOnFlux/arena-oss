@@ -2,7 +2,7 @@
 // Real browsers are TestWebSDKBrowser's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { connect, join, ConnectError } from "../dist/src/index.js";
+import { connect, join, onPort, ConnectError } from "../dist/src/index.js";
 
 // socket is a WebSocket stand-in whose server answers each message with what serve returns.
 const socket = (serve, opens = true) => class {
@@ -56,6 +56,19 @@ test("WebSocket when WebTransport fails or never answers", async () => {
     const c = await connect(both, { WebTransport: transport([], ready), WebSocket: socket(() => {}), timeoutMs: 20 });
     assert.equal(c.transport, "ws");
   }
+});
+
+test("a match's other port is reached by its name, and never by itself", async () => {
+  const seen = [];
+  const WebSocket = class extends socket(() => {}, false) { constructor(u) { super(u); seen.push(u); } };
+  const two = { ...both, transports: [both.transports[2]], ports: [{ name: "game", port: 7, transports: [both.transports[2]] },
+    { name: "query", port: 8, protocol: "ws", transports: [{ type: "ws", url: "ws://1.2.3.4:8/play" }] }] };
+  await assert.rejects(connect(two, { ...none, WebSocket }), code("connect_failed"));
+  assert.deepEqual(seen, ["ws://1.2.3.4:7/play"]);
+  const c = await connect(onPort(two, "query"), { ...none, WebSocket: class extends socket(() => {}) { constructor(u) { super(u); seen.push(u); } } });
+  assert.equal(c.transport, "ws");
+  assert.equal(seen[1], "ws://1.2.3.4:8/play");
+  assert.throws(() => onPort(two, "voice"), code("no_port"));
 });
 
 test("typed errors: nothing usable, nothing connects, already over", async () => {

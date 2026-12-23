@@ -268,15 +268,14 @@ func (s *Slot) restorable(c agentapi.MatchContext) error {
 		return errors.New("no match ID or maximum duration")
 	case s.matches[c.MatchId] != nil:
 		return errors.New("saved twice")
-	case !slices.Contains(s.cfg.Ports, Port{c.Port, c.ContainerPort}):
-		return fmt.Errorf("port %d:%d is not the slot's", c.Port, c.ContainerPort)
 	case s.level0 && len(s.matches) > 0:
 		return errors.New("a level 0 game holds one match")
 	}
-	for _, m := range s.matches {
-		if m.ctx.Port == c.Port {
-			return fmt.Errorf("port %d is held by %s", c.Port, m.ctx.MatchId)
-		}
+	if err := s.checkPorts(&c); err != nil {
+		return err
+	}
+	if g, _ := s.groupOf(Port{c.Port, c.ContainerPort}); s.holder(g) != nil {
+		return fmt.Errorf("port %d is held by %s", c.Port, s.holder(g).ctx.MatchId)
 	}
 	return nil
 }

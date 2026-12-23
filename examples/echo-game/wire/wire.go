@@ -15,6 +15,10 @@ const (
 	Refused = "refused"
 	// Echo carries Data; the game sends it back to the player who sent it. Players also use it to stay connected.
 	Echo = "echo"
+	// Query asks a match's query port who plays; Status answers with the match and, in Data, how many (anyone → game →
+	// them). It needs no seat: do not answer with what only players may know.
+	Query  = "query"
+	Status = "status"
 	// Leave is a player leaving (player → game).
 	Leave = "leave"
 	// Ended tells a player the match is over (game → player).

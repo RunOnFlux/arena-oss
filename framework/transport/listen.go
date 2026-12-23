@@ -64,6 +64,7 @@ type Listener struct {
 	ports []int
 
 	mu      sync.Mutex
+	taken   map[int]*Port  // ports whose connections go to one Port instead of Accept
 	pending map[string]int // connections not yet admitted, by address
 	total   int
 	closers []func()
@@ -74,7 +75,7 @@ func Listen(o Options) (*Listener, error) { return ListenAll(o, o.Port) }
 
 // ListenAll serves several ports until Close, one for each match a server holds at once (slot.Environment.Ports), all or
 // none. They share the certificate, Accept and the limits on strangers. A player may come in on any of them: the seat
-// says which match is theirs, not the port.
+// says which match is theirs, not the port. Take gives one port's connections to one match.
 func ListenAll(o Options, ports ...int) (*Listener, error) {
 	if len(ports) == 0 {
 		return nil, errors.New("transport: no port to serve")
@@ -87,7 +88,7 @@ func ListenAll(o Options, ports ...int) (*Listener, error) {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	l := &Listener{o: o, conns: make(chan *Conn), pending: map[string]int{}}
+	l := &Listener{o: o, conns: make(chan *Conn), pending: map[string]int{}, taken: map[int]*Port{}}
 	l.ctx, l.stop = context.WithCancel(context.Background())
 	for _, port := range ports {
 		if err := l.serve(port); err != nil {
@@ -113,7 +114,7 @@ func (l *Listener) serve(port int) error {
 	l.closers = append(l.closers, func() { _ = udp.Close() })
 
 	mux := http.NewServeMux()
-	mux.HandleFunc(l.o.Path, l.webSocket)
+	mux.HandleFunc(l.o.Path, func(w http.ResponseWriter, r *http.Request) { l.webSocket(w, r, port) })
 	ws := &http.Server{Handler: mux, ReadHeaderTimeout: l.o.JoinWithin, IdleTimeout: l.o.JoinWithin, ConnContext: func(ctx context.Context, c net.Conn) context.Context {
 		if p, ok := c.(*peekedConn); ok {
 			return context.WithValue(ctx, leaveKey{}, p.leave)
@@ -123,13 +124,13 @@ func (l *Listener) serve(port int) error {
 	toHTTP := &handoff{Listener: tcp, conns: make(chan net.Conn), done: l.ctx.Done()}
 	l.closers = append(l.closers, func() { _ = ws.Close() })
 	go func() { _ = ws.Serve(toHTTP) }()
-	go l.tcp(tcp, toHTTP)
+	go l.tcp(tcp, toHTTP, port)
 
 	switch {
 	case l.o.UDP:
-		go l.udp(udp)
+		go l.udp(udp, port)
 	case l.o.Certs != nil:
-		if err := l.quic(udp); err != nil {
+		if err := l.quic(udp, port); err != nil {
 			return err
 		}
 	}
@@ -142,6 +143,63 @@ func (l *Listener) Port() int { return l.ports[0] }
 
 // Ports are the ports served, in the order asked.
 func (l *Listener) Ports() []int { return slices.Clone(l.ports) }
+
+// ErrPort is Take's error for a port that is not served, or is another's.
+var ErrPort = errors.New("transport: the port is not served, or is taken")
+
+// Port is one served port, taken for one match: its connections come to its own Accept and to no other.
+type Port struct {
+	l      *Listener
+	number int
+	conns  chan *Conn
+	done   chan struct{}
+	once   sync.Once
+}
+
+// Take gives the connections that come in on a port to the Port it answers, instead of to Accept, until Release.
+func (l *Listener) Take(port int) (*Port, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !slices.Contains(l.ports, port) || l.taken[port] != nil {
+		return nil, ErrPort
+	}
+	p := &Port{l: l, number: port, conns: make(chan *Conn), done: make(chan struct{})}
+	l.taken[port] = p
+	return p, nil
+}
+
+// Number is the container port.
+func (p *Port) Number() int { return p.number }
+
+// Accept waits for the next connection on the port, as Listener.Accept does. After Release it answers ErrClosed.
+func (p *Port) Accept(ctx context.Context) (*Conn, error) {
+	select { // released first: a connection that came for the next holder is not this one's
+	case <-p.done:
+		return nil, ErrClosed
+	default:
+	}
+	select {
+	case c := <-p.conns:
+		return c, nil
+	case <-p.done:
+		return nil, ErrClosed
+	case <-p.l.ctx.Done():
+		return nil, ErrClosed
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// Release gives the port back: those waiting in Accept stop, connections not yet accepted are dropped, and later ones go
+// to Listener.Accept or to who takes it next. Connections already accepted go on.
+func (p *Port) Release() {
+	p.once.Do(func() {
+		p.l.mu.Lock()
+		defer p.l.mu.Unlock()
+		delete(p.l.taken, p.number)
+		close(p.done)
+	})
+}
 
 // Accept waits for the next player's connection. The game reads its first message, checks the seat (slot.Join) and calls
 // Admit, or Closes it.
@@ -191,13 +249,21 @@ func (l *Listener) enter(addr net.Addr) func() {
 	})
 }
 
-// give hands a connection to Accept, and drops it when it is not admitted in time.
-func (l *Listener) give(c *Conn, leave func()) {
+// give hands a connection to Accept, or to the Accept of who took its port, and drops it when it is not admitted in time.
+func (l *Listener) give(c *Conn, port int, leave func()) {
 	deadline := time.AfterFunc(l.o.JoinWithin, func() { c.fail(ErrIdle) })
 	c.admitted = func() { deadline.Stop(); leave() }
 	context.AfterFunc(c.ctx, c.admitted)
+	conns, released := l.conns, (chan struct{})(nil)
+	l.mu.Lock()
+	if p := l.taken[port]; p != nil {
+		conns, released = p.conns, p.done
+	}
+	l.mu.Unlock()
 	select {
-	case l.conns <- c:
+	case conns <- c:
+	case <-released:
+		c.fail(ErrClosed)
 	case <-c.ctx.Done():
 	case <-l.ctx.Done():
 		c.fail(ErrClosed)
@@ -205,7 +271,7 @@ func (l *Listener) give(c *Conn, leave func()) {
 }
 
 // tcp reads each connection's first byte: TLS is a tcp-tls player, anything else goes to the WebSocket server.
-func (l *Listener) tcp(tcp net.Listener, toHTTP *handoff) {
+func (l *Listener) tcp(tcp net.Listener, toHTTP *handoff, port int) {
 	for {
 		c, err := tcp.Accept()
 		if errors.Is(err, net.ErrClosed) {
@@ -240,13 +306,13 @@ func (l *Listener) tcp(tcp net.Listener, toHTTP *handoff) {
 					_ = peeked.Close()
 					return
 				}
-				l.give(newConn(newTLSCarrier(t, l.o.Limits.MaxMessage), l.o.Limits), leave)
+				l.give(newConn(newTLSCarrier(t, l.o.Limits.MaxMessage), l.o.Limits), port, leave)
 			}
 		}()
 	}
 }
 
-func (l *Listener) webSocket(w http.ResponseWriter, r *http.Request) {
+func (l *Listener) webSocket(w http.ResponseWriter, r *http.Request, port int) {
 	// Any origin: a player is admitted by its seat, never by a cookie.
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
@@ -262,11 +328,11 @@ func (l *Listener) webSocket(w http.ResponseWriter, r *http.Request) {
 	if leave == nil {
 		leave = func() {}
 	}
-	l.give(newConn(newWSCarrier(c, addr, l.o.Limits.MaxMessage), l.o.Limits), leave)
+	l.give(newConn(newWSCarrier(c, addr, l.o.Limits.MaxMessage), l.o.Limits), port, leave)
 }
 
 // quic serves WebTransport on the UDP side. An address is made to prove itself once connections pile up.
-func (l *Listener) quic(udp net.PacketConn) error {
+func (l *Listener) quic(udp net.PacketConn, port int) error {
 	mux := http.NewServeMux()
 	wt := &webtransport.Server{
 		H3:          &http3.Server{Handler: mux},
@@ -292,7 +358,7 @@ func (l *Listener) quic(udp net.PacketConn) error {
 			_ = sess.CloseWithError(0, "no stream")
 			return
 		}
-		l.give(newConn(newWTCarrier(sess, s, l.o.Limits, nil), l.o.Limits), leave)
+		l.give(newConn(newWTCarrier(sess, s, l.o.Limits, nil), l.o.Limits), port, leave)
 	})
 	tr := &quic.Transport{Conn: udp, VerifySourceAddress: func(net.Addr) bool {
 		l.mu.Lock()
@@ -318,7 +384,7 @@ func (l *Listener) quic(udp net.PacketConn) error {
 }
 
 // udp gives each address that sends packets a connection of its own.
-func (l *Listener) udp(pc net.PacketConn) {
+func (l *Listener) udp(pc net.PacketConn, port int) {
 	var mu sync.Mutex
 	peers := map[string]*udpCarrier{}
 	buf := make([]byte, l.o.Limits.MaxMessage+1)
@@ -348,7 +414,7 @@ func (l *Listener) udp(pc net.PacketConn) {
 				close(u.over)
 			})
 			peers[key] = u
-			go l.give(newConn(u, l.o.Limits), leave)
+			go l.give(newConn(u, l.o.Limits), port, leave)
 		}
 		mu.Unlock()
 		select {

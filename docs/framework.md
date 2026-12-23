@@ -160,7 +160,7 @@ tick, a player coming back to their place, late joiners.
 
 ### Several matches at once
 
-A server made with `slot.NewPerMatch` plays up to five matches at once, each on a port of its own, and tells the platform
+A server made with `slot.NewPerMatch` plays up to five matches at once, each on a port of its own (or [several](#several-ports-for-each-match)), and tells the platform
 so. It is given fewer when its build says fewer or has fewer ports; `Options.Matches` lowers it.
 
 - **Keep a match's state in its own value**, never in a package variable or a map all matches share. A player's match is
@@ -172,6 +172,34 @@ so. It is given fewer when its build says fewer or has fewer ports; `Options.Mat
   goroutine's work to `Match.Do` too, as in `go m.Do(room.tick)`. Unlock with `defer`: a lock a panic leaves held stops
   the match's `Ended`, which is then given up on.
 - **Log with `Match.Log()`**, which names the match on each line.
+
+### Several ports for each match
+
+A build can give each match more than one port, in the build's order: ports 7001 to 7004 with 2 ports per match are two
+matches, on 7001 and 7002, and on 7003 and 7004. Name them in the build, such as `game` and `query`. Listen on all of them
+as above, set `slot.Options.Listener` to that listener, and take a match's own port where its match starts:
+
+```go
+func (r *room) queries(ctx context.Context) {
+	l, err := r.m.Listener("query")
+	if err != nil {
+		return // the build gives a match no such port, or the match is over
+	}
+	for {
+		c, err := l.Accept(ctx)
+		if err != nil {
+			return // transport.ErrClosed once the match is over
+		}
+		go r.answer(c)
+	}
+}
+```
+
+- **`Match.Listener` answers this match's port only.** No other match gets its connections, and the server's own `Accept`
+  no longer does while the match has the port.
+- **The port is no proof of who connects.** Check a player's seat with `Slot.Join` on whichever port they come in.
+- `Match.PortNamed("query")` is the port's number, for a protocol you listen for yourself.
+- In your test, `slottest.Game.Ports` names the ports of each match: `[]string{"game", "query"}`.
 
 `slot.New` with one `Handler` for the whole server is the other form (`MatchStarted`, `MatchEnded`), and plays one match
 unless `Options.Matches` says more: its state must then be kept by match ID. It does not contain panics by itself.

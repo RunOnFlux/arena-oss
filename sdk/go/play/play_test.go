@@ -54,6 +54,32 @@ func assignment(l *transport.Listener) *play.Assignment {
 
 var quick = play.Options{Timeout: 500 * time.Millisecond, Retry: time.Millisecond}
 
+// TestNamedPort (arena plan P2.11 T24, D23): a match's other port is reached by its name only: a game port that does not
+// answer is an error, not a connection to the query port.
+func TestNamedPort(t *testing.T) {
+	t.Parallel()
+	l := server(t, func(int, map[string]string) string { return "from query" })
+	up := []play.Transport{{Type: transport.WebSocket, URL: fmt.Sprintf("ws://127.0.0.1:%d/play", l.Port())}}
+	down := []play.Transport{{Type: transport.WebSocket, URL: "ws://127.0.0.1:1/play"}}
+	a := &play.Assignment{MatchID: "m1", Transports: down, Ports: []play.Port{{Name: "game", Port: 1, Transports: down},
+		{Name: "query", Host: "127.0.0.1", Port: l.Port(), Protocol: "ws", Transports: up}}}
+	if _, err := play.Dial(t.Context(), a, quick); err == nil {
+		t.Error("the game's port does not answer, and Dial went elsewhere")
+	}
+	q, err := a.For("query")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := play.Dial(t.Context(), q, quick)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	if _, err := a.For("voice"); !errors.Is(err, play.ErrNoPort) {
+		t.Errorf("a port it does not have: %v", err)
+	}
+}
+
 func TestGoClient(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
