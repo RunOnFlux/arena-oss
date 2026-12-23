@@ -17,6 +17,8 @@ Arena Contract 1.3 (arena plan P2.11): how many matches a server holds. Additive
   match only (`Match.Do`). `Match.Log` names the match on its lines, `Env().Ports` lists the server's ports, and hello
   says how many matches the game holds. A game made with `New` still holds one unless it says more.
 - **`framework/transport`:** `ListenAll` serves several ports as one listener, with one limit on strangers.
+- **`framework/slottest`** (new): `Isolated` plays several matches at once in your server, in your own tests, and fails
+  when one shows in another. `slot.EnvFrom` reads the server's environment from a test.
 
 ## v0.7.0 (2026-12-23)
 

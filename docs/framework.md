@@ -1,6 +1,6 @@
 # The Go server framework
 
-Write your game's rules; the framework does the rest of a FluxArena server. It is four packages, each usable without the
+Write your game's rules; the framework does the rest of a FluxArena server. It is five packages, each usable without the
 others:
 
 | Package | What it does | Instead of |
@@ -8,6 +8,7 @@ others:
 | [`framework/slot`](../framework/slot) | The Arena Contract at level 1: hello, heartbeats, matches, seat checks, the end of a match, drains and stops | The steps of [game-server.md](game-server.md) |
 | [`framework/transport`](../framework/transport) | Players' connections on the server's ports: WebTransport, WebSocket, TLS, or your own UDP packets | The listeners of [transports.md](transports.md) |
 | [`framework/slotcert`](../framework/slotcert) | The slot's certificate, reloaded and rotated | The rules of [transports.md](transports.md#the-slot-certificate) |
+| [`framework/slottest`](../framework/slottest) | A test that several matches in one server stay apart | Your own |
 | [`framework/netcode`](../framework/netcode) | A fixed-step ticker, clock offset, input numbers, snapshots, rewinding | Your own |
 
 It is Go only. A server in another language speaks the contract itself.
@@ -174,6 +175,39 @@ so. It is given fewer when its build says fewer or has fewer ports; `Options.Mat
 
 `slot.New` with one `Handler` for the whole server is the other form (`MatchStarted`, `MatchEnded`), and plays one match
 unless `Options.Matches` says more: its state must then be kept by match ID. It does not contain panics by itself.
+
+### Test that matches stay apart
+
+FluxArena checks what your server tells the platform, not what it tells its players: only your own test sees match A's
+state sent to match B. [`framework/slottest`](../framework/slottest) runs your server with five matches of two players
+each, over real connections, plays one to its end while the others wait, then the rest together. It fails when a message
+or a result names another match or its players, and when a match ends with another.
+
+```go compile
+package game
+
+import (
+	"context"
+	"testing"
+
+	"github.com/runonflux/arena-oss/framework/slot"
+	"github.com/runonflux/arena-oss/framework/slottest"
+)
+
+func run(ctx context.Context, env slot.Environment) error { return nil } // what your main does
+
+func TestMatchesStayApart(t *testing.T) {
+	slottest.Isolated(t, slottest.Game{
+		Run: run,
+		Play: func(p *slottest.Player, msg []byte) { // answer what the server sent, so the match ends
+			p.Send([]byte(`{"type":"move","x":1,"y":2}`))
+		},
+	})
+}
+```
+
+State that names no player, such as where the ball is, can be shared unseen: list such values with `Game.Own`, and one
+seen in two matches fails the test too.
 
 ## Messages
 
