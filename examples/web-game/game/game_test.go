@@ -6,7 +6,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http/httptest"
+	"path/filepath"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +18,8 @@ import (
 	"github.com/runonflux/arena-oss/contract/testkit"
 	"github.com/runonflux/arena-oss/contract/testkit/mockagent"
 	"github.com/runonflux/arena-oss/examples/web-game/wire"
+	"github.com/runonflux/arena-oss/framework/slot"
+	"github.com/runonflux/arena-oss/framework/slottest"
 )
 
 // The web game against the mock agent, in-process (arena plan P2.G T11): seats, the field sent to every player, a
@@ -46,7 +50,7 @@ func start(t *testing.T, agentCfg mockagent.Config, tune ...func(*Config)) *web 
 	srv := httptest.NewServer(a.Handler())
 	t.Cleanup(srv.Close)
 	w := &web{agent: a, port: freePort(t), tls: agentCfg.DataDir + "/.arena/tls", exit: make(chan int, 1)}
-	cfg := Config{AgentURL: srv.URL, Port: w.port, TLSDir: w.tls, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	cfg := Config{AgentURL: srv.URL, Ports: []int{w.port}, TLSDir: w.tls, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		TickEvery: tick, IdleAfter: 20 * beat, AllocationWait: 1, RetryEvery: beat}
 	for _, f := range tune {
 		f(&cfg)
@@ -446,5 +450,37 @@ func TestWebGame(t *testing.T) {
 		case <-time.After(wait):
 			t.Fatal("the game did not exit")
 		}
+	})
+}
+
+// TestWebGameApart plays five matches at once in one server, two players in each, and nothing of one shows in another
+// (arena plan P2.11 T11): each player sees its own match's dots, and the four matches that wait play on when the first
+// ends.
+func TestWebGameApart(t *testing.T) {
+	seen := map[string]int{} // states each player got once its match was played
+	var mu sync.Mutex
+	slottest.Isolated(t, slottest.Game{
+		Run: func(ctx context.Context, env slot.Environment) error {
+			_, err := Run(ctx, Config{AgentURL: env.AgentURL, Ports: env.Ports(), TLSDir: filepath.Join(env.Volume, ".arena", "tls"),
+				Log: slog.New(slog.DiscardHandler), TickEvery: tick, RetryEvery: beat})
+			return err
+		},
+		Wait: func(p *slottest.Player) { p.Send(wire.Encode(wire.Message{Type: wire.Ping, T: 1})) },
+		Play: func(p *slottest.Player, b []byte) {
+			m, err := wire.Decode(b)
+			if err != nil || m.Type != wire.State {
+				return
+			}
+			mu.Lock()
+			seen[p.ID]++
+			n := seen[p.ID]
+			mu.Unlock()
+			if len(m.Dots) != 2 && n == 1 {
+				t.Errorf("%s sees %d dots, want its match's 2", p.ID, len(m.Dots))
+			}
+			if n == 50 { // the match ends when both have left
+				p.Leave()
+			}
+		},
 	})
 }

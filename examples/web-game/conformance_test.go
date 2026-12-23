@@ -17,17 +17,25 @@ import (
 )
 
 // TestPassesConformance is arena plan P2.G T14's done-when: the web game, as an image, passes the conformance suite
-// at level 1 on its one port, 7001 for TCP and UDP, with its test client (client/) joining by each transport:
+// at level 1 on its ports, 7001 to 7005 for TCP and UDP, with its test client (client/) joining by each transport:
 // WebTransport and TLS on TCP (T16), both pinning the slot certificate the mock agent wrote to the game's volume, and
 // WebSocket. The images are built here, FROM scratch, running as a non-root user with the binary as the ENTRYPOINT and
-// no CMD, as images/webgame does; the suite's times are scaled down. The page subtest runs the same image as the page.
+// no CMD, as images/webgame does; the suite's times are scaled down. Over WebSocket the build asks for five matches per
+// server, so the suite gives five at once (item 12; arena plan P2.11 T11); once is enough. The page subtest runs the same image as the page.
 func TestPassesConformance(t *testing.T) {
 	images := buildImages(t)
 	for _, transport := range []string{"webtransport", "ws", "tcp-tls"} {
 		t.Run(transport, func(t *testing.T) {
+			ports, matches := []conformance.Port{{Number: 7001, Protocol: conformance.Both}}, 1
+			if transport == "ws" {
+				matches = 5
+				for n := 7002; n <= 7005; n++ {
+					ports = append(ports, conformance.Port{Number: n, Protocol: conformance.Both})
+				}
+			}
 			o := conformance.Options{
 				Image: images["game"], AgentImage: images["agent"], ClientImage: images["client"],
-				Ports:       []conformance.Port{{Number: 7001, Protocol: conformance.Both}},
+				Ports: ports, Matches: matches,
 				ClientEnv:   []string{"WEBGAME_TRANSPORT=" + transport},
 				PortsWithin: 20 * time.Second, HelloWithin: 5 * time.Second, Heartbeat: time.Second, HeartbeatSlack: 400 * time.Millisecond,
 				ConfirmWithin: 3 * time.Second, ControlWithin: 2 * time.Second, MatchLength: 10 * time.Second, ExitWithin: 5 * time.Second, // room for the test clients' start (item 4)

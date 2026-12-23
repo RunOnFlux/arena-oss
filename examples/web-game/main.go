@@ -2,8 +2,8 @@
 // from a browser, connected straight to the game server by WebTransport or WebSocket (or TLS, from native clients).
 // Package game is the server, a Contract level 1 game; wire is the players' protocol; web/ is the page (README.md).
 //
-// In a slot it runs with no flags: the agent at AGENT_URL, the container port 7001 (TCP and UDP), the slot
-// certificate in /data/.arena/tls, as user 65532. With -page it serves the page instead, and runs no game:
+// In a slot it runs with no flags: the agent at AGENT_URL, the container ports 7001 to 7005 (TCP and UDP),
+// one for each match it plays at once, the slot certificate in /data/.arena/tls, as user 65532. With -page it serves the page instead, and runs no game:
 //
 //	web-game -page :8080 -api https://api.example.com -client-key ck_... [-queue default] [-regions eu,na]
 package main
@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -21,19 +22,19 @@ import (
 	"syscall"
 
 	"github.com/runonflux/arena-oss/examples/web-game/game"
+	"github.com/runonflux/arena-oss/framework/slot"
 )
 
-// The game's container port is part of the image, as any game's is: the build declares it (Architecture › Build
-// settings), fleet maps it to a public port, and players learn that one from their assignment.
-const port = 7001
-
-// data is the game's volume, where the agent writes .arena/ (fleet's setting spec.gameData; no variable names it).
-const data = "/data"
+// ports are the game's container ports, part of the image as any game's are, one for each match it plays at once: the
+// build declares those it uses (Architecture › Build settings), fleet maps each to a public port, and players learn
+// theirs from their assignment.
+var ports = []int{7001, 7002, 7003, 7004, 7005}
 
 func main() {
-	defPort, defData := runtimeDefaults(os.Getenv)
+	defPorts, defData := runtimeDefaults(os.Getenv)
 	fs := flag.NewFlagSet("web-game", flag.ExitOnError)
-	gamePort := fs.Int("port", defPort, "the container port the game serves, on TCP (WebSocket, TLS) and UDP (WebTransport)")
+	gamePorts := portList(defPorts)
+	fs.Var(&gamePorts, "port", "the container ports the game serves, comma-separated, each on TCP (WebSocket, TLS) and UDP (WebTransport)")
 	dataDir := fs.String("data", defData, "the game's volume; the slot certificate is in its .arena/tls")
 	page := fs.String("page", "", "serve the page on this address (such as :8080) instead of running the game")
 	api := fs.String("api", "", "with -page: the FluxArena API's URL, or :<port> for the page's own host on that port")
@@ -63,7 +64,7 @@ func main() {
 			code = 1
 		}
 	} else {
-		code, err = game.Run(ctx, game.Config{AgentURL: os.Getenv("AGENT_URL"), Port: *gamePort,
+		code, err = game.Run(ctx, game.Config{AgentURL: os.Getenv("AGENT_URL"), Ports: gamePorts,
 			TLSDir: filepath.Join(*dataDir, ".arena", "tls"), Log: log})
 	}
 	stop()
@@ -73,18 +74,27 @@ func main() {
 	os.Exit(code)
 }
 
-// runtimeDefaults are the port and volume when the game runs as server code on a FluxArena runtime (arena plan P2.8
-// D10): the first of ARENA_PORTS, and the volume above ARENA_DATA_DIR (<volume>/home), where the agent writes
-// .arena/. As an image, neither is set and the game's own port and /data hold.
-func runtimeDefaults(env func(string) string) (int, string) {
-	p, d := port, data
-	if first, _, _ := strings.Cut(env("ARENA_PORTS"), ","); first != "" {
-		if n, err := strconv.Atoi(first); err == nil {
-			p = n
+// portList is the -port flag.
+type portList []int
+
+func (p *portList) String() string { return strings.Trim(fmt.Sprint([]int(*p)), "[]") }
+
+func (p *portList) Set(v string) error {
+	*p = nil
+	for s := range strings.SplitSeq(v, ",") {
+		n, err := strconv.Atoi(strings.TrimSpace(s))
+		if err != nil {
+			return fmt.Errorf("%q is no port", s)
 		}
+		*p = append(*p, n)
 	}
-	if dir := env("ARENA_DATA_DIR"); dir != "" {
-		d = filepath.Dir(dir)
-	}
-	return p, d
+	return nil
+}
+
+// runtimeDefaults are the ports and volume when the game runs as server code on a FluxArena runtime (arena plan P2.8
+// D10): those of ARENA_PORTS, and the volume above ARENA_DATA_DIR (<volume>/home), where the agent writes .arena/. As
+// an image, neither is set and the game's own ports and /data hold.
+func runtimeDefaults(env func(string) string) ([]int, string) {
+	e := slot.EnvFrom(env)
+	return e.Ports(ports...), e.Volume
 }

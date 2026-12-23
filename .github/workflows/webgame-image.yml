@@ -7,7 +7,7 @@ name: webgame images
 on:
   push:
     branches: [main]
-    paths: [images/webgame/**, examples/web-game/**, framework/**, sdk/go/**, contract/agentapi/**, contract/testkit/**, go.mod, go.sum, .github/workflows/webgame-image.yml, .github/workflows/image-publish.yml, tools/versions.env]
+    paths: [images/webgame/**, examples/web-game/**, framework/**, sdk/go/**, contract/agentapi/**, contract/controlapi/**, contract/testkit/**, contract/conformance/**, go.mod, go.sum, .github/workflows/webgame-image.yml, .github/workflows/image-publish.yml, tools/versions.env]
   workflow_dispatch:
 
 permissions:

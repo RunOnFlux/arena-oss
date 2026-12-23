@@ -20,21 +20,22 @@ uses the Web SDK, and the test client the Go SDK. Read it as a reference for you
 
 | Step | Contract call | Where |
 | --- | --- | --- |
-| Listen on port 7001, TCP and UDP, on `0.0.0.0` | none: the agent and players come from outside the container | `Run`, by `framework/transport` |
-| Declare level 1 to the agent at `AGENT_URL` | `POST /v1/hello` | `framework/slot` |
+| Listen on ports 7001 to 7005, TCP and UDP, on `0.0.0.0` | none: the agent and players come from outside the container | `Run`, by `framework/transport` |
+| Declare level 1, and that it holds five matches, to the agent at `AGENT_URL` | `POST /v1/hello` | `framework/slot` |
 | Report liveness and the player count; obey drain and restart | `POST /v1/heartbeat` | `framework/slot` |
-| Report ready, wait for a match, confirm it | `POST /v1/ready`, `GET /v1/allocation` | `framework/slot`; the game's `MatchStarted` |
+| Report ready, wait for a match, confirm it | `POST /v1/ready`, `GET /v1/allocation` | `framework/slot`; `newRoom`, which makes the match its own room |
 | Admit a player only with a seat the agent accepts | `POST /v1/players/joined` | `join` |
 | Move the dots and send the field 20 times a second | none | `step` |
 | Report a player who hung up or went silent for 10 s | `POST /v1/players/left` | `session`, `leave` |
 | Tell the players of a late joiner or a rejoin (contract 1.2), and give a rejoining player their dot back | `GET /v1/match/seats` | `SeatGiven`, `join` |
-| End the match when everyone left, or by `maxDurationS` after `allocatedAt` | `POST /v1/match/ended` | `leave`; `framework/slot` for the longest time; the game's `MatchEnded` |
+| End the match when everyone left, or by `maxDurationS` after `allocatedAt` | `POST /v1/match/ended` | `leave`; `framework/slot` for the longest time; the room's `Ended` |
 | Take the next match in memory (`reset`), or exit with code 0 (`exit`, `restart`) | the reply to `match/ended` | `framework/slot` |
 
 ## Ports
 
-One container port, 7001. FluxOS publishes every container port for TCP and for UDP, so the game serves every
-transport on it:
+Five container ports, 7001 to 7005, one for each match the server can hold at once (arena plan P2.11). A server with
+fewer, by its build's settings, listens on all five and is given matches on its own. FluxOS publishes every container
+port for TCP and for UDP, so the game serves every transport on each:
 
 | Transport | Side | URL a player connects to |
 | --- | --- | --- |
@@ -45,7 +46,7 @@ transport on it:
 WebSocket and TLS share the TCP side: the game reads each connection's first byte, and a TLS handshake record
 (`0x16`) is TLS while anything else (`GET /play ...`) goes to the WebSocket server (`framework/transport`).
 
-Players never see 7001: fleet maps it to a public port per deployment, and a player learns the URLs and the hashes from
+Players never see 7001: fleet maps each port to a public port per deployment, and a player learns the URLs and the hashes from
 its assignment. The game accepts any `Origin`: it sets no cookie and trusts no browser credential, and admits a player
 only with a seat the agent accepts.
 
@@ -141,11 +142,12 @@ go test ./examples/web-game/...
 | Test | What |
 | --- | --- |
 | `TestWebGame/*` | Seats, the field to every player, a leave, a silent player, the end at `maxDurationS`, the next match, a reconnect, a late seat and a rejoin (contract 1.2), exit |
+| `TestWebGameApart` | Five matches at once stay apart: no player gets another match's dots, and one that ends leaves the others playing (`framework/slottest`) |
 | `TestWebGameTransports/*` | Go clients pinning the hash play over WebTransport, and over TLS on TCP, each with one over WebSocket in the same match; a wrong hash does not connect |
 | `TestCertRotation` | A certificate that appears after the start, the next one served only after its wait, the promoted one |
 | `TestPageServes` | The page, its script and `config.json` |
-| `TestRuntimeDefaults` | As server code on a runtime (arena plan P2.8 D10), the port is the first of `ARENA_PORTS` and the volume the folder above `ARENA_DATA_DIR`; as an image, `7001` and `/data` |
-| `TestPassesConformance` | The game as an image passes the conformance suite at level 1 on `7001/both`, its test client joining by WebTransport, by WebSocket and by TLS on TCP; the same image serves the page given `-page` and its flags as arguments (needs Docker) |
+| `TestRuntimeDefaults` | As server code on a runtime (arena plan P2.8 D10), the ports are those of `ARENA_PORTS` and the volume the folder above `ARENA_DATA_DIR`; as an image, `7001` to `7005` and `/data` |
+| `TestPassesConformance` | The game as an image passes the conformance suite at level 1, its test client joining by WebTransport, by WebSocket and by TLS on TCP, once with five matches at a time on five ports; the same image serves the page given `-page` and its flags as arguments (needs Docker) |
 
 ## The image
 
@@ -157,8 +159,8 @@ arguments only, none for the game server on a slot, or `-page :8080 -api <api> -
 
 ```sh
 make build image-webgame image-mockagent
-bin/arena contract test --image arena:webgame-0.2.0 --agent-image arena:mockagent-<version> --ports 7001/both \
-  --client-image arena:webgame-client-0.2.0 [--client-env WEBGAME_TRANSPORT=ws|tcp-tls]
+bin/arena contract test --image arena:webgame-0.4.0 --agent-image arena:mockagent-<version> \
+  --ports 7001/both,7002/both,7003/both,7004/both,7005/both --matches 5 --client-image arena:webgame-client-0.4.0 [--client-env WEBGAME_TRANSPORT=ws|tcp-tls]
 ```
 
 The test client reads `GAME_HOST`, `GAME_PORT`, `MATCH_ID`, `PLAYER_ID`, `SEAT` and `SLOT_CERT_SHA256` from the
