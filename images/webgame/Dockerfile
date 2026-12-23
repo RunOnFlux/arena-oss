@@ -20,6 +20,8 @@ COPY contract/agentapi/ contract/agentapi/
 COPY contract/controlapi/ contract/controlapi/
 COPY contract/testkit/ contract/testkit/
 COPY contract/conformance/ contract/conformance/
+COPY framework/ framework/
+COPY sdk/go/ sdk/go/
 COPY examples/web-game/ examples/web-game/
 # TestPassesConformance needs Docker; the game's other tests run here, against the in-process mock agent.
 RUN CGO_ENABLED=0 GOTOOLCHAIN=local go test -skip TestPassesConformance ./examples/web-game/... \
