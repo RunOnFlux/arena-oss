@@ -5,7 +5,7 @@ name: agent image
 on:
   push:
     branches: [main]
-    paths: [images/agent/**, agent/**, contract/agentapi/**, contract/controlapi/**, contract/testkit/**, go.mod, go.sum, .github/workflows/agent-image.yml, .github/workflows/image-publish.yml, tools/versions.env]
+    paths: [images/agent/**, agent/**, contract/agentapi/**, contract/controlapi/**, contract/testkit/**, contract/conformance/**, launcher/api/**, launcher/bundle/**, go.mod, go.sum, .github/workflows/agent-image.yml, .github/workflows/image-publish.yml, tools/versions.env]
   workflow_dispatch:
 
 permissions:

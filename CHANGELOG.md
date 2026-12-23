@@ -8,6 +8,8 @@ Earlier versions are described by their tags' commits.
 Arena Contract 1.3 (arena plan P2.11): how many matches a server holds. Additive: a game that speaks contract 1.0 to
 1.2 runs unchanged, and an agent before it ignores the new field.
 
+Images: the agent 0.10.0, the mock agent 0.4.0 (contract 1.3) and the sample web game 0.4.0 with its test client.
+
 - **Contract 1.3, `matches` in hello.** The most matches your process runs at once; optional, and no limit without it.
 - **Agent:** a slot takes no more matches than the lowest of its ports, its build's matches per server and hello's
   `matches`, and one at level 0; one more is refused as `full`, and a full slot announces no free port. Before, only
