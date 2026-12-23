@@ -17,6 +17,7 @@ Arena Contract 1.3 (arena plan P2.11): how many matches a server holds. Additive
   game's hello: the agent restarted the game in the middle of its check. A test match is also timed from when the game
   could take it, not from the first try, and the heartbeats of the process before a restart the check asked for no
   longer count.
+- **Agent, build check:** a check its slot's settings no longer ask for, while it runs, has no say: its outcome is dropped.
 - **Conformance, item 12:** a build with several matches per server is given them all at once and must keep them apart.
   Not checked for a build with one. `arena contract test --matches <n>` runs it on your machine, and the check's
   report says how many matches the game's hello gave.

@@ -57,6 +57,7 @@ type checkRun struct {
 type testNode struct {
 	mu      sync.Mutex
 	running string // the check ID running now
+	asked   string // the check ID the applied config asks for, "" for none
 	key     *ecdsa.PrivateKey
 	kid     string
 	jwk     json.RawMessage
@@ -115,6 +116,9 @@ func (a *Agent) checkDue(sc *natsapi.SlotConfig) bool {
 // and whose report was not acknowledged is reported again.
 func (a *Agent) maybeCheck(ctx context.Context, nc *nats.Conn, sc *natsapi.SlotConfig) {
 	c := sc.GetCheck()
+	a.test.mu.Lock()
+	a.test.asked = c.GetCheckId()
+	a.test.mu.Unlock()
 	if c == nil {
 		a.stopRecording()
 		a.slot.Testing(false)
@@ -157,6 +161,15 @@ func (a *Agent) maybeCheck(ctx context.Context, nc *nats.Conn, sc *natsapi.SlotC
 				// check (D18), whose suite then met a draining slot. Its outcome says nothing of the build; the
 				// redeployed agent runs it.
 				a.cfg.Log.Info("slot drained during its check; the check is left to the next agent", "check", id)
+				return
+			}
+			a.test.mu.Lock()
+			asked := a.test.asked == id
+			a.test.mu.Unlock()
+			if !asked {
+				// The slot's config no longer asks for it: the slot may have matches since, which its outcome and the
+				// restart after it must not touch.
+				a.cfg.Log.Info("the build's check is no longer asked for; its outcome is dropped", "check", id)
 				return
 			}
 			if err != nil {

@@ -142,6 +142,28 @@ func TestAgentTestNode(t *testing.T) {
 			t.Fatalf("%d reports from a check its slot drained during", n.reports())
 		}
 	})
+	t.Run("no-longer-asked-for", func(t *testing.T) {
+		t.Parallel()
+		n := newTestNode(t, mockgame.Misbehaviour{NoConfirm: true}, 0) // its check would fail
+		for !n.checkRunning() {
+			time.Sleep(10 * time.Millisecond)
+		}
+		n.mu.Lock()
+		n.sc.Version, n.sc.Check = "v2", nil
+		n.mu.Unlock()
+		if e := control(t, n.nc, &natsapi.Control{Command: &natsapi.Control_ConfigChanged_{ConfigChanged: &natsapi.Control_ConfigChanged{}}}); e != "" {
+			t.Fatal(e)
+		}
+		for deadline := time.Now().Add(2 * time.Minute); n.checkRunning(); {
+			if time.Now().After(deadline) {
+				t.Fatal("the check never ended")
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if n.reports() != 0 || n.a.Slot().IsTesting() {
+			t.Fatalf("%d reports, held %v, from a check its slot is no longer asked for", n.reports(), n.a.Slot().IsTesting())
+		}
+	})
 	// A build with several matches per server is checked with that many at once (arena plan P2.11 T07).
 	t.Run("several-matches", func(t *testing.T) {
 		t.Parallel()
