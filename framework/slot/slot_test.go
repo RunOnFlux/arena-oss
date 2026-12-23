@@ -66,7 +66,7 @@ type rig struct {
 	done  chan error
 }
 
-func newRig(t *testing.T, cfg mockagent.Config, edit func(*slot.Options)) *rig {
+func newRig(t *testing.T, cfg mockagent.Config, edit func(*slot.Options), made ...func(slot.Options, *game) *slot.Slot) *rig {
 	t.Helper()
 	if cfg.HeartbeatMs == 0 {
 		cfg.HeartbeatMs = 20
@@ -87,6 +87,9 @@ func newRig(t *testing.T, cfg mockagent.Config, edit func(*slot.Options)) *rig {
 		edit(&o)
 	}
 	r.s = slot.New(o, r.g)
+	for _, f := range made {
+		r.s = f(o, r.g)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r.stop = cancel
 	go func() { r.done <- r.s.Run(ctx) }()

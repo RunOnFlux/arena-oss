@@ -3,6 +3,7 @@ package slot
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -36,6 +37,14 @@ func environment(get func(string) string) Environment {
 func (e Environment) Port(own int) int {
 	if len(e.ports) > 0 {
 		return e.ports[0]
+	}
+	return own
+}
+
+// Ports are all the ports a runtime gives the game, or own in an image: one for each match it holds at once.
+func (e Environment) Ports(own ...int) []int {
+	if len(e.ports) > 0 {
+		return slices.Clone(e.ports)
 	}
 	return own
 }

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -34,7 +35,8 @@ const tlsRecord = 0x16
 
 // Options say what a port serves; zero values take the defaults.
 type Options struct {
-	// Port is the container port, served on every interface: players and the agent come from outside.
+	// Port is the container port, served on every interface: players and the agent come from outside. ListenAll has its
+	// ports beside the options.
 	Port int
 	// Path is where WebSocket and WebTransport connect (/play).
 	Path string
@@ -48,18 +50,18 @@ type Options struct {
 	// JoinWithin is how long a connection may take to be admitted (Conn.Admit) before it is dropped (10 s).
 	JoinWithin time.Duration
 	// MaxPending is how many connections not yet admitted are held (256), MaxPendingPerAddr how many of them from one
-	// address (32). Past either, new ones are refused; admitted players are untouched.
+	// address (32), over all the ports together. Past either, new ones are refused; admitted players are untouched.
 	MaxPending, MaxPendingPerAddr int
 	Log                           *slog.Logger
 }
 
-// Listener is a port being served.
+// Listener is a port being served, or several.
 type Listener struct {
 	o     Options
 	conns chan *Conn
 	ctx   context.Context //nolint:containedctx // the listener's own life
 	stop  context.CancelFunc
-	port  int
+	ports []int
 
 	mu      sync.Mutex
 	pending map[string]int // connections not yet admitted, by address
@@ -68,7 +70,15 @@ type Listener struct {
 }
 
 // Listen serves the port until Close.
-func Listen(o Options) (*Listener, error) {
+func Listen(o Options) (*Listener, error) { return ListenAll(o, o.Port) }
+
+// ListenAll serves several ports until Close, one for each match a server holds at once (slot.Environment.Ports), all or
+// none. They share the certificate, Accept and the limits on strangers. A player may come in on any of them: the seat
+// says which match is theirs, not the port.
+func ListenAll(o Options, ports ...int) (*Listener, error) {
+	if len(ports) == 0 {
+		return nil, errors.New("transport: no port to serve")
+	}
 	def(&o.Path, DefaultPath)
 	def(&o.JoinWithin, DefaultJoinWithin)
 	def(&o.MaxPending, DefaultMaxPending)
@@ -79,23 +89,32 @@ func Listen(o Options) (*Listener, error) {
 	}
 	l := &Listener{o: o, conns: make(chan *Conn), pending: map[string]int{}}
 	l.ctx, l.stop = context.WithCancel(context.Background())
-
-	tcp, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(o.Port)))
-	if err != nil {
-		return nil, err
+	for _, port := range ports {
+		if err := l.serve(port); err != nil {
+			l.Close()
+			return nil, err
+		}
 	}
-	l.port = tcp.Addr().(*net.TCPAddr).Port
-	l.closers = append(l.closers, func() { _ = tcp.Close() })
-	udp, err := net.ListenPacket("udp", net.JoinHostPort("", strconv.Itoa(l.port)))
+	return l, nil
+}
+
+// serve adds a port, on TCP and UDP.
+func (l *Listener) serve(port int) error {
+	tcp, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(port)))
 	if err != nil {
-		l.Close()
-		return nil, err
+		return err
+	}
+	port = tcp.Addr().(*net.TCPAddr).Port
+	l.closers = append(l.closers, func() { _ = tcp.Close() })
+	udp, err := net.ListenPacket("udp", net.JoinHostPort("", strconv.Itoa(port)))
+	if err != nil {
+		return err
 	}
 	l.closers = append(l.closers, func() { _ = udp.Close() })
 
 	mux := http.NewServeMux()
-	mux.HandleFunc(o.Path, l.webSocket)
-	ws := &http.Server{Handler: mux, ReadHeaderTimeout: o.JoinWithin, IdleTimeout: o.JoinWithin, ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+	mux.HandleFunc(l.o.Path, l.webSocket)
+	ws := &http.Server{Handler: mux, ReadHeaderTimeout: l.o.JoinWithin, IdleTimeout: l.o.JoinWithin, ConnContext: func(ctx context.Context, c net.Conn) context.Context {
 		if p, ok := c.(*peekedConn); ok {
 			return context.WithValue(ctx, leaveKey{}, p.leave)
 		}
@@ -107,19 +126,22 @@ func Listen(o Options) (*Listener, error) {
 	go l.tcp(tcp, toHTTP)
 
 	switch {
-	case o.UDP:
+	case l.o.UDP:
 		go l.udp(udp)
-	case o.Certs != nil:
+	case l.o.Certs != nil:
 		if err := l.quic(udp); err != nil {
-			l.Close()
-			return nil, err
+			return err
 		}
 	}
-	return l, nil
+	l.ports = append(l.ports, port)
+	return nil
 }
 
-// Port is the port served: the one asked for, or the one the system chose for 0.
-func (l *Listener) Port() int { return l.port }
+// Port is the port served: the one asked for, or the one the system chose for 0. Of several, the first.
+func (l *Listener) Port() int { return l.ports[0] }
+
+// Ports are the ports served, in the order asked.
+func (l *Listener) Ports() []int { return slices.Clone(l.ports) }
 
 // Accept waits for the next player's connection. The game reads its first message, checks the seat (slot.Join) and calls
 // Admit, or Closes it.

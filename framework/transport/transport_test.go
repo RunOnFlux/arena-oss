@@ -252,6 +252,72 @@ func TestTransportLimits(t *testing.T) {
 	})
 }
 
+// TestListenAll (arena plan P2.11 T05, D7): one listener on several ports, with one Accept and one allowance for
+// strangers.
+func TestListenAll(t *testing.T) {
+	t.Parallel()
+	cs, pin := certs(t)
+	l, err := ListenAll(Options{Certs: cs, MaxPendingPerAddr: 3}, 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(l.Close)
+	ports := l.Ports()
+	if len(ports) != 3 || ports[0] == ports[1] || ports[1] == ports[2] || l.Port() != ports[0] {
+		t.Fatalf("ports %v, first %d", ports, l.Port())
+	}
+	on := func(port int, typ Type) Target {
+		return target(&Listener{ports: []int{port}}, typ, pin)
+	}
+	for _, p := range ports {
+		for _, typ := range []Type{WebTransport, WebSocket, TCPTLS} {
+			_, server := pair(t, l, on(p, typ), Limits{})
+			server.Admit()
+		}
+	}
+	for _, p := range ports { // three strangers, one on each port, are all one address may have
+		pair(t, l, on(p, WebSocket), Limits{})
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	for _, p := range ports {
+		if c, err := Dial(ctx, on(p, WebSocket), Limits{}); err == nil {
+			c.Close()
+			t.Errorf("port %d took a fourth stranger", p)
+		}
+	}
+
+	if _, err := ListenAll(Options{}, 0, ports[1]); err == nil {
+		t.Error("a port in use was served")
+	}
+	if _, err := ListenAll(Options{}); err == nil {
+		t.Error("no port was served")
+	}
+}
+
+// TestTransportLastWords: a peer's last message is still there to read after it hung up and Send is refused.
+func TestTransportLastWords(t *testing.T) {
+	t.Parallel()
+	cs, pin := certs(t)
+	l := listen(t, Options{Certs: cs})
+	for _, typ := range []Type{WebTransport, WebSocket, TCPTLS} {
+		client, server := pair(t, l, target(l, typ, pin), Limits{})
+		_ = server.Send([]byte("state"))
+		_ = server.Send([]byte("result"))
+		server.Close()
+		for end := time.Now().Add(wait); client.Send([]byte("move")) == nil; time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%s: Send is never refused", typ)
+			}
+		}
+		for _, want := range []string{"state", "result"} {
+			if got := next(t, client); string(got.Data) != want {
+				t.Errorf("%s: got %q, not %q", typ, got.Data, want)
+			}
+		}
+	}
+}
+
 // stuck is a peer that accepts nothing until freed.
 type stuck struct {
 	udpCarrier

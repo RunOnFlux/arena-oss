@@ -6,7 +6,7 @@ others:
 | Package | What it does | Instead of |
 | --- | --- | --- |
 | [`framework/slot`](../framework/slot) | The Arena Contract at level 1: hello, heartbeats, matches, seat checks, the end of a match, drains and stops | The steps of [game-server.md](game-server.md) |
-| [`framework/transport`](../framework/transport) | Players' connections on one port: WebTransport, WebSocket, TLS, or your own UDP packets | The listeners of [transports.md](transports.md) |
+| [`framework/transport`](../framework/transport) | Players' connections on the server's ports: WebTransport, WebSocket, TLS, or your own UDP packets | The listeners of [transports.md](transports.md) |
 | [`framework/slotcert`](../framework/slotcert) | The slot's certificate, reloaded and rotated | The rules of [transports.md](transports.md#the-slot-certificate) |
 | [`framework/netcode`](../framework/netcode) | A fixed-step ticker, clock offset, input numbers, snapshots, rewinding | Your own |
 
@@ -14,7 +14,8 @@ It is Go only. A server in another language speaks the contract itself.
 
 ## A server in one file
 
-Every player's message goes to every player, until they have all left. It reads the port and folder FluxArena's Go
+Every player's message goes to every player of the match, until they have all left. The server plays five matches at
+once, each a `room` of its own. It reads the ports and folder FluxArena's Go
 runtime gives it, so `arena deploy --upload` takes it as it is ([deploy.md](deploy.md)).
 
 ```go compile
@@ -35,27 +36,70 @@ import (
 	"github.com/runonflux/arena-oss/framework/transport"
 )
 
-type game struct {
+// room is one match.
+type room struct {
+	m       *slot.Match
 	mu      sync.Mutex
 	players map[string]*transport.Conn
 }
 
-func (g *game) MatchStarted(m *slot.Match) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.players = map[string]*transport.Conn{}
+func newRoom(m *slot.Match) slot.MatchHandler {
+	return &room{m: m, players: map[string]*transport.Conn{}}
 }
 
-func (g *game) MatchEnded(m *slot.Match, reason string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	for _, c := range g.players {
+// Ended comes when the match is over, for any reason.
+func (r *room) Ended(reason string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, c := range r.players {
 		_ = c.Send([]byte(`{"type":"ended"}`))
 		c.Close()
 	}
 }
 
-func (g *game) session(ctx context.Context, s *slot.Slot, c *transport.Conn) {
+// play is a player's visit, from the join to the last message.
+func (r *room) play(ctx context.Context, id string, c *transport.Conn) {
+	r.enter(id, c)
+	defer r.leave(id, c)
+	for {
+		msg, err := c.Receive(ctx)
+		if err != nil {
+			return
+		}
+		r.tell(msg.Data)
+	}
+}
+
+func (r *room) enter(id string, c *transport.Conn) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.players[id] = c
+	_ = c.Send([]byte(`{"type":"joined"}`))
+}
+
+func (r *room) tell(data []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, p := range r.players {
+		_ = p.Send(data)
+	}
+}
+
+func (r *room) leave(id string, c *transport.Conn) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.players[id] != c { // back on a new connection
+		return
+	}
+	delete(r.players, id)
+	r.m.Leave(id, "")
+	if len(r.players) == 0 {
+		r.m.End("", nil)
+	}
+}
+
+// session is a new connection: it finds its match by the seat.
+func session(ctx context.Context, s *slot.Slot, c *transport.Conn) {
 	defer c.Close()
 	first, err := c.Receive(ctx)
 	if err != nil {
@@ -69,40 +113,17 @@ func (g *game) session(ctx context.Context, s *slot.Slot, c *transport.Conn) {
 		return
 	}
 	c.Admit()
-	_ = c.Send([]byte(`{"type":"joined"}`))
-	g.mu.Lock()
-	g.players[join.PlayerID] = c
-	g.mu.Unlock()
-	for {
-		msg, err := c.Receive(ctx)
-		g.mu.Lock()
-		if err != nil {
-			if g.players[join.PlayerID] == c { // not back on a new connection
-				delete(g.players, join.PlayerID)
-				m.Leave(join.PlayerID, "")
-			}
-			if len(g.players) == 0 {
-				m.End("", nil)
-			}
-			g.mu.Unlock()
-			return
-		}
-		for _, p := range g.players {
-			_ = p.Send(msg.Data)
-		}
-		g.mu.Unlock()
-	}
+	m.Do(func() { m.Handler().(*room).play(ctx, join.PlayerID, c) }) // a panic ends this match only
 }
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	env := slot.Env()
-	g := &game{}
-	s := slot.New(slot.Options{AgentURL: env.AgentURL}, g)
+	s := slot.NewPerMatch(slot.Options{AgentURL: env.AgentURL}, newRoom)
 	certs := slotcert.New(slotcert.Options{Dir: filepath.Join(env.Volume, ".arena", "tls")})
 	go certs.Watch(ctx)
-	l, err := transport.Listen(transport.Options{Port: env.Port(7001), Certs: certs})
+	l, err := transport.ListenAll(transport.Options{Certs: certs}, env.Ports(7001, 7002, 7003, 7004, 7005)...)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -112,7 +133,7 @@ func main() {
 			if err != nil {
 				return
 			}
-			go g.session(context.Background(), s, c)
+			go session(context.Background(), s, c)
 		}
 	}()
 	if err := s.Run(ctx); err != nil {
@@ -127,15 +148,32 @@ tick, a player coming back to their place, late joiners.
 
 ## Matches
 
-- `MatchStarted`, then `MatchEnded`, for each match. End one with `Match.End(reason, results)`; the framework ends it
+- `NewPerMatch` calls your function for each match, and `Ended` on what it made once the match is over. End one with `Match.End(reason, results)`; the framework ends it
   itself at its longest time (`max_duration`) or when the server is stopped (`server_shutdown`). `Match.SetResults` keeps
   results for those ends.
 - **Call `Slot.Join` before a player plays.** Its error is why not: tell the player, and hang up. When the seat can't be
   checked the player is refused, never let in.
 - Call `Match.Leave` when a player is gone, unless they are back on a new connection.
 - `Slot.Run` returns nil when the process should exit: exit with code 0. Another code counts as a crash.
-- Optional: `SeatGiven` hears of late joiners and returning players, `MatchEnding` of the longest time coming near.
-- `Options.Matches` above 1 holds several matches at once: match state must then be kept by match ID.
+- Optional methods: `SeatGiven` hears of late joiners and returning players, `Ending` of the longest time coming near.
+
+### Several matches at once
+
+A server made with `slot.NewPerMatch` plays up to five matches at once, each on a port of its own, and tells the platform
+so. It is given fewer when its build says fewer or has fewer ports; `Options.Matches` lowers it.
+
+- **Keep a match's state in its own value**, never in a package variable or a map all matches share. A player's match is
+  `Match.Handler()`, after `Slot.Join`.
+- **Serve every port**: `transport.ListenAll` with `Env().Ports(...)`, the ports your build declares. A player may come in
+  on any of them; the seat says which match is theirs.
+- **A panic ends its match only**, with the reason `crashed`, when it comes in a call from the framework or inside
+  `Match.Do`. Go ends the whole process, and every match, for a panic in a goroutine you start yourself: give such a
+  goroutine's work to `Match.Do` too, as in `go m.Do(room.tick)`. Unlock with `defer`: a lock a panic leaves held stops
+  the match's `Ended`, which is then given up on.
+- **Log with `Match.Log()`**, which names the match on each line.
+
+`slot.New` with one `Handler` for the whole server is the other form (`MatchStarted`, `MatchEnded`), and plays one match
+unless `Options.Matches` says more: its state must then be kept by match ID. It does not contain panics by itself.
 
 ## Messages
 
@@ -147,6 +185,10 @@ tick, a player coming back to their place, late joiners.
 
 On WebTransport and TLS a message is one line, so it can't hold a line break: JSON never does. The page must read
 datagrams itself to use `SendUnreliable` over WebTransport: the Web SDK's connection reads the stream.
+
+**Keep receiving when `Send` is refused.** `Send` fails as soon as the other side hung up, but what it sent before, such
+as a match's result, is still to be read: call `Receive` until it returns an error. `Receive` gives the waiting messages
+first, then the error.
 
 `transport.Options` and `transport.Limits` bound what strangers can do: connections that never join, message size,
 silence, a slow reader. The defaults suit a small web game.

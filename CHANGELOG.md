@@ -13,6 +13,10 @@ Arena Contract 1.3 (arena plan P2.11): how many matches a server holds. Additive
   `matches`, and one at level 0; one more is refused as `full`, and a full slot announces no free port. Before, only
   the ports limited it, so a build with several ports and one match per server could be given several. Kept across an
   agent restart. Builds with one port behave as before.
+- **`framework/slot`:** `NewPerMatch` makes one value for each match and holds five at once; a panic in one ends that
+  match only (`Match.Do`). `Match.Log` names the match on its lines, `Env().Ports` lists the server's ports, and hello
+  says how many matches the game holds. A game made with `New` still holds one unless it says more.
+- **`framework/transport`:** `ListenAll` serves several ports as one listener, with one limit on strangers.
 
 ## v0.7.0 (2026-12-23)
 

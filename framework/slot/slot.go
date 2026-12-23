@@ -28,7 +28,7 @@ import (
 	"github.com/runonflux/arena-oss/contract/agentapi"
 )
 
-const contractVersion = "1.2"
+const contractVersion = "1.3"
 
 // The defaults of Options.
 const (
@@ -95,7 +95,8 @@ type Options struct {
 	AgentURL string
 	// SDK names the server in the hello, for logs; "arena-framework/<contract>" by default.
 	SDK string
-	// Matches is how many matches the process holds at once (1), each on a port of its own.
+	// Matches is how many matches the process holds at once, each on a port of its own: 1, or 5 with NewPerMatch. The
+	// agent is told, and gives no more.
 	Matches int
 	// PollWait is how long one wait for a match lasts (30 s); RetryEvery the time between tries while the agent does
 	// not answer (1 s).
@@ -158,6 +159,7 @@ func New(o Options, h Handler) *Slot {
 type Match struct {
 	agentapi.MatchContext
 	s *Slot
+	h MatchHandler // with NewPerMatch
 	// base outlives the match's players: calls about it are made under it.
 	base context.Context //nolint:containedctx // the slot's, ended when its process stops
 
@@ -358,7 +360,7 @@ func (s *Slot) free(ctx context.Context) bool {
 // hello declares level 1; the agent may start after the game, so it is waited for.
 func (s *Slot) hello(ctx context.Context) (*agentapi.HelloReply, error) {
 	for {
-		resp, err := s.agent.HelloWithResponse(ctx, agentapi.Hello{Contract: contractVersion, Level: 1, Sdk: &s.o.SDK})
+		resp, err := s.agent.HelloWithResponse(ctx, agentapi.Hello{Contract: contractVersion, Level: 1, Sdk: &s.o.SDK, Matches: &s.o.Matches})
 		switch {
 		case err != nil:
 			return nil, err // ctx ended: an unreachable agent is retried below this call
