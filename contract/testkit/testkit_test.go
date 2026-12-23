@@ -360,10 +360,11 @@ func TestMisbehaviours(t *testing.T) {
 	})
 	t.Run("HeartbeatEvery", func(t *testing.T) {
 		p := start(t, 1, mockgame.Misbehaviour{HeartbeatEvery: 5 * beat}, mockagent.Config{})
-		p.waitFor(t, "two heartbeats", func(o mockagent.Observations) bool { return len(o.Heartbeats) >= 2 })
+		// Over three gaps: on a busy machine one heartbeat may come late and the next on time.
+		p.waitFor(t, "four heartbeats", func(o mockagent.Observations) bool { return len(o.Heartbeats) >= 4 })
 		hb := p.agent.Observed().Heartbeats
-		if gap := hb[1].At.Sub(hb[0].At); gap < 3*beat {
-			t.Errorf("heartbeat gap %v; want about %v", gap, 5*beat)
+		if took := hb[3].At.Sub(hb[0].At); took < 9*beat {
+			t.Errorf("four heartbeats within %v; want about %v", took, 15*beat)
 		}
 	})
 	t.Run("NoConfirm", func(t *testing.T) {
