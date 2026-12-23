@@ -197,6 +197,7 @@ func (d *driven) Allocate(m agentapi.MatchContext) (agentapi.MatchContext, error
 	}
 	deadline := time.Now().Add(allocateRetry)
 	for {
+		allocatedNow(nm, m)
 		out, reason := d.slot.Allocate(nm)
 		switch {
 		case reason == "":
@@ -205,6 +206,14 @@ func (d *driven) Allocate(m agentapi.MatchContext) (agentapi.MatchContext, error
 			return out, errors.New("the agent refused the match: " + reason)
 		}
 		time.Sleep(time.Second / 5) // between attempts
+	}
+}
+
+// allocatedNow gives a match whose allocation the suite left untimed the time of this attempt: the game's deadlines
+// count from the one that was taken, not from the first, made before the game was ready.
+func allocatedNow(nm *natsapi.Match, m agentapi.MatchContext) {
+	if m.AllocatedAt.IsZero() {
+		nm.AllocatedAt = timestamppb.Now()
 	}
 }
 
@@ -219,9 +228,7 @@ func matchOf(m agentapi.MatchContext) (*natsapi.Match, error) {
 	nm := &natsapi.Match{MatchId: m.MatchId, MatchToken: m.MatchToken, Build: str(m.Build), Region: str(m.Region),
 		Port: uint32(m.Port), ContainerPort: uint32(m.ContainerPort), Mode: str(m.Mode), Map: str(m.Map), //nolint:gosec // ports are 1-65535
 		MaxDurationS: uint32(m.MaxDurationS), AllocatedAt: timestamppb.New(m.AllocatedAt), Backfill: m.Backfill != nil && *m.Backfill} //nolint:gosec // positive
-	if m.AllocatedAt.IsZero() {
-		nm.AllocatedAt = timestamppb.Now()
-	}
+	allocatedNow(nm, m)
 	if m.Config != nil {
 		b, err := json.Marshal(*m.Config)
 		if err != nil {

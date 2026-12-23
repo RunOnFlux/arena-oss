@@ -250,7 +250,7 @@ func (a *Agent) runSuite(ctx context.Context, sc *natsapi.SlotConfig) (*natsapi.
 	a.test.mu.Unlock()
 	defer a.stopRecording()
 	started := a.slot.Started()
-	if len(rec.Observed().Hellos) == 0 && a.slot.Helloed() {
+	if a.slot.Helloed() && !rec.Helloed() { // in this order, and not Observed: a hello is recorded only after its answer
 		// The game said hello before the agent's own restart, which the suite did not see: it starts again, so the
 		// suite sees it from its start.
 		started = time.Now()
@@ -410,6 +410,7 @@ func (d *checkDriven) Allocate(m agentapi.MatchContext) (agentapi.MatchContext, 
 	}
 	deadline := time.Now().Add(allocateRetry)
 	for {
+		allocatedNow(nm, m)
 		out, reason := d.a.slot.Allocate(nm)
 		switch {
 		case reason == "":

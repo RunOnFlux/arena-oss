@@ -20,6 +20,15 @@ import (
 type Recorder struct {
 	mu  sync.Mutex
 	obs Observations
+	// helloed is set as a hello comes in, before it is served: Observed has it only once it was answered.
+	helloed bool
+}
+
+// Helloed is whether a hello has come since the recording began, answered or not yet.
+func (r *Recorder) Helloed() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.helloed
 }
 
 // Observed returns a copy of everything recorded so far.
@@ -78,6 +87,11 @@ func (r *Recorder) Wrap(next http.Handler) http.Handler {
 		}
 		req.Body = io.NopCloser(bytes.NewReader(in))
 		at := time.Now()
+		if req.Method == http.MethodPost && req.URL.Path == "/v1/hello" {
+			r.mu.Lock()
+			r.helloed = true
+			r.mu.Unlock()
+		}
 		c := &capture{ResponseWriter: w}
 		next.ServeHTTP(c, req)
 		r.record(req.Method+" "+req.URL.Path, req.URL.Query(), in, c.status, c.body.Bytes(), at)

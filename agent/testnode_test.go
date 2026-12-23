@@ -408,7 +408,14 @@ func (n *node) waitReady(t *testing.T, want bool) {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the slot never announced itself Ready")
+			n.mu.Lock()
+			defer n.mu.Unlock()
+			var reports []string
+			for _, r := range n.got {
+				reports = append(reports, prototext.Format(r))
+			}
+			t.Fatalf("the slot never announced itself Ready: held for its check %v, state %v, reports %v",
+				n.a.slot.IsTesting(), n.a.slot.State(), reports)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -423,7 +430,7 @@ func supervise(ctx context.Context, t *testing.T, cfg mockgame.Config) {
 			t.Error(err)
 			return
 		}
-		code, _ := g.Run(ctx)
+		code, err := g.Run(ctx)
 		if ctx.Err() != nil {
 			return
 		}
@@ -434,6 +441,7 @@ func supervise(ctx context.Context, t *testing.T, cfg mockgame.Config) {
 		}
 		wait := time.Second
 		if code != 0 {
+			t.Logf("the game crashed: code %d, %v", code, err)
 			wait = time.Minute
 		}
 		select {
