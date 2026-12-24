@@ -81,11 +81,13 @@ A server sent as code is checked on its runtime image: see the end of [The Arena
 - **With the CLI:** `arena deploy --upload`, as above, for code.
 - **With an AI agent:** connect one under **Developers › AI agents**. Its MCP tools upload code, add builds and release them.
 
-A setting you leave out keeps what the environment's current build uses, or our default.
+A setting you leave out keeps what the environment's current build uses, or our default. The CLI copies a current build's
+only when you name its environment, with `--settings-from production`.
 
 | Setting | Example | Notes |
 | --- | --- | --- |
 | Container ports | `7001` | 1 to 5; each is opened for TCP and UDP |
+| How players connect | `webtransport:/play` | See [below](#how-players-connect) |
 | Matches per server | `5` | How many matches one server runs at once, each on a port of its own. 5 for a game on [our framework](framework.md), 1 for any other, unless you say otherwise |
 | Ports per match | `1` | How many of the ports each match gets, in their order. 2 with ports 7001 to 7004 is two matches, on 7001 and 7002, and on 7003 and 7004. The ports must divide evenly. Changing it on a running game redeploys its servers |
 | Between matches | `reset` or `exit` | Whether your game takes the next match in memory or exits to be restarted |
@@ -95,9 +97,23 @@ A setting you leave out keeps what the environment's current build uses, or our 
 
 A build is never changed once added: a fix is a new build, and for an image a new tag.
 
-**Transports are the one thing to ask us for.** Which ways players connect (`udp`, `webtransport:/play`, `ws:/play`, in the
-order clients should try them) is not a build setting yet: FluxArena staff set it for your game, and it is `udp` alone
-until then ([transports.md](transports.md#what-an-assignment-lists)).
+### How players connect
+
+Say what your server listens for, in the order clients should try it ([transports.md](transports.md#what-an-assignment-lists)):
+
+| Your game | In the console | CLI, or an agent's `transports` |
+| --- | --- | --- |
+| In a browser | **Browser**, and the path | `--transport webtransport:/play --transport ws:/play` |
+| A native app with your own UDP protocol | **Native app, UDP** | `--transport udp` |
+| A native app over TLS | **Native app, TLS** | `--transport tcp-tls` |
+| Anything else, or several of these | **Custom**, as a list | One `--transport` for each |
+
+- **On our framework, leave it out:** you get `webtransport:/play` and `ws:/play`, what `framework/transport` serves. If your
+  players connect over your own UDP, or at another path, say so.
+- **Leave a port's protocol out** as well: the first port of each match gets the one these need. If you give a protocol that
+  can't carry any of them, the build is refused and the message says what to change.
+- **If the check finds a port that doesn't answer**, its reason names the transports that need it.
+- **To change it,** add a build of the same code with the new list and release it. Code servers don't redeploy for that.
 
 ## Release it
 

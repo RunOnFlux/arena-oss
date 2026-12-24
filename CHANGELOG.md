@@ -3,6 +3,12 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## Unreleased
+
+- **CLI:** `arena deploy --transport` says how players connect to a build (`webtransport:/play`, `ws:/play`, `udp`,
+  `tcp-tls`), in the order clients try them, and the build it prints names the list and where it came from. It is a build
+  setting now, not something to ask FluxArena for (arena plan P2.2-transports).
+
 ## v0.9.1 (2026-12-24)
 
 Image: the agent 0.11.1. **Do not use the agent 0.11.0**, nor v0.9.0's `agent` package.

@@ -142,8 +142,12 @@ func (s *standIn) detail(state string) map[string]any {
 	if state == "STATE_FAILED" {
 		c["reason"] = "Check 4 (bad seat) failed"
 	}
+	set := map[string]any{"matchesPerServer": 5, "ports": make([]struct{}, 5)}
+	if in, _ := s.added["settings"].(map[string]any); in["transports"] != nil {
+		set["transports"], set["transportsFrom"] = in["transports"], "TRANSPORTS_FROM_GIVEN"
+	}
 	return map[string]any{"build": map[string]any{"id": "bld_1", "code": map[string]any{"codeVersionId": "cv_1",
-		"sha256": s.declared["sha256"]}, "settings": map[string]any{"matchesPerServer": 5, "ports": make([]struct{}, 5)}}, "check": c}
+		"sha256": s.declared["sha256"]}, "settings": set}, "check": c}
 }
 
 // testBundle writes a bundle of a random file of n bytes and answers its path and bytes.
@@ -204,6 +208,25 @@ func TestDeployUpload(t *testing.T) {
 			if code, _, _ := deployCmd(t, s, bad...); code != 2 {
 				t.Errorf("%v: exit %d", bad, code)
 			}
+		}
+	})
+
+	// How players connect (arena plan P2.2-transports): sent in order, and the build's list printed with where it came from.
+	t.Run("transports", func(t *testing.T) {
+		s := newStandIn(t)
+		p, _ := testBundle(t, 1<<10)
+		code, out, errOut := deployCmd(t, s, "--upload", p, "--project", "prj_A", "--transport", "webtransport:/play", "--transport", "udp")
+		if code != 0 {
+			t.Fatalf("exit %d\n%s%s", code, out, errOut)
+		}
+		if got, _ := json.Marshal(s.added["settings"]); string(got) != `{"transports":[{"path":"/play","type":"webtransport"},{"type":"udp"}]}` {
+			t.Errorf("addBuild's settings %s", got)
+		}
+		if !strings.Contains(out, "players  connect by webtransport:/play, udp (given for this build)") {
+			t.Errorf("printed %s", out)
+		}
+		if code, _, errOut := deployCmd(t, s, "--upload", p, "--project", "prj_A", "--transport", "quic"); code != 2 || !strings.Contains(errOut, "write webtransport:/path") {
+			t.Errorf("an unknown one: exit %d, %s", code, errOut)
 		}
 	})
 

@@ -33,6 +33,7 @@ import (
 
 const deployUsage = "usage: arena deploy --upload <bundle or Go package folder> --project <prj_...> [--api <url>]\n" +
 	"                    [--port <udp|tcp|both|ws>[:<name>]]... [--size s|m|l] [--players-per-match n] [--matches-per-server n] [--ports-per-match n]\n" +
+	"                    [--transport <webtransport|ws>[:<path>]|udp|tcp-tls]...\n" +
 	"                    [--max-match <duration>] [--between-matches exit|reset] [--readiness probe|api] [--env KEY=VALUE]...\n" +
 	"                    [--settings-from <environment>] [--framework <go/x.y.z|none>] [--parallel n] [--wait [--wait-timeout <duration>]] [--json]\n" +
 	"  ARENA_TOKEN: a member's session or an AI agent's token; ARENA_API: the API's address, as --api"
@@ -98,6 +99,8 @@ type (
 				MatchesPerServer int               `json:"matchesPerServer"`
 				PortsPerMatch    int               `json:"portsPerMatch"`
 				Ports            []json.RawMessage `json:"ports"`
+				Transports       []transport       `json:"transports,omitempty"`
+				TransportsFrom   string            `json:"transportsFrom,omitempty"`
 			} `json:"settings,omitempty"`
 		} `json:"build"`
 		Check *buildCheck `json:"check"`
@@ -230,16 +233,54 @@ func (p *portList) Set(v string) error {
 	return nil
 }
 
+// transport is one way players connect (arena plan P2.2-transports).
+type transport struct {
+	Type string `json:"type"`
+	Path string `json:"path,omitempty"`
+}
+
+func (t transport) String() string { return strings.TrimSuffix(t.Type+":"+t.Path, ":") }
+
+// transportList is the repeatable --transport, in the order players try them. The API checks the rest of each.
+type transportList []transport
+
+func (l *transportList) String() string { return joined(*l) }
+
+func (l *transportList) Set(v string) error {
+	typ, path, _ := strings.Cut(v, ":")
+	switch typ {
+	case "webtransport", "ws", "udp", "tcp-tls":
+	default:
+		return fmt.Errorf("--transport %q: write webtransport:/path, ws:/path, udp or tcp-tls", v)
+	}
+	*l = append(*l, transport{Type: typ, Path: path})
+	return nil
+}
+
+func joined(l []transport) string {
+	parts := make([]string, len(l))
+	for i, t := range l {
+		parts[i] = t.String()
+	}
+	return strings.Join(parts, ", ")
+}
+
+// transportsFrom is where a build's transports came from.
+var transportsFrom = map[string]string{"TRANSPORTS_FROM_GIVEN": " (given for this build)",
+	"TRANSPORTS_FROM_CURRENT_BUILD": " (copied from the current build)", "TRANSPORTS_FROM_FRAMEWORK": " (our framework's default)"}
+
 func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 	fs := flag.NewFlagSet("arena deploy", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var o deployOptions
 	var ports portList
+	var ways transportList
 	var env envList
 	fs.StringVar(&o.source, "upload", "", "the code bundle to upload (arena build's .arenabundle), or a Go package folder to build first")
 	fs.StringVar(&o.project, "project", os.Getenv("ARENA_PROJECT"), "the game (prj_...); ARENA_PROJECT sets it too")
 	fs.StringVar(&o.api, "api", os.Getenv("ARENA_API"), "the public API's address, e.g. https://api.example.com; ARENA_API sets it too")
 	fs.Var(&ports, "port", "a port the server listens on, <udp|tcp|both|ws>[:<name>], in order (repeatable)")
+	fs.Var(&ways, "transport", "a way players connect to each match's first port: webtransport:/path, ws:/path, udp or tcp-tls, in the order they try them (repeatable); on our framework webtransport:/play and ws:/play when left out")
 	size := fs.String("size", "", "the server's size: s, m or l")
 	players := fs.Uint("players-per-match", 0, "the most players a match takes")
 	matches := fs.Uint("matches-per-server", 0, "matches a server runs at once")
@@ -277,6 +318,9 @@ func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 	s := map[string]any{}
 	if len(ports) > 0 {
 		s["ports"] = ports
+	}
+	if len(ways) > 0 {
+		s["transports"] = ways
 	}
 	if *size != "" {
 		switch *size {
@@ -353,6 +397,9 @@ func runDeploy(ctx context.Context, args []string, stdout, stderr io.Writer) int
 				each = fmt.Sprintf(", %d for each match", s.PortsPerMatch)
 			}
 			_, _ = fmt.Fprintf(stdout, "  matches  %d per server, on %s%s\n", s.MatchesPerServer, count(len(s.Ports), "port"), each)
+		}
+		if s := d.Build.Settings; s != nil && len(s.Transports) > 0 {
+			_, _ = fmt.Fprintf(stdout, "  players  connect by %s%s\n", joined(s.Transports), transportsFrom[s.TransportsFrom])
 		}
 		if d.Check != nil {
 			_, _ = fmt.Fprintf(stdout, "  check    %s %s\n", strings.ToLower(strings.TrimPrefix(d.Check.State, "STATE_")), d.Check.Reason)

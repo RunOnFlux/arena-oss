@@ -24,13 +24,16 @@ types it does not know:
 `certSha256` is the lower-case hex SHA-256 of the slot certificate's DER; `nextCertSha256` is set only around a
 rotation (below). A client accepts a certificate that matches **either**.
 
-Which types your game's assignments list, in which order and at which path, is a FluxArena setting of your game,
-`transports.offered`: a list of `type` or `type:path`, `udp` alone unless you ask for more. The sample's is
-`webtransport:/play,ws:/play`. Tell us yours when you deploy ([deploy.md](deploy.md)); your game must serve each type
-listed on the port it declares.
+Which types your game's assignments list, in which order and at which path, is a setting of each build: **how players
+connect** in the console, `--transport` of `arena deploy`, `transports` in an AI agent's tool
+([deploy.md](deploy.md#how-players-connect)). Each is written `type` or `type:path`, such as `webtransport:/play`. A build
+that does not say keeps what the environment's current build has; on our framework the first one gets
+`webtransport:/play` and `ws:/play`, and on nothing of ours FluxArena's default. Your game must serve each type listed on
+the first port of every match, and the build's check looks for it there: `webtransport` and `udp` need the port to answer
+over UDP, `ws` and `tcp-tls` over TCP.
 
 A match may have more ports than one ([game-server.md](game-server.md#ports)). `transports` is always the first one's; the
-assignment's `ports` lists each with its `name`, `host`, `port`, `protocol` and its own `transports`: those of the setting
+assignment's `ports` lists each with its `name`, `host`, `port`, `protocol` and its own `transports`: those of the build
 that the protocol can carry (`udp` and `webtransport` over UDP, `ws` and `tcp-tls` over TCP). A client never falls back
 from one port to another: it asks for a port by name.
 
