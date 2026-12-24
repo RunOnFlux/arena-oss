@@ -47,7 +47,8 @@ func start(t *testing.T, ports int, agentCfg mockagent.Config) *echo {
 	t.Cleanup(cancel)
 	go func() {
 		code, err := Run(ctx, Config{AgentURL: srv.URL, Ports: e.ports, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-			IdleAfter: 20 * beat, AllocationWait: 1, RetryEvery: beat, Matches: max(1, ports/2)})
+			// Well over TestMatchEndsByMaxDuration's 1 s: its silent player must not be dropped before the match's end on a slow machine.
+			IdleAfter: 60 * beat, AllocationWait: 1, RetryEvery: beat, Matches: max(1, ports/2)})
 		if err != nil && ctx.Err() == nil {
 			t.Errorf("run: %v", err)
 		}
