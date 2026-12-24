@@ -286,7 +286,10 @@ func (s *Slot) changed() {
 // /v1/allocation or .arena/match.json; its confirmation, or its failure after ConfirmWithin, arrives as a match
 // event. An accepted match is saved before Allocate returns, so an agent that restarts at once still holds it.
 func (s *Slot) Allocate(m *natsapi.Match) (agentapi.MatchContext, string) {
-	ctx, reason := s.allocate(m)
+	ctx, reason, err := s.allocate(m)
+	if err != nil { // logged without s.mu: the agent's log is the slot's too, and AddLog takes it
+		s.cfg.Log.Warn("gameapi: a match is refused", "match", ctx.MatchId, "reason", reason, "err", err)
+	}
 	if reason == "" {
 		s.save()
 		go s.cfg.Changed()
@@ -294,48 +297,47 @@ func (s *Slot) Allocate(m *natsapi.Match) (agentapi.MatchContext, string) {
 	return ctx, reason
 }
 
-func (s *Slot) allocate(m *natsapi.Match) (agentapi.MatchContext, string) {
+// allocate is Allocate but for what is done without s.mu; err is why, where the reason alone does not say.
+func (s *Slot) allocate(m *natsapi.Match) (agentapi.MatchContext, string, error) {
 	ctx, err := contextOf(m)
 	if err != nil {
-		return ctx, BadRequest
+		return ctx, BadRequest, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
 	case !s.applied:
-		return ctx, NoConfig
+		return ctx, NoConfig, nil
 	case s.drain:
-		return ctx, Draining
+		return ctx, Draining, nil
 	case s.termGuard(ctx.MaxDurationS) != "":
-		return ctx, s.termGuard(ctx.MaxDurationS)
+		return ctx, s.termGuard(ctx.MaxDurationS), nil
 	case s.restart || !s.gameReady || s.codeHold || (s.level0 && len(s.matches) > 0): // a level 0 game reads one match.json
-		return ctx, NotReady
+		return ctx, NotReady, nil
 	case s.matches[ctx.MatchId] != nil:
-		return ctx, Duplicate
+		return ctx, Duplicate, nil
 	}
 	if err := s.checkPorts(&ctx); err != nil {
-		s.cfg.Log.Warn("gameapi: a match is refused", "match", ctx.MatchId, "err", err)
-		return ctx, BadRequest
+		return ctx, BadRequest, err
 	}
 	if g, _ := s.groupOf(Port{ctx.Port, ctx.ContainerPort}); s.holder(g) != nil {
-		return ctx, PortBusy
+		return ctx, PortBusy, nil
 	}
 	if len(s.matches) >= s.limit() {
-		return ctx, Full
+		return ctx, Full, nil
 	}
 	s.seq++
 	ctx.Seq, ctx.SlotId, ctx.Contract = s.seq, s.cfg.SlotID, testkit.Contract
 	s.onePort(&ctx)
 	if err := s.writeMatch(ctx); err != nil {
-		s.cfg.Log.Error("gameapi: match.json", "match", ctx.MatchId, "err", err)
-		return ctx, NotReady
+		return ctx, NotReady, fmt.Errorf("match.json: %w", err)
 	}
 	id := ctx.MatchId
 	s.matches[id] = &match{ctx: ctx, timer: time.AfterFunc(s.tun.confirm, func() { s.unconfirmed(id) })}
 	s.pending = append(s.pending, ctx)
 	close(s.offered)
 	s.offered = make(chan struct{})
-	return ctx, ""
+	return ctx, "", nil
 }
 
 // The reasons AddSeats refuses (agent.v1.AddSeatsReply).

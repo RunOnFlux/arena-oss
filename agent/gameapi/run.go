@@ -35,12 +35,15 @@ func (s *Slot) Run(ctx context.Context) error {
 func (s *Slot) tick(ctx context.Context) {
 	now := s.cfg.Now()
 	s.mu.Lock()
-	if !s.helloed && !s.level0 && now.Sub(s.started) >= s.cfg.HelloWithin {
+	silent := !s.helloed && !s.level0 && now.Sub(s.started) >= s.cfg.HelloWithin
+	if silent {
 		s.level0 = true
-		s.cfg.Log.Info("no hello from the game: it runs at level 0", "within", s.cfg.HelloWithin)
 	}
 	level0 := s.level0
 	s.mu.Unlock()
+	if silent { // without s.mu, which the slot's log takes (AddLog)
+		s.cfg.Log.Info("no hello from the game: it runs at level 0", "within", s.cfg.HelloWithin)
+	}
 	if level0 {
 		s.level0Tick(ctx, now)
 		return

@@ -3,6 +3,15 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## v0.9.1 (not released yet)
+
+Image: the agent 0.11.1. **Do not use the agent 0.11.0**, nor v0.9.0's `agent` package.
+
+- **Agent:** it no longer stops for good when it logs one of three things: a match refused for its ports (new in 0.11.0),
+  a `match.json` it cannot write, and a game that says no hello and runs at level 0 (both in every agent before it). It
+  logged them with its own lock held, which the slot's log takes too.
+- `examples/echo-game`: a test no longer fails on a stalled machine.
+
 ## v0.9.0 (2026-12-24)
 
 Arena Contract 1.4 (arena plan P2.11): several ports for each match, such as game and query. Additive: a game that reads

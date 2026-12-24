@@ -6,7 +6,6 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"net/http/httptest"
 	"os"
@@ -49,15 +48,17 @@ func newRig(t *testing.T, apply bool) *rig {
 	raw, _ := json.Marshal(jwk)
 	r := &rig{t: t, events: make(chan *natsapi.MatchEvent, 32), rec: &mockagent.Recorder{}, key: key,
 		port: testkit.FreePort(t), dir: t.TempDir()}
+	log := &slotLog{t: t}
 	r.s, err = New(Config{SlotID: "s1", DataDir: r.dir, GameHost: "127.0.0.1", Ports: []Port{{r.port, r.port}},
 		HeartbeatEvery: 100 * time.Millisecond, Watchdog: 600 * time.Millisecond, ConfirmWithin: 2 * time.Second,
 		HelloWithin: 500 * time.Millisecond, ProbeEvery: 50 * time.Millisecond, MaxWait: time.Second,
 		Keys:   func(_ context.Context, kid string) (json.RawMessage, bool) { return raw, kid == "k1" },
 		Events: func(e *natsapi.MatchEvent) { r.events <- e },
-		Log:    slog.New(slog.NewTextHandler(io.Discard, nil))})
+		Log:    slog.New(log)})
 	if err != nil {
 		t.Fatal(err)
 	}
+	log.slot.Store(r.s)
 	t.Cleanup(func() { _ = r.s.Close() })
 	srv := httptest.NewServer(r.rec.Wrap(r.s.Handler()))
 	t.Cleanup(srv.Close)
