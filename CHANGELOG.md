@@ -3,7 +3,7 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## v0.9.1 (not released yet)
+## v0.9.1 (2026-12-24)
 
 Image: the agent 0.11.1. **Do not use the agent 0.11.0**, nor v0.9.0's `agent` package.
 
