@@ -3,7 +3,7 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## v0.9.0 (not released yet)
+## v0.9.0 (2026-12-24)
 
 Arena Contract 1.4 (arena plan P2.11): several ports for each match, such as game and query. Additive: a game that reads
 only `port` runs unchanged, and so does one whose build gives each match one port.
