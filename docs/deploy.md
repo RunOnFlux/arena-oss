@@ -1,11 +1,33 @@
 # Deploying your game server
 
-What your image must be, how to check it before you send it, and what to send us. Until the console lets you add
-builds yourself, FluxArena staff add each build of your game and roll it out.
+How to put your game server on FluxArena: as Go code or as an image, how to check it first, its settings, and how to
+release it. You do all of it yourself, in the console, with the `arena` CLI, or through an AI agent.
 
 Related: [game-server.md](game-server.md), [transports.md](transports.md), [player-flow.md](player-flow.md).
 
+## Code or image
+
+| Your server | Send | You need |
+| --- | --- | --- |
+| Go, without cgo | **Code**: `arena build` compiles it and packs it into one `.arenabundle` file | Go and the `arena` CLI (`make build` in this repository writes `bin/arena`) |
+| Anything else, or Go with cgo | **An image** you push to a registry | Docker |
+
+With [our framework](framework.md) or without it, a Go server can go as code. Code needs no Docker and no registry: we
+run it on our own runtime image.
+
+```sh
+bin/arena build ./my-server        # writes my-server.arenabundle, to upload in the console
+```
+
+Or build, upload and add it in one command, with a token in `ARENA_TOKEN` and the API's address in `ARENA_API`:
+
+```sh
+bin/arena deploy --upload ./my-server --project <prj_...> --wait
+```
+
 ## The image
+
+For a server you send as an image.
 
 | Rule | Why |
 | --- | --- |
@@ -36,7 +58,8 @@ docker buildx build --platform linux/amd64 -t <namespace>/<repository>:<version>
 
 ## Check it first
 
-Run the conformance suite against the image you are about to send, with your test client
+Every build is checked with a test match before it can be released. To find a problem sooner, run the conformance suite
+against your image, with your test client
 ([game-server.md](game-server.md#test-it-on-your-machine)):
 
 ```sh
@@ -50,29 +73,43 @@ A server that holds several matches is checked with all its ports and `--matches
 
 It must end with `passes level 1` (or the level you aim for) and every check `pass`.
 
-## What to send us
+A server sent as code is checked on its runtime image: see the end of [The Arena Contract](../README.md#the-arena-contract) in the README.
 
-| What | Example | Notes |
+## Add the build
+
+- **In the console:** your game's **Servers › Builds › Add build**, then **Your code** or **Your image**.
+- **With the CLI:** `arena deploy --upload`, as above, for code.
+- **With an AI agent:** connect one under **Developers › AI agents**. Its MCP tools upload code, add builds and release them.
+
+A setting you leave out keeps what the environment's current build uses, or our default.
+
+| Setting | Example | Notes |
 | --- | --- | --- |
-| The image | `<namespace>/<repository>:<version>` | Pushed, public, amd64 |
-| Its container ports | `7001` | 1 to 5; each is opened for TCP and UDP |
+| Container ports | `7001` | 1 to 5; each is opened for TCP and UDP |
 | Matches per server | `5` | How many matches one server runs at once, each on a port of its own. 5 for a game on [our framework](framework.md), 1 for any other, unless you say otherwise |
-| Its transports | `webtransport:/play,ws:/play` | In the order clients should try them, each `type` or `type:path` ([transports.md](transports.md#what-an-assignment-lists)) |
 | Ports per match | `1` | How many of the ports each match gets, in their order. 2 with ports 7001 to 7004 is two matches, on 7001 and 7002, and on 7003 and 7004. The ports must divide evenly. Changing it on a running game redeploys its servers |
 | Between matches | `reset` or `exit` | Whether your game takes the next match in memory or exits to be restarted |
-| The longest match | `1800` s | In seconds: no match runs longer (the match context's `maxDurationS`) |
+| The longest match | 30 minutes | No match runs longer (the match context's `maxDurationS`, in seconds). The console takes minutes, the CLI a duration such as `30m`, an agent's tool seconds |
 | Level 0 readiness | ports or file | Only for a level 0 game: ready when its ports answer, or when it writes `/data/.arena/ready` |
 | Server size | S, M or L | S: 1 vCPU, 2 GB RAM, 10 GB disk; M: 2, 4, 20; L: 4, 8, 40. M if you say nothing |
-| The test client | `<namespace>/<repository>-client:<version>` | Optional, and the conformance report |
 
-We add the build and roll it out region by region: the first server takes the new build and must stay ready for a
-while before the others follow, each as its current match ends, so no match is cut short. A build is never changed
-once added: a fix is a new tag and a new build.
+A build is never changed once added: a fix is a new build, and for an image a new tag.
+
+**Transports are the one thing to ask us for.** Which ways players connect (`udp`, `webtransport:/play`, `ws:/play`, in the
+order clients should try them) is not a build setting yet: FluxArena staff set it for your game, and it is `udp` alone
+until then ([transports.md](transports.md#what-an-assignment-lists)).
+
+## Release it
+
+Release a build that passed its check from **Servers › Builds**, or let your agent do it; both show what will happen
+first. The release goes region by region: the first server takes the new build and must stay ready for a while before the
+others follow, each as its current matches end, so no match is cut short. To go back, use **Roll back**, or release the
+earlier build.
 
 ## Your page and client
 
-Your client needs the API's address and your game's client key, which we give you with your game; the queue is
-`default`. The sample's page takes them as flags of the same image:
+Your client needs the API's address and your game's client key, which you create under **Developers › API keys**; the
+queue is `default`. The sample's page takes them as flags of the same image:
 
 ```sh
 docker run -p 8080:8080 <image> -page :8080 -api <api> -client-key <client key>

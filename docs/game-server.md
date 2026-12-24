@@ -6,7 +6,7 @@ Arena Contract calls it makes, and the files on its volume. The sample web game
 ([framework.md](framework.md)); read on to write one in another language, or to know what it does.
 
 Related: [transports.md](transports.md) (how players reach the game, the certificate), [player-flow.md](player-flow.md)
-(how a player gets from your page to your server), [deploy.md](deploy.md) (the image and what to send us).
+(how a player gets from your page to your server), [deploy.md](deploy.md) (sending your server as code or an image, and releasing it).
 
 ## Where it runs
 
