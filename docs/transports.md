@@ -174,6 +174,10 @@ conf := &tls.Config{
 conn, err := tls.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)), conf)
 ```
 
+**At the end of a match, do not just close the socket.** A TCP socket closed with input still unread is reset, and the
+player can lose the result you sent last. Send it, end your side (`conn.CloseWrite()`), and read until the player hangs up,
+for a few seconds at most. `framework/transport`'s `Conn.Close` does this.
+
 The Go SDK does exactly this ([`framework/transport`](../framework/transport), `Dial`). The server side uses the same `GetCertificate` as WebTransport. On a port that also serves `ws`, read each
 connection's first byte and hand it on with that byte (`framework/transport`, `tcp`):
 

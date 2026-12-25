@@ -50,19 +50,30 @@ func (l lines) write(b []byte, by time.Time) error {
 // tlsCarrier is tcp-tls: a stream, no datagrams.
 type tlsCarrier struct {
 	lines
-	c *tls.Conn
+	c    *tls.Conn
+	wait time.Duration
 }
 
-func newTLSCarrier(c *tls.Conn, limit int) *tlsCarrier {
-	return &tlsCarrier{newLines(c, c.SetWriteDeadline, limit), c}
+func newTLSCarrier(c *tls.Conn, l Limits) *tlsCarrier {
+	return &tlsCarrier{newLines(c, c.SetWriteDeadline, l.MaxMessage), c, l.HangUp}
 }
 
 func (t *tlsCarrier) typ() Type                                    { return TCPTLS }
 func (t *tlsCarrier) remote() net.Addr                             { return t.c.RemoteAddr() }
 func (t *tlsCarrier) datagram([]byte) bool                         { return false }
 func (t *tlsCarrier) readDatagram(context.Context) ([]byte, error) { return nil, errNoDatagrams }
-func (t *tlsCarrier) hangUp()                                      { _ = t.c.Close() }
 func (t *tlsCarrier) abort()                                       { _ = t.c.NetConn().Close() }
+
+// hangUp says the end, then throws away what the peer still sends until it hangs up too, or the wait is over: a socket
+// closed with input unread resets the connection, and the peer can lose the last messages.
+func (t *tlsCarrier) hangUp() {
+	_ = t.c.CloseWrite()
+	go func() {
+		_ = t.c.SetReadDeadline(time.Now().Add(t.wait))
+		_, _ = io.Copy(io.Discard, t.c)
+		_ = t.c.NetConn().Close()
+	}()
+}
 
 // wsCarrier is WebSocket: one text message each.
 type wsCarrier struct {

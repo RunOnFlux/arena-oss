@@ -49,7 +49,7 @@ type Limits struct {
 	Idle time.Duration
 	// WriteWait is how long the peer may take to accept a message (5 s).
 	WriteWait time.Duration
-	// HangUp is how long a closed WebTransport session is kept for the peer to read the last messages (5 s).
+	// HangUp is how long a closed WebTransport or tcp-tls connection is kept for the peer to read the last messages (5 s).
 	HangUp time.Duration
 }
 
@@ -238,7 +238,8 @@ func (x *Conn) check(b []byte) error {
 	return nil
 }
 
-// Close sends what is queued, then hangs up. It returns at once.
+// Close sends what is queued, then hangs up. It returns at once. What the peer still sends is not read, and does not
+// cost it the last messages.
 func (x *Conn) Close() {
 	x.mu.Lock()
 	defer x.mu.Unlock()

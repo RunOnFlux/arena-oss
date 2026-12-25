@@ -306,7 +306,7 @@ func (l *Listener) tcp(tcp net.Listener, toHTTP *handoff, port int) {
 					_ = peeked.Close()
 					return
 				}
-				l.give(newConn(newTLSCarrier(t, l.o.Limits.MaxMessage), l.o.Limits), port, leave)
+				l.give(newConn(newTLSCarrier(t, l.o.Limits), l.o.Limits), port, leave)
 			}
 		}()
 	}

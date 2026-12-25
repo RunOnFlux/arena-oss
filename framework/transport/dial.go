@@ -60,7 +60,7 @@ func Dial(ctx context.Context, t Target, l Limits) (*Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		return newConn(newTLSCarrier(c.(*tls.Conn), l.MaxMessage), l), nil
+		return newConn(newTLSCarrier(c.(*tls.Conn), l), l), nil
 	case UDP:
 		c, err := (&net.Dialer{}).DialContext(ctx, "udp", t.Addr)
 		if err != nil {

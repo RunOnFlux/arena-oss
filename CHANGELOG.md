@@ -8,6 +8,9 @@ Earlier versions are described by their tags' commits.
 - **CLI:** `arena deploy --transport` says how players connect to a build (`webtransport:/play`, `ws:/play`, `udp`,
   `tcp-tls`), in the order clients try them, and the build it prints names the list and where it came from. It is a build
   setting now, not something to ask FluxArena for (arena plan P2.2-transports).
+- **`framework/transport`:** over `tcp-tls`, the last message before `Close` was lost when the player was still sending
+  (388 of 1,000 in our test): the result of a match, for example. `Close` now reads and drops what still comes, for
+  `Limits.HangUp` at most. WebTransport and WebSocket lost none (arena plan P2.10 T33).
 
 ## v0.9.1 (2026-12-24)
 
