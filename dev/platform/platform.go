@@ -69,14 +69,14 @@ type Config struct {
 
 // The kinds of Event.
 const (
-	Hello  = "hello"  // the server said hello: Level, Matches
-	Ready  = "ready"  // the server takes matches
-	Formed = "formed" // a match formed, or took Players late
-	Joined = "joined" // the server let a player in
-	Turned = "turned" // the server asked about a seat that is not good: Reason
-	Left   = "left"   // the server said a player left
-	Ended  = "ended"  // a match is over: Reason, Results, DurationS, and Bad when it did not end by itself
-	Logged = "logged" // the server sent log lines through the agent
+	Hello  = "hello"   // the server said hello: Level, Matches
+	Ready  = "ready"   // the server takes matches
+	Formed = "formed"  // a match formed, or took Players late
+	Joined = "joined"  // the server let a player in
+	Turned = "refused" // the server asked about a seat that is not good: Reason
+	Left   = "left"    // the server said a player left
+	Ended  = "ended"   // a match is over: Reason, Results, DurationS, and Bad when it did not end by itself
+	Logged = "logged"  // the server sent log lines through the agent
 )
 
 // Event is one thing that happened.

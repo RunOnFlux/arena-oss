@@ -4,8 +4,12 @@
 TypeScript compiled to ES modules, with no dependency, and shows players nothing: your page draws. It follows
 [player-flow.md](player-flow.md), which explains each step.
 
-It is not on npm yet. Build it with `npm ci && npm run build` in `sdk/web` and serve the files of `dist/src`, as the
-sample's page does ([`examples/web-game/web`](../examples/web-game/web)).
+It is not on npm yet. **Copy its files into your page's folder**: [`examples/coins/page/sdk`](../examples/coins/page/sdk) has
+them compiled, and [`coins.js`](../examples/coins/page/coins.js) beside it is a small page that imports them. To build them
+yourself, run `npm ci && npm run build` in `sdk/web` and take `dist/src`.
+
+**Try your page on your own computer** with [`arena dev`](arena-dev.md#your-page): it serves the page, and answers
+`/arena.json` with the API's address, the client key and the queue.
 
 ## From page to match
 

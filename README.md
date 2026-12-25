@@ -80,6 +80,7 @@ tells you which level it passes. With `--matches <n>` it also checks that severa
 | The agent that runs beside every game server | [`agent/`](agent) | Available |
 | Echo game: a level 1 example in one readable file | [`examples/echo-game/`](examples/echo-game) | Available |
 | Web game: a browser game over WebTransport and WebSocket, with its page | [`examples/web-game/`](examples/web-game) | Available |
+| `arena dev`: your game on your own computer, with players in browser tabs, no account and no Docker | [`dev/`](dev), [guide](docs/arena-dev.md) | Available, not yet run on Windows or macOS |
 | Guides for game developers: [your game server](docs/game-server.md), [transports](docs/transports.md), [the player flow](docs/player-flow.md), [deploying](docs/deploy.md), [every error code](docs/errors.md); for AI agents, [from an empty folder to a live match](docs/ai-agents.md) | [`docs/`](docs) | Available |
 | Dockerfiles of our images (agent, mock agent, sample game, web game) | [`images/`](images) | Available |
 | Arena Server, an open-source Go game-server framework | [`framework/`](framework) | Coming |
@@ -97,6 +98,12 @@ dev container.
 ```sh
 make build                                                   # the CLI, the agent and the example games into bin/
 go test ./examples/echo-game -run TestPassesConformance -v   # the echo game through the conformance suite
+```
+
+Play a small game in browser tabs, on your own computer ([guide](docs/arena-dev.md)):
+
+```sh
+bin/arena dev ./examples/coins --page ./examples/coins/page
 ```
 
 Then point the suite at your own image:

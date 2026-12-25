@@ -16,7 +16,7 @@ import (
 
 // Where a studio's codes are written. What is left out holds none: generated code, and the sandbox's system calls.
 var (
-	codeFolders = []string{"agent", "cli", "framework", "launcher", "sdk/go"}
+	codeFolders = []string{"agent", "cli", "dev", "framework", "launcher", "sdk/go"}
 	noCodes     = []string{"agent/natsapi", "launcher/sandbox", "launcher/hostile", "launcher/internal"}
 	webFolder   = "sdk/web/src"
 )

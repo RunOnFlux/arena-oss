@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/runonflux/arena-oss/dev/platform"
@@ -93,6 +94,7 @@ type runner struct {
 	waysFrom string
 	fails    int // the server's, in a row
 	ended    chan bool
+	serves   chan struct{} // closed once a server was ready for the first time
 }
 
 // server is one run of the game's server.
@@ -133,7 +135,7 @@ func Run(ctx context.Context, o Options) (ok bool, err error) {
 			return false, err
 		}
 	}
-	r := &runner{o: o, rep: &report{out: o.Out, log: o.Log, json: o.JSON, server: "starting"}, ended: make(chan bool, 1)}
+	r := &runner{o: o, rep: &report{out: o.Out, log: o.Log, json: o.JSON, server: "starting"}, ended: make(chan bool, 1), serves: make(chan struct{})}
 	if r.work, err = os.MkdirTemp("", "arena-local-"); err != nil {
 		return false, err
 	}
@@ -187,6 +189,7 @@ func computerKey(file string) []byte {
 // heard turns the matches' events into the report's, and counts how they ended.
 func (r *runner) heard() func(platform.Event) {
 	over := 0
+	serves := sync.OnceFunc(func() { close(r.serves) })
 	return func(e platform.Event) {
 		out := Event{Event: e.Type, MatchID: e.MatchID, Queue: e.Queue, Players: e.Players, How: e.How, Reason: e.Reason, Results: e.Results}
 		switch e.Type {
@@ -201,6 +204,7 @@ func (r *runner) heard() func(platform.Event) {
 				many = "one match at a time"
 			}
 			r.rep.say(Event{Event: evRunning, Message: many + ". Players connect by " + r.waysFrom})
+			serves()
 			return
 		case platform.Logged:
 			for _, l := range e.Lines {
@@ -314,7 +318,7 @@ func (r *runner) run(ctx context.Context) bool {
 		case <-hello:
 			hello = nil
 			if !cur.slot.SaidHello() {
-				r.wrong(fmt.Sprintf("the server has not said hello in %s: it calls POST <AGENT_URL>/v1/hello, and its AGENT_URL is %s", r.o.helloWait, cur.url),
+				r.wrong(fmt.Sprintf("the server has not said hello in %s: it calls POST <AGENT_URL>/v1/hello, and its AGENT_URL is %s. A server that says nothing (level 0) plays on staging only", r.o.helloWait, cur.url),
 					r.rep.tail("game", cur.before)...)
 			}
 		case why := <-broken:
@@ -475,9 +479,10 @@ func onlyPrograms(addr string, next http.Handler) http.Handler {
 	})
 }
 
-// env is the studio's environment without what no server or bot has on FluxArena: its own token.
+// env is the studio's environment without what no server or bot has on FluxArena: its own token. quic-go's advice on the
+// system's buffers is for servers with many players, and would come with every start.
 func (r *runner) env() []string {
-	var out []string
+	out := []string{"QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING=true"}
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "ARENA_TOKEN=") {
 			out = append(out, kv)
@@ -488,7 +493,7 @@ func (r *runner) env() []string {
 
 // stop ends a server, and with it its matches.
 func (r *runner) stop(s *server, reason string) {
-	s.slot.Drain()
+	s.slot.Drain(reason)
 	s.proc.Stop(serverGrace)
 	s.slot.Close(reason)
 	_ = s.agent.Close()

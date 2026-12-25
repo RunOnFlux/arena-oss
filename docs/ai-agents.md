@@ -4,14 +4,15 @@ Every step an AI agent takes to put a new multiplayer game on FluxArena, with wh
 no Docker needed. A step that fails gives a code: look it up in [errors.md](errors.md).
 
 - **You are the agent.** Replace what is in `<angle brackets>`. Never print a token or paste one into the conversation.
-- **Versions.** `arena check`, `arena deploy --upload-only` and bundles built on Windows need a CLI newer than v0.9.1.
+- **Versions.** `arena check`, `arena deploy --upload-only` and bundles built on Windows need a CLI newer than v0.9.1,
+  `arena dev` and the coins game's page and bot one newer than v0.10.0.
 - **What was run.** Steps marked *run* were run on Linux and show their real output. Those marked *not run* are written
   from the code. No Windows command here was run on Windows.
 
 | Step | Where | Costs money |
 | --- | --- | --- |
 | [1. Connect](#1-connect) | A person, then you | No |
-| [2. Make the server](#2-make-the-server) | Your machine | No |
+| [2. Make the server](#2-make-the-server), and [play it](#play-it-here-first) | Your machine | No |
 | [3. Build and check it](#3-build-and-check-it) | Your machine | No |
 | [4. Send it](#4-send-it) | CLI or MCP | No |
 | [5. Release it to staging](#5-release-it-to-staging) | MCP | Yes: servers start |
@@ -73,8 +74,8 @@ Linux and macOS:
 mkdir my-game && cd my-game
 go mod init example.com/my-game
 go get github.com/runonflux/arena-oss@latest
-cp "$(go list -m -f '{{.Dir}}' github.com/runonflux/arena-oss)"/examples/coins/*.go .
-chmod u+w *.go
+cp -r "$(go list -m -f '{{.Dir}}' github.com/runonflux/arena-oss)"/examples/coins/. .
+chmod -R u+w .
 go mod tidy
 go test .
 ```
@@ -85,8 +86,8 @@ Windows, PowerShell:
 mkdir my-game; cd my-game
 go mod init example.com/my-game
 go get github.com/runonflux/arena-oss@latest
-Copy-Item "$(go list -m -f '{{.Dir}}' github.com/runonflux/arena-oss)\examples\coins\*.go" .
-Get-ChildItem *.go | ForEach-Object { $_.IsReadOnly = $false }
+Copy-Item -Recurse "$(go list -m -f '{{.Dir}}' github.com/runonflux/arena-oss)\examples\coins\*" .
+Get-ChildItem -Recurse -File | ForEach-Object { $_.IsReadOnly = $false }
 go mod tidy
 go test .
 ```
@@ -97,16 +98,12 @@ The test plays whole matches on your machine, over real connections, and takes a
 ok  	example.com/my-game	25.540s
 ```
 
-Now change `main.go` into your game, and `main_test.go` with it. [framework.md](framework.md) explains each part. Three rules
-break games most often:
+The folder also has the game's page, `page/`, and a player that needs no browser, `bot/`.
 
-- Keep a match's state in its own value. One server plays five matches at once.
-- Admit a player only after `Slot.Join` says yes.
-- Tell the players how it ended in `Ended`: `Send` the result, then `Close`. Players who still send get it too.
+### Play it here first
 
-## 3. Build and check it
-
-Install the CLI into the project (*run on Linux with v0.9.1*):
+`arena dev` plays the game on your own machine, with a stand-in for FluxArena: no account, no token, no upload, no Docker.
+Install the CLI into the project:
 
 ```sh
 GOBIN="$PWD/bin" go install github.com/runonflux/arena-oss/cli@latest && mv bin/cli bin/arena
@@ -116,9 +113,50 @@ GOBIN="$PWD/bin" go install github.com/runonflux/arena-oss/cli@latest && mv bin/
 $env:GOBIN = "$PWD\bin"; go install github.com/runonflux/arena-oss/cli@latest; Move-Item -Force bin\cli.exe bin\arena.exe
 ```
 
-On Windows, write `bin\arena.exe` where this page says `bin/arena`.
+On Windows, write `bin\arena.exe` where this page says `bin/arena`. *`arena dev` is written for Windows too, but was not run
+there.*
 
-Build (*run*):
+**You, without a browser:** one match of two bots, and an exit code (*run on Linux, on a build of this repository*):
+
+```sh
+bin/arena dev . --bots 2 --bot-cmd "go run ./bot" --exit-after 1 --timeout 2m
+```
+
+```text
+arena | open http://localhost:8787
+arena | building
+arena | built in 1.3 s
+arena | starting the server
+game  | 2026/12/25 11:05:58 INFO slot certificate loaded sha256=4d0073ecad8d63204b67b209baf2041f48753a777be4da55df4444346244f964 expires=2027-01-07T17:05:58.000Z
+arena | running: 5 matches at once. Players connect by webtransport:/play, ws:/play (our framework's default)
+game  | 2026/12/25 11:05:58 INFO ready for matches level=1
+arena | match m_…G855N1 formed: p_…YAAVD0, p_…XQC8VS
+game  | 2026/12/25 11:05:59 INFO match started match=m_01MAQ2N8VS48TNJ2QCH5G855N1 players=2
+game  | 2026/12/25 11:06:00 INFO serving the slot certificate sha256=4d0073ecad8d63204b67b209baf2041f48753a777be4da55df4444346244f964
+arena | match m_…G855N1: p_…YAAVD0 joined
+arena | match m_…G855N1: p_…XQC8VS joined
+bot 1 | the winner is p_68135SPN2DK1D37JBYHPYAAVD0
+bot 2 | the winner is p_68135SPN2DK1D37JBYHPYAAVD0
+arena | match m_…G855N1 ended after 9 s: won {"coins":{"p_0J0PY3H4SQ2KCEM8XT5VXQC8VS":2,"p_68135SPN2DK1D37JBYHPYAAVD0":5},"winner":"p_68135SPN2DK1D37JBYHPYAAVD0"}
+game  | 2026/12/25 11:06:08 INFO match ended match=m_01MAQ2N8VS48TNJ2QCH5G855N1 reason=won next=reset
+```
+
+Exit code 0: the match ended by itself. Add `--json` for one event a line.
+
+**A person, in a browser:** `bin/arena dev . --page page`, then open `http://localhost:8787` and press *Add a player* twice.
+Leave it running: each file you save is built, and the next match plays it. [arena-dev.md](arena-dev.md) has every flag, and
+what only staging plays.
+
+Now change `main.go` into your game, and `main_test.go`, `page/` and `bot/` with it. [framework.md](framework.md) explains each part. Three rules
+break games most often:
+
+- Keep a match's state in its own value. One server plays five matches at once.
+- Admit a player only after `Slot.Join` says yes.
+- Tell the players how it ended in `Ended`: `Send` the result, then `Close`. Players who still send get it too.
+
+## 3. Build and check it
+
+With the CLI of [step 2](#play-it-here-first), build (*run*):
 
 ```sh
 bin/arena build .

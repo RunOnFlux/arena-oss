@@ -15,7 +15,7 @@ import (
 // The test's own program plays the programs it starts, so the tests are the same on every system:
 //
 //	parent  starts a child and waits
-//	child   listens on a port of its own, says which, and stays
+//	child   listens on a port of its own, says which, and stays though asked to end
 //	stubborn  ignores being asked to end
 //	starter starts a parent through this package and stays, as arena dev does
 const role = "ARENA_DEV_TEST_ROLE"
@@ -30,7 +30,7 @@ func TestMain(m *testing.M) {
 		child.Stdout = os.Stdout
 		_ = child.Run()
 	case "child":
-		signal.Ignore(os.Interrupt)
+		signal.Ignore(stopSignals...)
 		l, err := net.Listen("tcp4", "127.0.0.1:0")
 		if err != nil {
 			panic(err)
@@ -99,9 +99,10 @@ func TestStopsChildren(t *testing.T) {
 	if !answers(addr) {
 		t.Fatal("the child does not listen")
 	}
+	began := time.Now()
 	p.Stop(time.Second)
-	if answers(addr) {
-		t.Error("the child outlived its parent")
+	if took := time.Since(began); answers(addr) || took > 20*time.Second {
+		t.Errorf("the child outlived its parent, or was waited for: %s", took)
 	}
 }
 

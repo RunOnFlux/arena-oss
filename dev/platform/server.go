@@ -41,6 +41,7 @@ type Server struct {
 	limit  int
 	hello  bool
 	ready  bool
+	why    string // it is being stopped
 	broken chan string
 }
 
@@ -119,11 +120,12 @@ func (s *Server) SaidHello() bool {
 	return s.hello
 }
 
-// Drain gives the server no more matches: it is about to be stopped.
-func (s *Server) Drain() {
+// Drain gives the server no more matches: it is about to be stopped, for this reason, and so are the matches that it ends
+// itself as it stops.
+func (s *Server) Drain(reason string) {
 	s.p.mu.Lock()
 	defer s.p.mu.Unlock()
-	s.ready = false
+	s.ready, s.why = false, reason
 }
 
 // Close takes the server away: its process has ended. The matches on it are over, for this reason, and tickets whose match
@@ -216,7 +218,11 @@ func (s *Server) on(o mockagent.Observations) {
 	}
 	for _, e := range o.Ended {
 		if m := s.holds(e.Body.MatchId); m != nil {
-			m.end(e.Body.Reason, value(e.Body.Results), badEnds[e.Body.Reason], now)
+			reason := e.Body.Reason
+			if s.why != "" && reason == stopping {
+				reason = s.why
+			}
+			m.end(reason, value(e.Body.Results), badEnds[e.Body.Reason], now)
 		}
 	}
 	if len(o.Logs) > 0 {
@@ -229,8 +235,11 @@ func (s *Server) on(o mockagent.Observations) {
 	}
 }
 
+// stopping is why a server ends its matches when it is asked to stop.
+const stopping = "server_shutdown"
+
 // badEnds are the ends that are not the game's own.
-var badEnds = map[string]bool{"crashed": true, "max_duration": true, "server_shutdown": true}
+var badEnds = map[string]bool{"crashed": true, "max_duration": true, stopping: true}
 
 func value[T any](p *T) T {
 	var zero T

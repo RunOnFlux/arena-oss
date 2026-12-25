@@ -11,7 +11,8 @@ others:
 | [`framework/slottest`](../framework/slottest) | A test that several matches in one server stay apart | Your own |
 | [`framework/netcode`](../framework/netcode) | A fixed-step ticker, clock offset, input numbers, snapshots, rewinding | Your own |
 
-It is Go only. A server in another language speaks the contract itself.
+It is Go only. A server in another language speaks the contract itself. Either runs on your own computer with
+[`arena dev`](arena-dev.md).
 
 ## A server in one file
 

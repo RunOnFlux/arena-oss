@@ -346,7 +346,8 @@ func TestCancelAndExpiry(t *testing.T) {
 	b := newBed(t, Config{TicketTTL: 300 * time.Millisecond})
 	b.game(ServerConfig{})
 	ann, bob := b.guest("ann"), b.guest("bob")
-	ctx := t.Context()
+	ctx, cancel := context.WithTimeout(t.Context(), testWait)
+	defer cancel()
 	first := b.queue(ann)
 	if _, err := ann.CreateTicket(ctx, "default"); code(err) != "tickets_max_per_player" {
 		t.Errorf("a second ticket: %v", err)
@@ -391,9 +392,10 @@ func TestNoServer(t *testing.T) {
 	})
 	g := b.game(ServerConfig{})
 	a := b.wait(ann, ticket)
+	g.server.Drain("replaced")
 	g.stop()
-	if e := b.event("the end with its server", func(e Event) bool { return e.Type == Ended && e.MatchID == a.MatchID }); !e.Bad {
-		t.Error("a match whose server ended is told as a good one")
+	if e := b.event("the end with its server", func(e Event) bool { return e.Type == Ended && e.MatchID == a.MatchID }); !e.Bad || e.Reason != "replaced" {
+		t.Errorf("a match whose server was stopped: %+v", e)
 	}
 	b.game(ServerConfig{})
 	if b.wait(ann, b.queue(ann)).MatchID == a.MatchID {

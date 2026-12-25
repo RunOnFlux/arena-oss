@@ -3,6 +3,17 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## Unreleased
+
+- **CLI, `arena dev`:** your game on your own computer. It builds and runs your server, stands in for FluxArena, and opens
+  players in browser tabs: no account, no release, no Docker. A saved change is played by the next match. `--bots` fills
+  matches, and `--json --exit-after 1` runs one for a script or an AI agent. Matches are simple: parties, votes, teams and
+  ratings play on staging only ([arena-dev.md](docs/arena-dev.md)). It is written for Linux, macOS and Windows, and was run on
+  Linux only (arena plan P2.5-arena-dev).
+- **`examples/coins`** has a page (`page/`, with the Web SDK's files) and a bot (`bot/`) to copy.
+- **`framework/transport`** serves one address alone when `ARENA_LISTEN` names it, as `arena dev` does.
+- **`contract/testkit/mockagent`:** `Config.On` is told each thing a game does, and the agent then keeps none of it.
+
 ## v0.10.0 (2026-12-25)
 
 Images: none new; the agent stays at 0.11.1. **Rebuild a native game** (`tcp-tls`) with this version for the last message fix.

@@ -6,7 +6,7 @@ the API and the MCP tools, the build's check, a running server, a player's join.
 An API error is `{"code", "message", "requestId"}`; a tool's adds `next`, what to do now. **Branch on `code`, read `message`**:
 it names the value that was wrong. The same code can appear in two tables, with another cause.
 
-Related: [ai-agents.md](ai-agents.md), [deploy.md](deploy.md), [game-server.md](game-server.md).
+Related: [ai-agents.md](ai-agents.md), [arena-dev.md](arena-dev.md), [deploy.md](deploy.md), [game-server.md](game-server.md).
 
 ## The `arena` CLI
 
@@ -16,6 +16,11 @@ It exits 0 when all went well, 1 when the work failed, and 2 when it was called 
 | --- | --- | --- |
 | *the Go toolchain (go) is not on PATH* | `arena build` compiles with your Go | Install Go, then open a new shell |
 | *is not a main package* | The folder is a library | Point it at the folder with your `func main` |
+| *is not a Go package* | `arena dev` builds Go | Start another language's server with `--cmd "<command>"` |
+| *the server has not said hello* | `arena dev` started the server, and it did not call the agent | Call `POST <AGENT_URL>/v1/hello` ([game-server.md](game-server.md)), or use [the framework](framework.md). A level 0 server plays on staging only |
+| *it did not confirm match …* | The server took a match and never answered `ready` with its `matchId` | Send it as soon as the match can be joined |
+| *port … is taken: the page is on …* | Another program, often another `arena dev`, has the port | Use the printed one, or `--port <n>` |
+| *arena dev plays no …*, *no such operation in arena dev* | The stand-in plays simple matches only | [What only staging plays](arena-dev.md#matches) |
 | *it needs cgo* | A package in the server uses C code | Use pure Go packages, or send an image ([deploy.md](deploy.md#the-image)) |
 | *current directory is contained in a module that is not one of the workspace modules* | A `go.work` in a parent folder | Set `GOWORK=off`, or `go work use .` |
 | *its server is not executable* | A bundle made on Windows by a CLI of v0.9.1 or before | Update the CLI and build again |

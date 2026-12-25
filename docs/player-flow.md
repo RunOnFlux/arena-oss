@@ -6,7 +6,7 @@ clients and bots ([`sdk/go`](../sdk/go)). The sample's page uses the Web SDK
 ([`examples/web-game/web/game.js`](../examples/web-game/web/game.js), steps 2 to 6); a native client makes the same
 calls.
 
-Related: [transports.md](transports.md) (connecting), [game-server.md](game-server.md) (the seat check on the server).
+Related: [arena-dev.md](arena-dev.md) (these calls on your own computer), [transports.md](transports.md) (connecting), [game-server.md](game-server.md) (the seat check on the server).
 
 Below, `<api>` is the FluxArena API's base URL you were given, `<client key>` your game's client key and
 `<access token>` a player's token. Every call sends its credential as `Authorization: Bearer <value>` and JSON bodies

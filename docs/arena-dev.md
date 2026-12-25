@@ -1,0 +1,110 @@
+# Your game on your own computer: `arena dev`
+
+`arena dev` builds and runs your game's server, stands in for FluxArena, and opens players in browser tabs. No account, no
+upload, no release, no Docker, no cost. Save a file, and the next match plays the change.
+
+```sh
+bin/arena dev . --page page
+```
+
+- **Get it:** [ai-agents.md](ai-agents.md#play-it-here-first) goes from an empty folder to a match. It needs a CLI newer than
+  v0.10.0.
+- **What was run:** all of it on Linux. It is written for Windows and macOS too, and compiled and vetted for them, but
+  **nobody has run it there yet**. Tell us what breaks.
+
+## What it does
+
+1. **Builds** the Go package in the folder for this computer, and runs it as on a server of FluxArena: with `AGENT_URL`,
+   `ARENA_PORTS`, `ARENA_DATA_DIR` and a data folder, which is deleted at the end. Anything that is not Go starts with
+   `--cmd "<command>"`, run in the folder.
+2. **Answers the calls of [player-flow.md](player-flow.md)** at `http://localhost:8787`: sign in, queue, wait, cancel. It
+   gives the server its matches and checks each player's seat, as the agent does.
+3. **Shows a page** at the same address: what the server does, its log, the matches and their results, and *Add a player*.
+4. **Builds again** when a file changes. A match in play ends with *replaced by the new version*. When the build fails, the
+   server before goes on and the page shows why. `--no-watch` turns it off.
+
+Everything listens on this computer only, and stops with `arena dev` (Ctrl+C), even when it is killed. The client key and the
+seats are made up: they work nowhere else.
+
+## Your page
+
+With `--page <folder>`, each player opens your own page, its `index.html`, at an address of its own: `http://p1.localhost:8787`,
+`http://p2.localhost:8787` and on. A browser keeps what a page stores by address, so **two tabs are two players**. The same
+address twice is one player.
+
+Your page asks `/arena.json` where to play:
+
+```js
+import { Auth, Matchmaking, join } from "./sdk/index.js";
+
+const game = await (await fetch("/arena.json")).json(); // {"api": "…", "clientKey": "ck_…", "queue": "default"}
+const auth = new Auth(game);
+const { playerId } = await auth.signIn();
+const matchmaking = new Matchmaking({ api: game.api, token: () => auth.token() });
+const ticket = await matchmaking.createTicket(game.queue, [{ playerId }]);
+```
+
+`arena dev` answers `/arena.json` itself. On your own site, put a file of that name there with your game's API address and
+client key, and the page needs no change.
+
+**The SDK's files** are in your page's folder: copy [`examples/coins/page/sdk`](../examples/coins/page/sdk), five files with no
+dependency. The SDK is not on npm yet. A page made with a bundler works too: give `--page` the folder it builds, or let it run
+on its own port and read `http://localhost:8787/arena.json`, which every page on `localhost` may.
+
+A native game needs no `--page`: it reads the same `/arena.json`, or the first line of `--json`.
+
+## Matches
+
+| Flag | A match starts |
+| --- | --- |
+| `--players 2` | At once, with this many players. 2 when not given |
+| `--min-players 2 --start-after 10s` | With fewer, once the first has waited this long |
+| `--late-join`, `--max-players 8` | And later players join it while it runs, up to so many in all |
+
+Any queue name works, and each queue forms its own matches. Players' `attrs` and `options` reach your server. A player who left
+gets their seat back when they queue again within two minutes.
+
+**What only staging plays:** parties, votes, teams, ratings and rules, a queue's own options, webhooks, your backend's calls
+with a server key, and servers of level 0. A call for one of them is refused, with a message that says so.
+
+## Your server
+
+| Flag | What |
+| --- | --- |
+| `--transport webtransport:/play` | How players connect, in the order they try them, as for `arena deploy`. On our framework `webtransport:/play` and `ws:/play` when not given, else `udp` |
+| `--match-port udp:game` | A port each match has: `udp`, `tcp`, `both` or `ws`, and its name. Repeat it for several |
+| `--matches 5` | Matches at once. When not given, what your server says, up to 5; one when it says nothing |
+| `--max-match 30m` | The longest a match may run |
+| `--env KEY=VALUE` | A variable of the server. `ARENA_TOKEN` is never passed on |
+| `--port 8787` | The page's port. When it is taken, another is used and printed |
+
+`ARENA_LISTEN=127.0.0.1` tells [`framework/transport`](framework.md) to serve this computer only. A server that listens by
+itself should read it too: else it may be open to your network, and Windows may ask about its firewall.
+
+## Bots
+
+A bot is a program that plays as one player. `--bots 1 --bot-cmd "go run ./bot"` keeps one playing beside you, and
+`--bots 2` plays without you. Each copy gets `ARENA_API`, `ARENA_CLIENT_KEY`, `ARENA_QUEUE` and its number, `ARENA_BOT`, and is
+started again when it ends. [`examples/coins/bot`](../examples/coins/bot) is one to copy: the same program plays on staging.
+
+## For a script or an AI agent
+
+`--json` prints one event a line; everything else goes to the error output. `--exit-after 1` ends after one match: exit code 0
+when it ended by itself, 1 at the first thing that goes wrong. `--timeout 2m` gives up in any case.
+
+| `event` | When | With |
+| --- | --- | --- |
+| `page` | The page and the API answer | `url`, `api`, `clientKey`, `queue` |
+| `built` | The server was built | `durationMs` |
+| `running` | The server takes matches | `message` |
+| `formed` | A match formed, or took a player later | `matchId`, `queue`, `players`, `how` (`late_join`, `rejoin`) |
+| `joined`, `left` | The server let a player in, or said they left | `matchId`, `players`, `reason` |
+| `refused` | The server asked about a seat that is not good | `matchId`, `players`, `reason` |
+| `ended` | A match is over | `matchId`, `ok`, `reason`, `results`, `durationS` |
+| `stopped` | The server ended by itself; it is started again | `message`, `log` |
+| `error` | A build, the server or a bot failed | `message`, `log` |
+
+## Then staging
+
+What this does not show: other people's networks, regions, load, and the check of a build. [ai-agents.md](ai-agents.md) goes on
+to staging with the same folder.

@@ -195,13 +195,16 @@ func TestChangeEndsMatch(t *testing.T) {
 	s.next(evRunning)
 }
 
-// A server that ends by itself is started again, and its last lines are told.
+// A server that ends by itself is started again, and its last lines are told. Bots wait for one that plays.
 func TestCrash(t *testing.T) {
-	s := open(t, Options{Env: []string{"CRASH=1"}, NoWatch: true})
+	s := open(t, Options{Env: []string{"CRASH=1"}, NoWatch: true, Bots: 1, BotCmd: "exit 3"})
 	for range 2 {
 		if e := s.next(evStopped); !strings.Contains(e.Message, "exit status 7") || !slices.Contains(e.Log, "the last words") {
 			t.Errorf("%+v", e)
 		}
+	}
+	if slices.ContainsFunc(s.seen, func(e Event) bool { return e.Event == evError }) {
+		t.Errorf("a bot started with no server to play on: %+v", s.seen)
 	}
 	for i, want := range []time.Duration{1, 2, 4, 8, 10, 10} {
 		if got := backoff(i); got != want*time.Second {

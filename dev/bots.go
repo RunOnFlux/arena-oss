@@ -10,12 +10,17 @@ import (
 	"github.com/runonflux/arena-oss/dev/proc"
 )
 
-// bots runs the studio's bot program, each copy again and again until ctx ends, so there are players for the next match.
+// bots runs the studio's bot program once a server plays, each copy again and again until ctx ends, so there are players for the next match.
 // One that failed is told to failed.
 func (r *runner) bots(ctx context.Context, failed func()) *sync.WaitGroup {
 	var all sync.WaitGroup
 	for i := range r.o.Bots {
 		all.Go(func() {
+			select {
+			case <-ctx.Done():
+				return
+			case <-r.serves:
+			}
 			name := "bot " + strconv.Itoa(i+1)
 			env := append(r.env(), "ARENA_API="+r.url, "ARENA_CLIENT_KEY="+r.api.ClientKey(), "ARENA_QUEUE="+Queue, "ARENA_BOT="+strconv.Itoa(i+1))
 			for fails := 0; ; {
