@@ -79,7 +79,9 @@ func ctx(t *testing.T) context.Context {
 func (p *pair) waitFor(t *testing.T, what string, cond func(mockagent.Observations) bool) {
 	t.Helper()
 	if err := p.agent.WaitFor(ctx(t), cond); err != nil {
-		t.Fatalf("%s: %v", what, err)
+		o := p.agent.Observed()
+		id, players, _ := p.game.Room()
+		t.Fatalf("%s: %v; joins %+v, ended %+v, readies %+v, %d heartbeats; the game's room %q with %v", what, err, o.Joins, o.Ended, o.Readies, len(o.Heartbeats), id, players)
 	}
 }
 
