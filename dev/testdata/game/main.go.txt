@@ -1,0 +1,59 @@
+// A game server of the standard library alone, for the tests of arena dev: each match ends after TURN with its version.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+)
+
+const version = "v1"
+
+func call(method, path string, body, into any) int {
+	b, _ := json.Marshal(body)
+	r, _ := http.NewRequest(method, os.Getenv("AGENT_URL")+"/v1/"+path, bytes.NewReader(b))
+	r.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+	defer resp.Body.Close()
+	if into != nil {
+		_ = json.NewDecoder(resp.Body).Decode(into)
+	}
+	return resp.StatusCode
+}
+
+func main() {
+	if os.Getenv("SILENT") != "" {
+		time.Sleep(time.Hour)
+	}
+	port, _, _ := strings.Cut(os.Getenv("ARENA_PORTS"), ",")
+	if _, err := net.Listen("tcp4", "127.0.0.1:"+port); err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+	if os.Getenv("CRASH") != "" {
+		fmt.Println("the last words")
+		os.Exit(7)
+	}
+	turn, _ := time.ParseDuration(os.Getenv("TURN"))
+	call("POST", "hello", map[string]any{"contract": "1.0", "level": 1}, nil)
+	call("POST", "ready", map[string]any{}, nil)
+	for {
+		var m struct{ MatchID string }
+		if call("GET", "allocation", nil, &m) != http.StatusOK || m.MatchID == "" {
+			continue
+		}
+		call("POST", "ready", map[string]any{"matchId": m.MatchID}, nil)
+		time.Sleep(turn)
+		call("POST", "match/ended", map[string]any{"matchId": m.MatchID, "reason": "won",
+			"results": map[string]any{"version": version, "port": port, "token": os.Getenv("ARENA_TOKEN")}}, nil)
+	}
+}

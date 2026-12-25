@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>arena dev</title>
+<style>
+  :root { color-scheme: light dark; font: 15px/1.5 system-ui, sans-serif; }
+  body { max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.3rem; } h2 { font-size: 1rem; margin: 1.5rem 0 .5rem; }
+  a.button { display: inline-block; padding: .5rem 1rem; border-radius: .4rem; background: #1f5fd0; color: #fff; text-decoration: none; }
+  pre { border: 1px solid #8886; border-radius: .4rem; padding: .6rem; overflow: auto; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #log { height: 18rem; }
+  #trouble { border-color: #d33; }
+  table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: .3rem .6rem .3rem 0; border-bottom: 1px solid #8884; vertical-align: top; overflow-wrap: anywhere; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>arena dev</h1>
+<p>Server: <strong id="server" role="status">…</strong> · <span id="waiting">0</span> waiting for a match</p>
+<pre id="trouble" role="alert" hidden></pre>
+<p>
+  <a id="add" class="button" target="_blank" rel="noopener" hidden>Add a player</a>
+  <span id="nopage" hidden>Start with <code>--page &lt;folder&gt;</code> to open players here. A native game reads <a href="/arena.json">/arena.json</a> for the API's address and the client key.</span>
+</p>
+<h2>Matches</h2>
+<p id="none">None yet.</p>
+<table id="matches" hidden><thead><tr><th>Match</th><th>Players</th><th>State</th><th>Result</th></tr></thead><tbody></tbody></table>
+<h2>Log</h2>
+<pre id="log" tabindex="0" aria-label="Log"></pre>
+<script>
+const $ = (id) => document.getElementById(id);
+const short = (id) => id.replace(/^([a-z]+_).*(.{6})$/, "$1…$2");
+let last = 0;
+
+function show(s) {
+  $("server").textContent = s.server;
+  $("waiting").textContent = s.waiting;
+  $("trouble").hidden = !s.trouble;
+  $("trouble").textContent = s.trouble ?? "";
+  $("add").hidden = !s.page;
+  $("nopage").hidden = s.page;
+  $("add").href = `http://p${s.next}.localhost:${location.port}/`;
+  $("none").hidden = s.matches.length > 0;
+  $("matches").hidden = s.matches.length === 0;
+  $("matches").tBodies[0].replaceChildren(...s.matches.map((m) => {
+    const row = document.createElement("tr");
+    row.dataset.match = m.id;
+    row.dataset.state = !m.over ? "running" : m.ok ? "ended" : "failed";
+    const state = !m.over ? `running, ${m.here?.length ?? 0} in it` : m.ok ? `ended: ${m.reason}` : `did not end by itself: ${m.reason}`;
+    for (const text of [short(m.id), m.players.map(short).join(", "), state, m.results ? JSON.stringify(m.results) : ""]) {
+      row.insertCell().textContent = text;
+    }
+    return row;
+  }));
+  if (s.last < last) $("log").textContent = ""; // arena dev was started again
+  if (s.lines.length > 0) {
+    const log = $("log");
+    const end = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    log.append(s.lines.map((l) => `${l.from} | ${l.text}\n`).join(""));
+    while (log.childNodes.length > 500) log.firstChild.remove();
+    if (end) log.scrollTop = log.scrollHeight;
+  }
+  last = s.last;
+}
+
+async function look() {
+  try {
+    show(await (await fetch(`/arena/state?after=${last}`)).json());
+  } catch {
+    $("server").textContent = "arena dev is not running";
+  }
+  setTimeout(look, 500);
+}
+look();
+</script>
+</body>
+</html>

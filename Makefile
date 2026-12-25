@@ -48,14 +48,22 @@ gen: ## Generate from contract/openapi: JSON Schemas, the Go client and server, 
 	$(KIOTA) -d contract/openapi/control.yaml -o contract/csharp/Generated/Control -c ControlClient -n FluxArena.Contract.Control >/dev/null
 	cd sdk/web && npm ci --no-audit --no-fund --silent && npm run -s build
 	mkdir -p examples/web-game/web/sdk && cp sdk/web/dist/src/{matchmaking,auth,net}.js examples/web-game/web/sdk/
+	mkdir -p examples/coins/page/sdk && cp sdk/web/dist/src/{index,matchmaking,auth,net,netcode}.js examples/coins/page/sdk/
 
 gen-check: gen ## Fail if make gen changes any file
 	@if [[ -n "$$(git status --porcelain)" ]]; then git status --short; echo "gen-check: make gen changed files; commit them"; exit 1; fi
 
-lint: ## vacuum on the contract's specs (every warning fails), golangci-lint
+# What a studio runs on its own computer, Windows and macOS included. No machine here has either, so lint vets and
+# compiles it for them, tests too (arena plan P2.5-arena-dev, D5).
+STUDIO := ./cli ./dev/... ./examples/... ./framework/... ./sdk/go/...
+
+lint: ## vacuum on the contract's specs (every warning fails), golangci-lint; what studios run also vetted and compiled for Windows and macOS
 	for spec in contract/openapi/agent.yaml contract/openapi/control.yaml launcher/api/launcher.yaml; do \
 	  vacuum lint -r contract/openapi/vacuum.yaml --fail-severity warn -d --no-banner --no-style "$$spec" || exit 1; done
 	golangci-lint run ./...
+	@for os in windows darwin; do echo "studio code for $$os"; \
+	  GOOS=$$os go vet $(STUDIO) && GOOS=$$os go build -o /dev/null ./cli || exit 1; \
+	  for p in $$(go list $(STUDIO)); do GOOS=$$os go test -c -o /dev/null "$$p" || exit 1; done; done
 
 test: ## Unit and conformance tests (MOD= for one component, sdk/web for the Web SDK's); the conformance suite's tests use Docker
 	@if [[ "$(MOD)" != sdk/web ]]; then go test -race -count=1 $(PKGS); fi
@@ -64,12 +72,12 @@ test: ## Unit and conformance tests (MOD= for one component, sdk/web for the Web
 e2e: ## Nothing to do: flow tests live in arena
 	@echo "e2e: flow tests live in arena (test/e2e)"
 
-ui: ## The Web SDK in real Chromium (arena plan P2.5 T05): SKIPPED where Playwright's pinned Chromium is not installed
+ui: ## The Web SDK and arena dev in real Chromium (arena plans P2.5 T05, P2.5-arena-dev T4): SKIPPED where Playwright's pinned Chromium is not installed
 	@cd sdk/web && npm ci --no-audit --no-fund --silent && npm run -s build
-	@mkdir -p bin && go build -o bin/web-sdk-browser ./sdk/web/browser
+	@mkdir -p bin && go build -o bin/web-sdk-browser ./sdk/web/browser && go build -o bin/arena ./cli
 	@if ! node -e 'process.exit(require("fs").existsSync(require("./sdk/web/node_modules/playwright-core").chromium.executablePath()) ? 0 : 1)'; then \
 	  echo "ui: SKIPPED: no Chromium (npx playwright-core install chromium, in sdk/web)"; \
-	else SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/run.mjs; fi
+	else SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/run.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev.mjs; fi
 
 ui-visual: ## Nothing to do: no UI in arena-oss
 	@echo "ui-visual: no UI in arena-oss"

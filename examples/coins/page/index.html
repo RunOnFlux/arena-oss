@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Coins</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; padding: 1rem; background: #14181f; color: #eee; }
+  main { max-width: 34rem; margin: auto; }
+  canvas { width: 100%; background: #222a36; border-radius: .5rem; display: block; touch-action: none; }
+  button { font: inherit; padding: .4rem 1rem; }
+</style>
+</head>
+<body>
+<main>
+  <p><strong id="status" role="status">…</strong> <button id="again" type="button" hidden>Play again</button></p>
+  <canvas id="field" width="600" height="600" aria-label="The field: click where to run"></canvas>
+  <p>Click where to run. The first to five coins wins.</p>
+</main>
+<script type="module" src="coins.js"></script>
+</body>
+</html>

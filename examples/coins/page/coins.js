@@ -1,0 +1,68 @@
+// The page of the coins game: sign in, find a match, play it. sdk/ holds the Web SDK's files (docs/web-sdk.md).
+import { Auth, Matchmaking, join } from "./sdk/index.js";
+
+const $ = (id) => document.getElementById(id);
+const field = $("field");
+const draw = field.getContext("2d");
+const scale = field.width / 100;
+let connection;
+
+// Where the API is, the client key and the queue. `arena dev` answers this address itself; on your own site put a file
+// arena.json beside this page: {"api": "https://…", "clientKey": "ck_…", "queue": "default"}.
+const game = await (await fetch("/arena.json")).json();
+const auth = new Auth(game);
+
+async function play() {
+  $("again").hidden = true;
+  try {
+    const { playerId } = await auth.signIn();
+    const matchmaking = new Matchmaking({ api: game.api, token: () => auth.token() });
+    const ticket = await matchmaking.createTicket(game.queue, [{ playerId }]);
+    $("status").textContent = "Waiting for another player";
+    const { assignment } = await matchmaking.wait(ticket.ticketId);
+    ({ connection } = await join(assignment, playerId));
+    $("status").textContent = "Run to the coin";
+    let over = false;
+    connection.onmessage = (text) => {
+      const m = JSON.parse(text);
+      if (m.type === "state") show(m, playerId);
+      if (m.type === "ended") {
+        over = true;
+        finish(!m.winner ? `The race is over: ${m.reason}` : m.winner === playerId ? "You won" : "You lost");
+      }
+    };
+    connection.onclose = () => over || finish("The connection was lost");
+  } catch (e) {
+    finish(`${e.code ?? "error"}: ${e.message}`);
+  }
+}
+
+function finish(text) {
+  connection = undefined;
+  $("status").textContent = text;
+  $("again").hidden = false;
+}
+
+function show(state, me) {
+  draw.clearRect(0, 0, field.width, field.height);
+  const dot = (at, r, color) => {
+    draw.fillStyle = color;
+    draw.beginPath();
+    draw.arc(at.x * scale, at.y * scale, r * scale, 0, 2 * Math.PI);
+    draw.fill();
+  };
+  dot(state.coin, 2, "#ffd34d");
+  field.dataset.coin = JSON.stringify(state.coin);
+  for (const p of state.players) {
+    dot(p.at, 3, p.id === me ? "#5fd38d" : "#e07a5f");
+    draw.fillStyle = "#fff";
+    draw.fillText(p.coins, p.at.x * scale - 3, p.at.y * scale + 3);
+  }
+}
+
+field.addEventListener("pointerdown", (e) => {
+  const at = field.getBoundingClientRect();
+  connection?.send(JSON.stringify({ type: "move", x: ((e.clientX - at.left) / at.width) * 100, y: ((e.clientY - at.top) / at.height) * 100 }));
+});
+$("again").addEventListener("click", play);
+play();
