@@ -3,7 +3,9 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## Unreleased
+## v0.10.0 (2026-12-25)
+
+Images: none new; the agent stays at 0.11.1. **Rebuild a native game** (`tcp-tls`) with this version for the last message fix.
 
 - **CLI:** `arena deploy --transport` says how players connect to a build (`webtransport:/play`, `ws:/play`, `udp`,
   `tcp-tls`), in the order clients try them, and the build it prints names the list and where it came from. It is a build
