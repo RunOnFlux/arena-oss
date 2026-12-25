@@ -172,6 +172,24 @@ func (b *bed) call(method, path, credential, body string, header ...string) (int
 	return resp.StatusCode, out, resp.Header
 }
 
+// A match's only port is game, and the server alone is told its protocol, as on the platform.
+func TestOnePort(t *testing.T) {
+	b := newBed(t, Config{Players: 1})
+	g := b.game(ServerConfig{MatchPorts: []Port{{"query", "udp"}}})
+	ann := b.guest("ann")
+	a := b.wait(ann, b.queue(ann))
+	if len(a.Ports) != 1 || a.Ports[0].Name != "game" || a.Ports[0].Protocol != "" {
+		t.Errorf("the player is told %+v", a.Ports)
+	}
+	m, err := g.Join(t.Context(), a.MatchID, ann.id, a.Seat(ann.id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ps := m.Ports; ps == nil || len(*ps) != 1 || (*ps)[0].Name != "game" || (*ps)[0].Protocol != "udp" {
+		t.Errorf("the server is told %+v", ps)
+	}
+}
+
 // A match from sign-in to result, with the seats checked as on a slot: another player's and another match's are refused.
 func TestMatch(t *testing.T) {
 	b := newBed(t, Config{})

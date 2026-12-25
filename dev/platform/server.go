@@ -19,6 +19,7 @@ type ServerConfig struct {
 	// DataDir is the server's volume: the agent writes .arena/ there.
 	DataDir string
 	// Ports are the ports the server listens on, MatchPorts what each match gets of them, in groups in this order.
+	// As on the platform, a match's only port is named game whatever its name here.
 	Ports      []int
 	MatchPorts []Port
 	// Matches is how many matches it plays at once. A server whose hello says fewer gets fewer; one that says nothing
@@ -71,7 +72,10 @@ const (
 // it must be closed.
 func (p *Platform) Serve(c ServerConfig) (*Server, error) {
 	if len(c.MatchPorts) == 0 {
-		c.MatchPorts = []Port{{Name: "game", Protocol: "both"}}
+		c.MatchPorts = []Port{{Protocol: "both"}}
+	}
+	if len(c.MatchPorts) == 1 {
+		c.MatchPorts = []Port{{Name: "game", Protocol: c.MatchPorts[0].Protocol}}
 	}
 	if c.MaxMatch == 0 {
 		c.MaxMatch = DefaultMaxMatch
@@ -377,7 +381,10 @@ func (m *match) assign(t *ticket, now time.Time) {
 		Seats: []assignedSeat{{PlayerID: t.player(), JoinToken: m.seats[t.player()].token}}}
 	for i, n := range m.ports() {
 		port := m.s.c.MatchPorts[i]
-		p := assignedPort{Name: port.Name, Host: loopback, Port: n, ContainerPort: n, Protocol: port.Protocol}
+		p := assignedPort{Name: port.Name, Host: loopback, Port: n, ContainerPort: n}
+		if len(m.s.c.MatchPorts) > 1 { // the platform tells players the protocols of several ports, and not of one
+			p.Protocol = port.Protocol
+		}
 		for _, w := range m.s.c.Ways {
 			if i == 0 || port.carries(w) { // the first port has them all, as on the platform
 				p.Transports = append(p.Transports, m.s.way(w, n))
