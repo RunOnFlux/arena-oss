@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"sync"
@@ -30,13 +31,17 @@ const (
 	DefaultMaxPendingPerAddr = 32
 )
 
+// ListenEnv is the environment variable with the one address to serve ports on; empty is every one (Options.Port).
+const ListenEnv = "ARENA_LISTEN"
+
 // tlsRecord is the first byte of a TLS connection: a handshake record. An HTTP request starts with a letter.
 const tlsRecord = 0x16
 
 // Options say what a port serves; zero values take the defaults.
 type Options struct {
 	// Port is the container port, served on every interface: players and the agent come from outside. ListenAll has its
-	// ports beside the options.
+	// ports beside the options. ARENA_LISTEN names one address to serve instead: `arena dev` sets it to 127.0.0.1, so a game
+	// tried on a studio's computer is open to that computer alone.
 	Port int
 	// Path is where WebSocket and WebTransport connect (/play).
 	Path string
@@ -101,13 +106,14 @@ func ListenAll(o Options, ports ...int) (*Listener, error) {
 
 // serve adds a port, on TCP and UDP.
 func (l *Listener) serve(port int) error {
-	tcp, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(port)))
+	host := os.Getenv(ListenEnv)
+	tcp, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		return err
 	}
 	port = tcp.Addr().(*net.TCPAddr).Port
 	l.closers = append(l.closers, func() { _ = tcp.Close() })
-	udp, err := net.ListenPacket("udp", net.JoinHostPort("", strconv.Itoa(port)))
+	udp, err := net.ListenPacket("udp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		return err
 	}

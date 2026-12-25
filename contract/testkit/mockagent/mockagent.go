@@ -56,6 +56,9 @@ type Config struct {
 	// GameUID and GameGID, when GameUID is set, own .arena/ and every file the agent writes there, so a game that
 	// runs as that user reads its secret and certificate (mode 0600) and writes ready and ended (plan P1.2 D16).
 	GameUID, GameGID *int
+	// On, when set, is told each thing the game does as it happens, as Observations holding that one alone. The agent then
+	// keeps none: Observed stays empty and WaitFor never holds, so an agent that runs for hours does not grow.
+	On func(Observations)
 }
 
 // Seat is the seat token the default VerifySeat accepts for a player of a match.
@@ -223,6 +226,12 @@ func (a *Agent) arena() string { return filepath.Join(a.cfg.DataDir, ".arena") }
 
 // note records an observation and wakes WaitFor.
 func (a *Agent) note(f func(*Observations)) {
+	if a.cfg.On != nil {
+		var o Observations
+		f(&o)
+		a.cfg.On(o)
+		return
+	}
 	a.mu.Lock()
 	f(&a.obs)
 	close(a.changed)
