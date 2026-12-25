@@ -25,7 +25,7 @@ import (
 // uploaded through the public API (createCodeUpload, a PUT per part on its link, completeCodeUpload) and added as a
 // code build (addBuild with code). Parts go in parallel; a part that fails is sent again on a fresh link
 // (getCodeUpload), so an upload cut off resumes where it stopped. --wait follows the build's check and exits 0 only
-// on a pass.
+// on a pass. --upload-only stops at the code version, for a build added elsewhere, as by an agent's add_build.
 //
 // The caller is the Bearer token in ARENA_TOKEN: a member's session or an AI agent's token (P2.8 Q6). How a person
 // gets a session for the CLI is P2.1 Q15's; this command only sends what it is given. arena.toml and --image are
@@ -36,6 +36,7 @@ const deployUsage = "usage: arena deploy --upload <bundle or Go package folder> 
 	"                    [--transport <webtransport|ws>[:<path>]|udp|tcp-tls]...\n" +
 	"                    [--max-match <duration>] [--between-matches exit|reset] [--readiness probe|api] [--env KEY=VALUE]...\n" +
 	"                    [--settings-from <environment>] [--framework <go/x.y.z|none>] [--parallel n] [--wait [--wait-timeout <duration>]] [--json]\n" +
+	"       arena deploy --upload <bundle or Go package folder> --upload-only --project <prj_...> [--api <url>] [--json]\n" +
 	"  ARENA_TOKEN: a member's session or an AI agent's token; ARENA_API: the API's address, as --api"
 
 // The upload's own behaviour, not the platform's tunables (those are artifacts' settings, read on the server).
@@ -205,7 +206,7 @@ type deployOptions struct {
 	settings                           map[string]any
 	framework                          string // what --framework says; empty: found in a folder, not known of a bundle
 	parallel                           int
-	wait                               bool
+	uploadOnly, wait                   bool
 	waitTimeout                        time.Duration
 	asJSON                             bool
 }
@@ -277,6 +278,7 @@ func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 	var ways transportList
 	var env envList
 	fs.StringVar(&o.source, "upload", "", "the code bundle to upload (arena build's .arenabundle), or a Go package folder to build first")
+	fs.BoolVar(&o.uploadOnly, "upload-only", false, "upload the code, print its code version's ID and add no build")
 	fs.StringVar(&o.project, "project", os.Getenv("ARENA_PROJECT"), "the game (prj_...); ARENA_PROJECT sets it too")
 	fs.StringVar(&o.api, "api", os.Getenv("ARENA_API"), "the public API's address, e.g. https://api.example.com; ARENA_API sets it too")
 	fs.Var(&ports, "port", "a port the server listens on, <udp|tcp|both|ws>[:<name>], in order (repeatable)")
@@ -364,6 +366,9 @@ func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 		}
 		s["env"] = vars
 	}
+	if o.uploadOnly && (len(s) > 0 || o.settingsFrom != "" || o.wait) {
+		return o, errors.New("--upload-only adds no build: leave out --wait and the build's settings, and give those when you add it")
+	}
 	o.settings = s
 	return o, nil
 }
@@ -380,6 +385,13 @@ func runDeploy(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return 2
 	}
 	c := &client{base: o.api, token: token, http: &http.Client{}}
+	if o.uploadOnly {
+		if err := uploadOnly(ctx, c, o, stdout, stderr); err != nil {
+			_, _ = fmt.Fprintln(stderr, "arena deploy:", err)
+			return 1
+		}
+		return 0
+	}
 	d, err := deploy(ctx, c, o, stderr)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "arena deploy:", err)
@@ -418,46 +430,63 @@ func count(n int, what string) string {
 	return fmt.Sprintf("%d %ss", n, what)
 }
 
+// uploaded is what --upload-only prints.
+type uploaded struct {
+	CodeVersionID string `json:"codeVersionId"`
+	Sha256        string `json:"sha256"`
+	Bytes         int    `json:"bytes"`
+	// Framework is what to give add_build, or --framework, with the code.
+	Framework string `json:"framework,omitempty"`
+}
+
+// uploadOnly uploads the bundle and adds no build.
+func uploadOnly(ctx context.Context, c *client, o deployOptions, stdout, log io.Writer) error {
+	u, err := sendCode(ctx, c, o, log)
+	if err != nil {
+		return err
+	}
+	if o.asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(u)
+	}
+	_, _ = fmt.Fprintf(stdout, "%s\n  sha256   %s\n", u.CodeVersionID, u.Sha256)
+	if u.Framework != "" {
+		_, _ = fmt.Fprintf(stdout, "  on FluxArena's framework, %s: say so when you add the build\n", u.Framework)
+	}
+	return nil
+}
+
+// sendCode builds the source if it is a folder, and uploads it.
+func sendCode(ctx context.Context, c *client, o deployOptions, log io.Writer) (uploaded, error) {
+	src, err := openSource(ctx, o.source, log)
+	if err != nil {
+		return uploaded{}, err
+	}
+	defer src.done()
+	sum := sha256.Sum256(src.bytes)
+	u := uploaded{Sha256: hex.EncodeToString(sum[:]), Bytes: len(src.bytes), Framework: o.framework}
+	switch u.Framework {
+	case "":
+		u.Framework = src.framework
+	case "none":
+		u.Framework = ""
+	}
+	_, _ = fmt.Fprintf(log, "uploading %s (%d bytes, sha256 %s)\n", src.path, u.Bytes, u.Sha256)
+	u.CodeVersionID, err = uploadBundle(ctx, c, o, src.bytes, u.Sha256, src.m)
+	return u, err
+}
+
 // deploy uploads the bundle, adds the build and, with wait, follows its check.
 func deploy(ctx context.Context, c *client, o deployOptions, log io.Writer) (*buildDetail, error) {
-	path := o.source
-	if fi, err := os.Stat(path); err != nil {
-		return nil, err
-	} else if fi.IsDir() {
-		dir, err := os.MkdirTemp("", "arena-deploy-")
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = os.RemoveAll(dir) }()
-		res, err := buildGo(ctx, path, dir+"/server"+bundle.Extension, log)
-		if err != nil {
-			return nil, fmt.Errorf("build: %w", err)
-		}
-		path = res.path
-		if o.framework == "" {
-			o.framework = res.framework
-		}
-	}
-	b, err := os.ReadFile(path)
+	u, err := sendCode(ctx, c, o, log)
 	if err != nil {
 		return nil, err
 	}
-	// The bundle is read as the agent will read it, so a bad one is refused here rather than on a server.
-	m, err := bundle.Read(bytes.NewReader(b), bundle.Caps{MaxFiles: 1 << 30, MaxUnpackedBytes: 1 << 50}, discard{})
-	if err != nil {
-		return nil, fmt.Errorf("%s is not a bundle arena build would write: %w", path, err)
-	}
-	sum := sha256.Sum256(b)
-	sha := hex.EncodeToString(sum[:])
-	_, _ = fmt.Fprintf(log, "uploading %s (%d bytes, sha256 %s)\n", path, len(b), sha)
-	v, err := uploadBundle(ctx, c, o, b, sha, m)
-	if err != nil {
-		return nil, err
-	}
-	req := map[string]any{"code": map[string]string{"codeVersionId": v}}
-	if o.framework != "" && o.framework != "none" {
-		o.settings["framework"] = o.framework
-		_, _ = fmt.Fprintf(log, "on FluxArena's framework, %s\n", o.framework)
+	req := map[string]any{"code": map[string]string{"codeVersionId": u.CodeVersionID}}
+	if u.Framework != "" {
+		o.settings["framework"] = u.Framework
+		_, _ = fmt.Fprintf(log, "on FluxArena's framework, %s\n", u.Framework)
 	}
 	if len(o.settings) > 0 {
 		req["settings"] = o.settings
@@ -564,13 +593,4 @@ func sendParts(ctx context.Context, c *client, parallel int, b []byte, parts []u
 	}
 	wg.Wait()
 	return failed
-}
-
-// discard is a bundle.Sink that keeps nothing: the bundle is only checked.
-type discard struct{}
-
-func (discard) Dir(string) error { return nil }
-func (discard) File(_ string, _ os.FileMode, _ int64, r io.Reader) error {
-	_, err := io.Copy(io.Discard, r)
-	return err
 }

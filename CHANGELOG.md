@@ -8,6 +8,16 @@ Earlier versions are described by their tags' commits.
 - **CLI:** `arena deploy --transport` says how players connect to a build (`webtransport:/play`, `ws:/play`, `udp`,
   `tcp-tls`), in the order clients try them, and the build it prints names the list and where it came from. It is a build
   setting now, not something to ask FluxArena for (arena plan P2.2-transports).
+- **`arena build` on Windows** wrote a bundle whose server could not start (`bad_entry`): the entry is now executable
+  whatever the source file's mode, and the bytes are those a Linux machine writes. `arena deploy` refuses a bundle whose
+  entry is not executable before it uploads anything: build it again. It also finds the framework's version in a checkout
+  whose lines end with CR LF (arena plan P2.10 T32).
+- **CLI, `arena check <bundle or folder>`:** the checks your build gets before its release, on your own machine: the suite
+  of `arena contract test --bundle` with this release's runtime and agent images, and the ports and matches a build gets
+  when it says nothing. It needs Docker, and says so without it. The images come from `--images` or `ARENA_IMAGES`; without
+  either a release builds them once from this repository, and `make image-agent image-runtime-go` does in a checkout
+  (arena plan P2.10 T33).
+- **CLI, `arena deploy --upload-only`:** uploads the code, prints its code version's ID and adds no build.
 - **`framework/transport`:** over `tcp-tls`, the last message before `Close` was lost when the player was still sending
   (388 of 1,000 in our test): the result of a match, for example. `Close` now reads and drops what still comes, for
   `Limits.HangUp` at most. WebTransport and WebSocket lost none (arena plan P2.10 T33).

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -167,6 +169,36 @@ func testBundle(t *testing.T, n int) (string, []byte) {
 	return p, buf.Bytes()
 }
 
+// notExecutable is the bundle b with no file executable.
+func notExecutable(t *testing.T, b []byte) []byte {
+	t.Helper()
+	zr, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tr, tw := tar.NewReader(zr), tar.NewWriter(zw)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.Mode = 0o644
+		if err := tw.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.Copy(tw, tr); err != nil { //nolint:gosec // the test's own bundle
+			t.Fatal(err)
+		}
+	}
+	_, _ = tw.Close(), zw.Close()
+	return buf.Bytes()
+}
+
 func deployCmd(t *testing.T, s *standIn, args ...string) (int, string, string) {
 	t.Helper()
 	t.Setenv("ARENA_TOKEN", "ak_agent_secret")
@@ -266,6 +298,34 @@ func TestDeployUpload(t *testing.T) {
 		s2 := newStandIn(t)
 		if code, _, _ := deployCmd(t, s2, "--upload", junk, "--project", "prj_A"); code != 1 || s2.declared != nil {
 			t.Errorf("a file that is not a bundle: exit %d, declared %v", code, s2.declared)
+		}
+	})
+
+	// A bundle of an arena build that kept Windows' file modes (arena plan P2.10 T32).
+	t.Run("not-executable", func(t *testing.T) {
+		s := newStandIn(t)
+		p, b := testBundle(t, 1<<10)
+		if err := os.WriteFile(p, notExecutable(t, b), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		code, _, errOut := deployCmd(t, s, "--upload", p, "--project", "prj_A")
+		if code != 1 || s.declared != nil || !strings.Contains(errOut, "build it again") {
+			t.Errorf("exit %d, declared %v: %s", code, s.declared, errOut)
+		}
+	})
+
+	t.Run("upload-only", func(t *testing.T) {
+		s := newStandIn(t)
+		p, _ := testBundle(t, 1<<10)
+		code, out, errOut := deployCmd(t, s, "--upload", p, "--upload-only", "--project", "prj_A", "--framework", "go/0.9.1")
+		if code != 0 || !strings.HasPrefix(out, "cv_1\n") || !strings.Contains(out, "go/0.9.1") || s.added != nil {
+			t.Errorf("exit %d, added %v: %s%s", code, s.added, out, errOut)
+		}
+		if _, out, _ = deployCmd(t, s, "--upload", p, "--upload-only", "--project", "prj_A", "--json"); !strings.Contains(out, `"codeVersionId": "cv_1"`) {
+			t.Errorf("as JSON: %s", out)
+		}
+		if code, _, _ = deployCmd(t, s, "--upload", p, "--upload-only", "--project", "prj_A", "--size", "s"); code != 2 {
+			t.Errorf("with a build's settings: exit %d", code)
 		}
 	})
 
