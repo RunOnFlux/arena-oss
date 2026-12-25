@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -98,8 +99,14 @@ func TestBundle(t *testing.T) {
 		}
 		for name, want := range map[string]fs.FileMode{"server": 0o755, "assets": fs.ModeDir | 0o755, "assets/deep/x.bin": 0o755, "README with space.md": 0o644} {
 			fi, err := os.Lstat(filepath.Join(dir, name))
-			if err != nil || fi.Mode() != want {
-				t.Errorf("%s: %v %v, want %v", name, fi.Mode(), err, want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if runtime.GOOS == "windows" { // it keeps no such modes; only our Linux servers extract to run
+				want = want.Type() | fi.Mode().Perm()
+			}
+			if fi.Mode() != want {
+				t.Errorf("%s: %v, want %v", name, fi.Mode(), want)
 			}
 		}
 	})
