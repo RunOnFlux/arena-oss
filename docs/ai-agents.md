@@ -7,7 +7,8 @@ no Docker needed. A step that fails gives a code: look it up in [errors.md](erro
 - **Versions.** `arena check`, `arena deploy --upload-only` and bundles built on Windows need a CLI newer than v0.9.1,
   `arena dev` and the coins game's page and bot one newer than v0.10.0.
 - **What was run.** Steps marked *run* were run on Linux and show their real output. Those marked *not run* are written
-  from the code. No Windows command here was run on Windows.
+  from the code. On Windows, building a game and `arena dev` with bots were run; the other
+  Windows commands were not.
 
 | Step | Where | Costs money |
 | --- | --- | --- |
@@ -65,7 +66,7 @@ No MCP? The CLI sends code with the same token (step 4). Releases then happen in
 
 ## 2. Make the server
 
-*Run on Linux, on a build of this repository after v0.10.0.* You need Go, in the version [`go.mod`](../go.mod) names or newer. Start from
+*Run on Linux.* You need Go, in the version [`go.mod`](../go.mod) names or newer. Start from
 [`examples/coins`](../examples/coins), a small whole game: players race for coins, and the first to five wins.
 
 Linux and macOS:
@@ -113,8 +114,8 @@ GOBIN="$PWD/bin" go install github.com/runonflux/arena-oss/cli@latest && mv bin/
 $env:GOBIN = "$PWD\bin"; go install github.com/runonflux/arena-oss/cli@latest; Move-Item -Force bin\cli.exe bin\arena.exe
 ```
 
-On Windows, write `bin\arena.exe` where this page says `bin/arena`. *`arena dev` is written for Windows too, but was not run
-there.*
+On Windows, write `bin\arena.exe` where this page says `bin/arena`. *The match of two bots below was run
+on Windows too.*
 
 **You, without a browser:** one match of two bots, and an exit code (*run on Linux, on a build of this repository*):
 

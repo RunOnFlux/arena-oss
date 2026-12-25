@@ -9,8 +9,8 @@ bin/arena dev . --page page
 
 - **Get it:** [ai-agents.md](ai-agents.md#play-it-here-first) goes from an empty folder to a match. It needs a CLI newer than
   v0.10.0.
-- **What was run:** all of it on Linux. It is written for Windows and macOS too, and compiled and vetted for them, but
-  **nobody has run it there yet**. Tell us what breaks.
+- **What was run:** all of it on Linux. On Windows Server, a match of two bots and the tests; its pages in a browser there not yet.
+  It is written for macOS too and compiled for it, but **nobody has run it there yet**. Tell us what breaks.
 
 ## What it does
 
