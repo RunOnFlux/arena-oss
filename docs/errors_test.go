@@ -16,14 +16,15 @@ import (
 
 // Where a studio's codes are written. What is left out holds none: generated code, and the sandbox's system calls.
 var (
-	codeFolders = []string{"agent", "cli", "dev", "framework", "launcher", "sdk/go"}
+	codeFolders = []string{"agent", "cli", "dev/platform", "framework", "launcher", "sdk/go"}
 	noCodes     = []string{"agent/natsapi", "launcher/sandbox", "launcher/hostile", "launcher/internal"}
 	webFolder   = "sdk/web/src"
 )
 
 // notCodes are snake case strings that are no code a studio sees.
 var notCodes = []string{
-	"late_join", // how a ticket joined
+	"late_join",               // how a ticket joined
+	"window_s", "max_players", // of a match's policy
 }
 
 var (

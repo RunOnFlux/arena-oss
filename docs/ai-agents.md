@@ -65,7 +65,7 @@ No MCP? The CLI sends code with the same token (step 4). Releases then happen in
 
 ## 2. Make the server
 
-*Run on Linux with v0.9.1.* You need Go, in the version [`go.mod`](../go.mod) names or newer. Start from
+*Run on Linux, on a build of this repository after v0.10.0.* You need Go, in the version [`go.mod`](../go.mod) names or newer. Start from
 [`examples/coins`](../examples/coins), a small whole game: players race for coins, and the first to five wins.
 
 Linux and macOS:
