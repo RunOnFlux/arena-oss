@@ -21,6 +21,8 @@ Earlier versions are described by their tags' commits.
   either a release builds them once from this repository, and `make image-agent image-runtime-go` does in a checkout
   (arena plan P2.10 T33).
 - **CLI, `arena deploy --upload-only`:** uploads the code, prints its code version's ID and adds no build.
+- **CLI, `arena deploy --wait`** says that a build's check starts with its first release, when it starts to wait and when it
+  gives up.
 - **`framework/transport`:** over `tcp-tls`, the last message before `Close` was lost when the player was still sending
   (388 of 1,000 in our test): the result of a match, for example. `Close` now reads and drops what still comes, for
   `Limits.HangUp` at most. WebTransport and WebSocket lost none (arena plan P2.10 T33).

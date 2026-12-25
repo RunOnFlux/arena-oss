@@ -294,7 +294,7 @@ func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 	fs.StringVar(&o.settingsFrom, "settings-from", "", "the environment whose current build's settings fill those not given (e.g. production)")
 	fs.StringVar(&o.framework, "framework", "", "the FluxArena framework the server is written with, as arena build prints it (go/0.8.0), or none; a folder's is found by itself")
 	fs.IntVar(&o.parallel, "parallel", 4, "parts sent at once")
-	fs.BoolVar(&o.wait, "wait", false, "follow the build's check and exit 0 only on a pass")
+	fs.BoolVar(&o.wait, "wait", false, "follow the build's check, which starts with its first release, and exit 0 only on a pass")
 	fs.DurationVar(&o.waitTimeout, "wait-timeout", 15*time.Minute, "how long --wait follows the check")
 	fs.BoolVar(&o.asJSON, "json", false, "print the build as JSON")
 	if err := fs.Parse(args); err != nil {
@@ -477,6 +477,9 @@ func sendCode(ctx context.Context, c *client, o deployOptions, log io.Writer) (u
 	return u, err
 }
 
+// checkStarts says what a wait is for: nothing checks a build before somebody releases it.
+const checkStarts = "it starts with the build's first release"
+
 // deploy uploads the bundle, adds the build and, with wait, follows its check.
 func deploy(ctx context.Context, c *client, o deployOptions, log io.Writer) (*buildDetail, error) {
 	u, err := sendCode(ctx, c, o, log)
@@ -504,11 +507,17 @@ func deploy(ctx context.Context, c *client, o deployOptions, log io.Writer) (*bu
 	if !o.wait {
 		return d, nil
 	}
+	if d.Check == nil {
+		_, _ = fmt.Fprintf(log, "%s added; waiting for its check: %s\n", d.Build.ID, checkStarts)
+	}
 	wctx, cancel := context.WithTimeout(ctx, o.waitTimeout)
 	defer cancel()
 	for d.Check == nil || d.Check.State == "STATE_RUNNING" || d.Check.State == "" {
 		select {
 		case <-wctx.Done():
+			if d.Check == nil {
+				return d, fmt.Errorf("the check had not started after %s: %s (the build is %s)", o.waitTimeout, checkStarts, d.Build.ID)
+			}
 			return d, fmt.Errorf("the check had not ended after %s (the build is %s)", o.waitTimeout, d.Build.ID)
 		case <-time.After(waitEvery):
 		}

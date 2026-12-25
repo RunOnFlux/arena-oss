@@ -33,7 +33,7 @@ type standIn struct {
 	limit    int             // createCodeUpload refuses more bytes (too_large)
 	failOnce map[int]bool    // part index: its first PUT answers 503
 	tamper   bool            // the store keeps other bytes than sent: completeCodeUpload finds hash_mismatch
-	verdict  string          // the check's state once read twice: STATE_PASSED or STATE_FAILED
+	verdict  string          // the check's state once read twice: STATE_PASSED or STATE_FAILED; empty: never checked
 	declared map[string]any  // createCodeUpload's body
 	parts    map[int][]byte  // received parts
 	puts     map[int]int     // PUTs per part
@@ -141,6 +141,9 @@ func (s *standIn) serve(w http.ResponseWriter, r *http.Request) {
 
 func (s *standIn) detail(state string) map[string]any {
 	c := map[string]any{"checkId": "chk_1", "state": state}
+	if s.verdict == "" { // nobody released the build, so nothing checks it
+		c = nil
+	}
 	if state == "STATE_FAILED" {
 		c["reason"] = "Check 4 (bad seat) failed"
 	}
@@ -326,6 +329,16 @@ func TestDeployUpload(t *testing.T) {
 		}
 		if code, _, _ = deployCmd(t, s, "--upload", p, "--upload-only", "--project", "prj_A", "--size", "s"); code != 2 {
 			t.Errorf("with a build's settings: exit %d", code)
+		}
+	})
+
+	t.Run("wait-not-released", func(t *testing.T) {
+		s := newStandIn(t)
+		s.verdict = "" // nobody releases the build
+		p, _ := testBundle(t, 10<<10)
+		code, _, errOut := deployCmd(t, s, "--upload", p, "--project", "prj_A", "--wait", "--wait-timeout", "10ms")
+		if code != 1 || strings.Count(errOut, checkStarts) != 2 {
+			t.Errorf("exit %d; the start and the end must both say what is missing:\n%s", code, errOut)
 		}
 	})
 
