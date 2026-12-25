@@ -3,7 +3,9 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## Unreleased
+## v0.11.0 (2026-12-25)
+
+Images: none new.
 
 - **CLI, `arena dev`:** your game on your own computer. It builds and runs your server, stands in for FluxArena, and opens
   players in browser tabs: no account, no release, no Docker. A saved change is played by the next match. `--bots` fills
