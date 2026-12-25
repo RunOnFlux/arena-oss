@@ -80,7 +80,7 @@ tells you which level it passes. With `--matches <n>` it also checks that severa
 | The agent that runs beside every game server | [`agent/`](agent) | Available |
 | Echo game: a level 1 example in one readable file | [`examples/echo-game/`](examples/echo-game) | Available |
 | Web game: a browser game over WebTransport and WebSocket, with its page | [`examples/web-game/`](examples/web-game) | Available |
-| Guides for game developers: [your game server](docs/game-server.md), [transports](docs/transports.md), [the player flow](docs/player-flow.md), [deploying](docs/deploy.md) | [`docs/`](docs) | Available |
+| Guides for game developers: [your game server](docs/game-server.md), [transports](docs/transports.md), [the player flow](docs/player-flow.md), [deploying](docs/deploy.md), [every error code](docs/errors.md); for AI agents, [from an empty folder to a live match](docs/ai-agents.md) | [`docs/`](docs) | Available |
 | Dockerfiles of our images (agent, mock agent, sample game, web game) | [`images/`](images) | Available |
 | Arena Server, an open-source Go game-server framework | [`framework/`](framework) | Coming |
 | Web SDK, first part: matchmaking calls for a game client (options, tickets, votes, late join and rejoin) | [`sdk/web/`](sdk/web) | Available (unpublished) |
@@ -107,8 +107,15 @@ bin/arena contract test --image <your game image> --agent-image <mock agent imag
 
 `make image-mockagent` builds the mock agent image locally. `make help` lists every target.
 
-A server sent as code (`arena build`'s `.arenabundle`) is checked on its runtime image instead, with the agent's own
-image (images/agent), which serves the bundle to the image's launcher as on a server:
+A server sent as code (a Go package folder, or `arena build`'s `.arenabundle`) is checked with one command, on this release's
+runtime and agent images ([deploying](docs/deploy.md#check-it-first)):
+
+```sh
+bin/arena check ./my-server
+```
+
+It is the same suite on the runtime image, with the agent's own image (images/agent), which serves the bundle to the
+image's launcher as on a server. To choose the images yourself:
 
 ```sh
 bin/arena contract test --image <runtime image> --bundle game.arenabundle \

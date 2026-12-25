@@ -8,6 +8,9 @@ Earlier versions are described by their tags' commits.
 - **CLI:** `arena deploy --transport` says how players connect to a build (`webtransport:/play`, `ws:/play`, `udp`,
   `tcp-tls`), in the order clients try them, and the build it prints names the list and where it came from. It is a build
   setting now, not something to ask FluxArena for (arena plan P2.2-transports).
+- **Docs, two pages for AI agents:** [from an empty folder to a live match](docs/ai-agents.md) and
+  [every error code](docs/errors.md) with its cause and fix. A test fails when a code of this repository is missing there
+  (arena plan P2.10 T36).
 - **`arena build` on Windows** wrote a bundle whose server could not start (`bad_entry`): the entry is now executable
   whatever the source file's mode, and the bytes are those a Linux machine writes. `arena deploy` refuses a bundle whose
   entry is not executable before it uploads anything: build it again. It also finds the framework's version in a checkout

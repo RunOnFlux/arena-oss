@@ -3,6 +3,9 @@
 How to put your game server on FluxArena: as Go code or as an image, how to check it first, its settings, and how to
 release it. You do all of it yourself, in the console, with the `arena` CLI, or through an AI agent.
 
+An AI agent starts at [ai-agents.md](ai-agents.md): every step from an empty folder, with its commands. A code you don't know
+is in [errors.md](errors.md).
+
 Related: [game-server.md](game-server.md), [transports.md](transports.md), [player-flow.md](player-flow.md).
 
 ## Code or image
@@ -22,8 +25,11 @@ bin/arena build ./my-server        # writes my-server.arenabundle, to upload in 
 Or build, upload and add it in one command, with a token in `ARENA_TOKEN` and the API's address in `ARENA_API`:
 
 ```sh
-bin/arena deploy --upload ./my-server --project <prj_...> --wait
+bin/arena deploy --upload ./my-server --project <prj_...>
 ```
+
+`--upload-only` uploads the code, prints its code version's ID (`cv_...`) and adds no build, for one you or your agent add
+with settings of their own. `--wait` follows the build's check, which starts with its first release.
 
 ## The image
 
@@ -73,7 +79,19 @@ A server that holds several matches is checked with all its ports and `--matches
 
 It must end with `passes level 1` (or the level you aim for) and every check `pass`.
 
-A server sent as code is checked on its runtime image: see the end of [The Arena Contract](../README.md#the-arena-contract) in the README.
+A server sent as code is checked on our runtime image, with one command and nothing to name:
+
+```sh
+bin/arena check ./my-server        # or my-server.arenabundle
+```
+
+- It needs Docker. The first time, a release of the CLI builds FluxArena's two images from this repository, which takes some
+  minutes; in a checkout, run `make image-agent image-runtime-go` first. `--images <repository>` or `ARENA_IMAGES` takes them
+  from a registry instead.
+- A folder on our framework is checked as its build would run: five matches at once on five ports. For a bundle say
+  `--framework go/x.y.z`, as `arena build` prints it. `--ports`, `--matches` and `--ports-per-match` are as above.
+- Without `--client-image` no player joins, so the check that a player with a bad seat is kept out does not run. It says so,
+  and that alone does not fail the command.
 
 ## Add the build
 

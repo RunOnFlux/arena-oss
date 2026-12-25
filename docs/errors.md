@@ -1,0 +1,292 @@
+# Every error code, its cause and its fix
+
+Search this page for the code you got. Each table is one place an error comes from, in the order you meet them: building,
+the API and the MCP tools, the build's check, a running server, a player's join.
+
+An API error is `{"code", "message", "requestId"}`; a tool's adds `next`, what to do now. **Branch on `code`, read `message`**:
+it names the value that was wrong. The same code can appear in two tables, with another cause.
+
+Related: [ai-agents.md](ai-agents.md), [deploy.md](deploy.md), [game-server.md](game-server.md).
+
+## The `arena` CLI
+
+It exits 0 when all went well, 1 when the work failed, and 2 when it was called wrongly or could not start.
+
+| Message | Cause | Fix |
+| --- | --- | --- |
+| *the Go toolchain (go) is not on PATH* | `arena build` compiles with your Go | Install Go, then open a new shell |
+| *is not a main package* | The folder is a library | Point it at the folder with your `func main` |
+| *it needs cgo* | A package in the server uses C code | Use pure Go packages, or send an image ([deploy.md](deploy.md#the-image)) |
+| *current directory is contained in a module that is not one of the workspace modules* | A `go.work` in a parent folder | Set `GOWORK=off`, or `go work use .` |
+| *its server is not executable* | A bundle made on Windows by a CLI of v0.9.1 or before | Update the CLI and build again |
+| *is not a bundle arena build would write: bad bundle: …* | The file is damaged, or something else wrote it | Build again. The [rules](#a-bundles-rules) say which one it broke |
+| *ARENA_TOKEN is not set* | `arena deploy` acts as you or your agent | Put the token in `ARENA_TOKEN` |
+| *--upload-only adds no build* | It was given `--wait` or a build's setting | Leave them out, and give them when you add the build |
+| *there is no docker command*, *Docker … does not answer* | `arena check` runs your server in Docker | Install or start Docker, or skip the check: FluxArena runs it before a release |
+| *Docker runs Windows ones here* | Docker Desktop is in Windows container mode | Switch it to Linux containers |
+| *the image … is not on this machine, and this arena is no release* | An `arena` built from a commit between releases | `make image-agent image-runtime-go` in that checkout, or install a release |
+
+### A bundle's rules
+
+`arena build` never breaks these. You see one when another tool wrote the bundle or the file was damaged, from the CLI, or
+as `bad_bundle` from a server. The fix is always to build again with `arena build`.
+
+| Rule | What was found |
+| --- | --- |
+| `gzip` | Not one valid gzip file |
+| `tar` | The archive is damaged or cut off |
+| `manifest-first` | `arena-bundle.json` is not the first entry |
+| `manifest-size` | The manifest is over 64 KiB |
+| `manifest` | A field of the manifest is missing, unknown or wrong |
+| `link` | A symbolic or hard link |
+| `special` | A device, a pipe, or anything that is neither file nor folder |
+| `sparse` | A sparse file |
+| `absolute` | A name that starts with `/` |
+| `dot-dot` | A name with `..` in it |
+| `name` | A name with a backslash or a control character, or that is not clean |
+| `component-too-long` | A file or folder name over 255 bytes |
+| `path-too-long` | A path over 4,096 bytes |
+| `duplicate` | The same name twice |
+| `no-parent` | A file before its folder |
+| `dir-size` | A folder with bytes of its own |
+| `too-many-files` | More entries than the manifest says |
+| `too-many-bytes` | More bytes than the manifest says |
+| `count-mismatch` | Fewer entries or bytes than the manifest says |
+| `entry-missing` | The manifest's `entry` is not a file of the bundle |
+| `trailing-data` | Something follows the archive |
+| `cap-files` | More files than a server takes |
+| `cap-bytes` | More unpacked bytes than a server takes |
+
+## The API and the MCP tools
+
+### Who you are and what you may do
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `unauthenticated` | The token is missing, unknown, revoked or expired. From an MCP client: HTTP 401 | Ask a member for a new agent token. Put it in the client's settings and restart the client |
+| `permission_denied` | The token's role lacks the right, or an agent may never make this call | Ask a member to do it, or to connect the agent with a higher role |
+| `agent_not_allowed` | An agent asked for a server key, or an agent limited to some games for a new game | A member does it in the console |
+| `module_not_enabled` | The game has the feature off, such as hosting or matchmaking | `enable_module`, or the console |
+| `confirmation_required` | The studio wants a member to confirm this call | Tell the user the confirmation's ID. Once they confirmed, make the same call with `confirmation_id` |
+| `confirmation_invalid` | The confirmation is pending, declined, expired or used, or the arguments changed | `get_confirmation` says which. Make the call again without it to ask for a new one |
+| `two_step_required` | A member's own session needs a fresh two-step code | The member enters one |
+| `two_step_setup_required` | The studio asks for a two-step code and this member has none | They set one up under **Your account › Security**. Declining needs none |
+| `provider_off` | The game does not sign players in this way | Use another sign-in, or have a member switch it on |
+
+### Any call
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `invalid_argument` | A field is missing, unknown or wrong; `message` names it | Correct it. Field names are lowerCamel in the API and snake_case in the tools |
+| `not_found` | No such thing, or it is in a game your token does not see | Check the ID, then `list_games` |
+| `already_exists` | It is there already | Read the one that exists |
+| `failed_precondition` | The state does not allow it now; `message` says why | Do what it says first |
+| `out_of_range` | A value past what is allowed | Give one inside the range |
+| `aborted` | Something else changed it at the same time | Read it again, then repeat the call |
+| `rate_limited` | Too many calls in a short time | Wait as long as the `Retry-After` header says |
+| `resource_exhausted` | A limit is reached; `message` names it | Remove what you don't need, or ask FluxArena to raise it |
+| `request_too_large` | The body is too large | Send less. A bundle goes to its upload links, never in a call |
+| `deadline_exceeded` | The call took too long. **It may still have worked** | Read before you repeat it |
+| `unavailable` | A part of FluxArena does not answer | Try again in a minute |
+| `cancelled` | Your side hung up | Call again |
+| `unimplemented` | It is not available yet | Do without it |
+| `internal`, `unknown`, `data_loss` | A fault of ours | Try once more, then send FluxArena the `requestId` |
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `plan_required` | The tool changes something important and had no dry run | Call it with `dry_run: true`, then again with the `plan` it answered |
+| `plan_stale` | The arguments or the state changed since the dry run | Do the dry run again |
+
+### Uploading code
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `bad_manifest` | The `manifest` given is not the bundle's `arena-bundle.json` | Copy it whole: `tar -xzOf <bundle> arena-bundle.json`. `arena deploy` does it for you |
+| `bad_sha256` | `sha256` is not 64 lower-case hex digits | `sha256sum <bundle>`; in PowerShell `(Get-FileHash <bundle>).Hash.ToLower()` |
+| `bad_size` | `bytes` is not the file's size | Give the size of the `.arenabundle` file |
+| `too_large` | The bundle, its files or a part is over the limit in `message` | Make the bundle smaller, or ask for a higher limit |
+| `storage_full` | The game's stored code is at its limit | Delete code versions no build needs |
+| `uploads_off` | Uploads are switched off for this game | Ask FluxArena |
+| `too_many_uploads` | The day's uploads are used up | Wait until tomorrow (UTC). A bundle that is stored already is still taken |
+| `parts_missing` | The upload was completed before every part arrived | `upload_code` with `upload_id` gives fresh links for the missing ones |
+| `hash_mismatch` | The bytes that arrived are not the ones declared | Start again. Send with `--data-binary`, never `-d`, and through no PowerShell pipe before version 7.4, which changes bytes |
+| `size_mismatch` | A part has fewer bytes than its size | Send that part whole again |
+| `expired` | The upload has ended | Start another |
+| `bad_token` | The upload link is wrong or too old | Ask for fresh links with `upload_id` |
+| `wrong_address` | A download link used by another machine | Not yours to use |
+| `range_not_satisfiable` | A download asked for bytes past the end | Not yours to use |
+| `store_unavailable` | The code store does not answer | Try again; what was sent is kept |
+| `code_unavailable` | The code version is blocked or deleted | Upload the bundle again; if it is blocked, ask FluxArena |
+| `code_not_found` | No such code version in this game | Use the ID the upload answered, with the same game |
+| `in_use` | An environment runs this code version, or it is pinned | Release another build first |
+
+### Adding a build
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `bad_settings` | Two settings don't go together, or one is out of range | `message` names it. Leave out what you are not sure of |
+| `mutable_tag` | The image's tag moves, such as `latest` | Push a tag of its own for every version |
+| `not_amd64` | The image has no `linux/amd64` | `docker buildx build --platform linux/amd64 … --push` |
+| `image_unreadable` | The registry gives no such image without a login | Check the name and tag, and make the image public, or have a member give the game its registry's login |
+| `unknown_runtime` | The bundle's runtime is not offered | Only `go` is today. Send an image for anything else |
+| `too_large_for_size` | The bundle needs more room than this server size has | `--size m` or `l`, or a smaller bundle |
+
+### Releasing
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `check_failed` | The build failed its check; `message` says at what | See [the check](#a-builds-check). Fix the server, then add a **new** build |
+| `release_in_progress` | Another release is moving servers | `get_release` with `wait_seconds`, or roll back to the build it moves from |
+| `already_current` | The environment runs this build | Nothing to do |
+| `releases_per_day` | The day's releases are used up. A failed one and a roll back don't count | Wait, or use the other environment |
+| `moves_per_month` | The month's server moves are used up | Release with the mode `at_renewal` |
+| `now_not_offered` | The mode `now` ends matches, and your plan does not have it | Leave `mode` out |
+| `at_renewal_not_offered` | Only the code changes, so there is nothing to wait for | Leave `mode` out |
+| `compatible_required` | At renewal, both builds take matches for a while | Set `compatible` if the new build plays with old clients; else another mode |
+| `no_regions` | The environment has no region on | `set_region`, or the console |
+| `first_build_failed` | The environment's first build failed, and its test server is kept | Ask FluxArena |
+| `no_previous_build` | There is nothing to roll back to | `release` any build |
+| `tag_moved` | The older build's image tag now points elsewhere | Tell the user first. Then `rollback` with `allow_moved_tag` |
+
+### Queues, tickets and matches
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `invalid_queue_config` | The config breaks its schema; `message` says where | `queue_format` has the schema and presets that work |
+| `invalid_queue_name` | Names are lower-case words with dashes | Such as `ranked-duel` |
+| `queues_max` | The environment has as many queues as it may | `delete_queue` one |
+| `queue_built_in` | The built-in `default` can't be deleted | Save a queue under that name to replace it |
+| `simulation_busy` | Another simulation runs | Try again in a moment |
+| `no_recorded_tickets` | The queue had no tickets to replay | Name a `scenario` |
+| `test_match_too_large` | The queue's match is too large for bots | Test with a queue of smaller matches |
+| `tickets_max_per_player` | The player has a ticket open already | Cancel that one, or go on waiting for it |
+| `tickets_max_per_project` | The environment has too many open tickets | Wait; cancel tickets nobody waits for |
+| `tickets_in_flight` | FluxArena has too many open tickets | Try again shortly |
+| `missing_attribute` | The queue reads something the player's ticket lacks | Send the attribute or the latencies `message` names |
+| `option_not_allowed` | The queue has no such option or value for players | Read the queue's options first |
+| `vote_closed` | The vote is over, or there is none | Go on reading the ticket |
+| `vote_not_allowed` | That value is not in the vote | Vote for one of `vote.options` |
+| `no_ready_server` | No free server for the match | Try again. `status` shows how many are ready |
+| `match_ended` | The match is over | Queue again |
+| `match_full` | No free seat | Queue for another match |
+| `match_not_alone` | Its server plays other matches, so it can't be ended from outside | End it from the game |
+| `already_seated` | The player has a seat in that match | Use the seat they have |
+| `not_seated` | The player has no seat to come back to | Queue as a new player |
+| `rejoin_window_passed` | They left too long ago | Queue again |
+
+A ticket that ends without a match gives its `reason`:
+
+| Reason | Cause | Fix |
+| --- | --- | --- |
+| `expired` | Nobody to play with in time | Queue again. Alone in a test, use a queue whose match takes one player |
+| `no_regions` | The game has no region on | `set_region` |
+| `queue_deleted` | The queue was deleted | Queue in another |
+| `player_left_vote` | Someone left during the vote | The others are queued again by themselves |
+| `vote_lost` | The vote could not be read | The players are queued again by themselves |
+
+### Logs
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `logs_unavailable` | The logs can't be read now; none are lost | Try again in a few minutes |
+| `range_too_wide` | The query reads too much | Narrow the time, or name a server or a match |
+
+## A build's check
+
+A failed check names an item. `arena check` runs the same suite on your machine.
+
+| Item | It wants | When it fails |
+| --- | --- | --- |
+| 1, 9 | Every port open on `0.0.0.0` within 60 s | Listen on the ports in `ARENA_PORTS` (`slot.Env().Ports`), never on `127.0.0.1`, before anything slow. A port on `both` needs TCP **and** UDP |
+| 2 | A valid hello, and every declared capability served | Declare only what you serve |
+| 3 | A match confirmed in 30 s, and steady heartbeats | Keep heartbeats on a goroutine of their own |
+| 4 | A player with a bad seat is kept out | Admit a player only after `Slot.Join` says yes. *Not run* means that no player joined |
+| 5 | The control API refuses calls without its secret | Check the secret on each call |
+| 8 | The next match after `reset`, in the same process | Don't exit after a match; end it by its longest time |
+| 10, 11 | Advice only | They fail no build |
+| 12 | Several matches at once, kept apart | Keep a match's state in its own value ([framework.md](framework.md#several-matches-at-once)) |
+
+## A server that does not start or stops
+
+Shown as a release's or a server's reason.
+
+| Reason | Cause | Fix |
+| --- | --- | --- |
+| `bad_entry` | The server's file is missing, not executable, or no static `linux/amd64` program | Build again with a CLI after v0.9.1. Don't pack a program yourself |
+| `crash_loop` | The program ends again and again | `get_logs`. Often a port that is not one of `ARENA_PORTS`, or a file outside `ARENA_DATA_DIR` |
+| `bad_bundle` | The bundle breaks [a rule](#a-bundles-rules) | Build again |
+| `hash_mismatch` | The bytes a server got are not the version's | It tries again by itself; if it stays, ask FluxArena |
+| `too_large` | The bundle is larger than it said | Build and upload again |
+| `cache_full` | No room for the code on this server size | `--size m` or `l`, or a smaller bundle |
+| `no_link` | The server got no download link yet | It tries again by itself |
+| `download` | The download stopped | It tries again by itself |
+| `sandbox` | The machine can't give the sandbox your code runs in | Ask FluxArena |
+| `volume` | The server's disk can't be written | Ask FluxArena |
+| `kill` | Some of your processes outlived the stop | Exit on SIGTERM; start no processes that stay |
+| `bad_state` | FluxArena asked for something its launcher refuses | Ask FluxArena |
+| `launcher_lost` | The launcher stopped answering the agent | It tries again by itself; if it stays, ask FluxArena |
+| `no_key` | The server has no key between agent and launcher | Ask FluxArena |
+| `bad_key` | The agent and the launcher have different keys | Ask FluxArena |
+
+## A player's join
+
+Your server tells the player why. `Slot.Join` gives the reason, the SDKs pass it on.
+
+| Reason | Cause | Fix |
+| --- | --- | --- |
+| `no_match` | The match has not reached the server yet, or is over | Try again for ten seconds (the SDKs do), then queue again |
+| `agent_unavailable` | The seat can't be checked now | As above. Never let the player in unchecked |
+| `bad_signature` | The seat is not a join token of FluxArena | Send `joinToken` from the ticket's assignment, unchanged |
+| `expired` | The match, and the seat with it, is over | Queue again |
+| `wrong_match` | The seat is for another match | Send the `matchId` of the same assignment |
+| `wrong_player` | The seat is another player's | Send the `playerId` beside the token |
+| `unknown_key` | The seat was signed with a key the server does not have | Queue again; if it stays, ask FluxArena |
+
+The Web SDK's `ConnectError` adds these. The Go SDK has them as the errors `ErrExpired`, `ErrNoTransport`, `ErrNoSeat` and
+`ErrNoPort`.
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `no_seat` | The assignment is not this player's | Use the ticket of the player who joins |
+| `no_port` | The match has no port of that name | Use a name from the assignment's `ports` |
+| `no_usable_transport` | This page can use none of the server's transports | An `https://` page can't open `ws://`. Offer `webtransport:/play` first ([transports.md](transports.md)) |
+| `connect_failed` | No transport connected | A firewall, or a match that is over. Queue again |
+| `connection_lost` | The connection ended before the answer | The SDK tries again |
+
+## Why a match ended
+
+| Reason | Cause |
+| --- | --- |
+| `completed` | The game ended it and gave no reason of its own |
+| `max_duration` | It reached the build's longest match. Raise `--max-match` if that is too short |
+| `server_shutdown` | The server was stopped |
+| `crashed` | The game panicked in this match. `get_logs` with the match has the stack |
+| `not_confirmed` | The game did not take the match in 30 s |
+| `game_restarted` | The game's process ended during the match |
+| `agent_restarted` | The game no longer listed the match after the agent restarted |
+| `ended_file` | A level 0 game ended it with its file |
+| `ended_by_request` | It was ended from outside, with `end_match` |
+| `lost` | The server was lost during the match |
+
+## The agent's API, for a server without our framework
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `unsupported_contract` | Your hello names a contract the agent does not speak | Send a `1.x` version |
+| `bad_log_line` | A line of `POST /v1/logs` is not valid | See `message`; send lines of the schema |
+| `rate_limited` | Too many events | Send fewer, or several in one call |
+| `bad_request` | A call between our own parts was wrong | Ask FluxArena |
+
+A server refuses a match for these reasons. FluxArena then places it elsewhere; you see them only with the agent on your
+own machine.
+
+| Reason | Cause |
+| --- | --- |
+| `not_ready` | The game has not said ready |
+| `draining` | The server takes no more matches |
+| `port_busy` | The port has a match |
+| `full` | It plays as many matches as it may |
+| `no_config` | The agent has no settings yet |
+| `duplicate` | It has this match already |
+| `term_ending` | The server's term ends before the match could |
+| `cancelling` | The server is being given back |
