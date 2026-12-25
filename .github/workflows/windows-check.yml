@@ -40,22 +40,34 @@ jobs:
           Set-Location $game
           go mod init example.com/my-game
           go mod edit -require github.com/runonflux/arena-oss@v0.0.0 "-replace=github.com/runonflux/arena-oss=$repo"
-          Copy-Item "$repo\examples\coins\*.go" .
+          Copy-Item -Recurse "$repo\examples\coins\*" .
           go mod tidy
-          go test .
+          go test ./...
           bin\arena.exe build .
           $list = tar -tvzf my-game.arenabundle; $list
           # The check of 2026-12-25's failed release: the server must be executable, which Windows does not record.
           if (-not ($list | Where-Object { $_ -match '^-rwxr-xr-x' })) { throw 'no file of the bundle is executable: no server could start it' }
 
+      - name: arena dev plays a match of two bots there, and leaves no program behind
+        if: ${{ !cancelled() }}
+        continue-on-error: ${{ inputs.explore }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          Set-Location (Join-Path $env:RUNNER_TEMP 'my-game')
+          bin\arena.exe dev . --bots 2 --bot-cmd "go run ./bot" --exit-after 1 --timeout 4m
+          Start-Sleep 2
+          $left = Get-Process | Where-Object { $_.ProcessName -match '^(server-\d+|bot|arena)$' }
+          if ($left) { $left; throw 'programs outlived arena dev' }
+
       - name: Everything compiles
         if: ${{ !cancelled() }}
         continue-on-error: ${{ inputs.explore }}
         shell: bash
-        run: go build ./cli ./framework/... ./sdk/go/... ./examples/... ./contract/...
+        run: go build ./cli ./dev/... ./framework/... ./sdk/go/... ./examples/... ./contract/...
 
       - name: The tests of what a studio runs
         if: ${{ !cancelled() }}
         continue-on-error: ${{ inputs.explore }}
         shell: bash
-        run: go test -count=1 ./cli ./launcher/bundle/... ./framework/... ./sdk/go/... ./examples/coins ./contract/testkit
+        run: go test -count=1 ./cli ./dev/... ./launcher/bundle/... ./framework/... ./sdk/go/... ./examples/coins ./contract/testkit
