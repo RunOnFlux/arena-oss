@@ -1,0 +1,61 @@
+# Tries what a studio does on Windows, on a real Windows machine: we have none (arena plan P2.5-arena-dev T8). Started by
+# hand, before a release: `gh workflow run windows-check.yml --ref <branch>`. It uses no secret and publishes nothing.
+#
+# The runner is a standard one, which GitHub gives public repositories for free. Never name a larger runner here: those
+# are always billed.
+name: windows check
+
+on:
+  workflow_dispatch:
+    inputs:
+      explore:
+        description: Run every step and stay green, to see all that fails at once
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: A game from an empty folder, as docs/ai-agents.md says
+        continue-on-error: ${{ inputs.explore }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          $repo = $PWD.Path; $game = Join-Path $env:RUNNER_TEMP 'my-game'
+          New-Item -ItemType Directory $game | Out-Null
+          go build -o "$game\bin\arena.exe" ./cli
+          Set-Location $game
+          go mod init example.com/my-game
+          go mod edit -require github.com/runonflux/arena-oss@v0.0.0 "-replace=github.com/runonflux/arena-oss=$repo"
+          Copy-Item "$repo\examples\coins\*.go" .
+          go mod tidy
+          go test .
+          bin\arena.exe build .
+          $list = tar -tvzf my-game.arenabundle; $list
+          # The check of 2026-12-25's failed release: the server must be executable, which Windows does not record.
+          if (-not ($list | Where-Object { $_ -match '^-rwxr-xr-x' })) { throw 'no file of the bundle is executable: no server could start it' }
+
+      - name: Everything compiles
+        if: ${{ !cancelled() }}
+        continue-on-error: ${{ inputs.explore }}
+        shell: bash
+        run: go build ./cli ./framework/... ./sdk/go/... ./examples/... ./contract/...
+
+      - name: The tests of what a studio runs
+        if: ${{ !cancelled() }}
+        continue-on-error: ${{ inputs.explore }}
+        shell: bash
+        run: go test -count=1 ./cli ./launcher/bundle/... ./framework/... ./sdk/go/... ./examples/coins ./contract/testkit
