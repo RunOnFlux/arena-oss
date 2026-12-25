@@ -35,6 +35,15 @@ func TestFramework(t *testing.T) {
 		t.Errorf("an older framework: %q %v", got, err)
 	}
 
+	// A git checkout on Windows has CR LF.
+	crlf := filepath.Join(old, "vendor/github.com/runonflux/arena-oss/framework/slot/version.go")
+	if err := os.WriteFile(crlf, []byte("package slot\r\n\r\nconst Version = \"0.9.9\"\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := frameworkOf(t.Context(), old); err != nil || got != "go/0.9.9" {
+		t.Errorf("a framework with CR LF: %q %v", got, err)
+	}
+
 	bundle, _ := testBundle(t, 1<<10)
 	for name, c := range map[string]struct {
 		args []string

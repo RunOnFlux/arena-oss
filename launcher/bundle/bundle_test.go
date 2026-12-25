@@ -115,6 +115,20 @@ func TestBundle(t *testing.T) {
 		}
 	})
 
+	// Windows keeps no executable bit: os.DirFS says 0666 of every file there. The bundle is the same all the same.
+	t.Run("entry-executable", func(t *testing.T) {
+		want, _ := writeBundle(t, sources())
+		src := sources()
+		src["server"].Mode = 0o666
+		got, _ := writeBundle(t, src)
+		if !bytes.Equal(got, want) {
+			t.Error("a source without the executable bit gives another bundle")
+		}
+		var s recSink
+		if _, err := Read(bytes.NewReader(got), testCaps, &s); err != nil || s.modes["server"] != ModeExec || s.modes["README with space.md"] != ModeFile {
+			t.Errorf("modes %v, %v", s.modes, err)
+		}
+	})
 	t.Run("write-refuses", func(t *testing.T) {
 		for name, src := range map[string]fstest.MapFS{
 			"link":      {"server": {Data: []byte("x"), Mode: 0o755}, "l": {Data: []byte("server"), Mode: fs.ModeSymlink}},

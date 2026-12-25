@@ -13,7 +13,8 @@ import (
 // Write writes a bundle of every file and folder in src to w, with m's runtime, runtimeApi, entry, args and tool;
 // it fills in Format, Files and UnpackedBytes and returns the manifest it wrote. The output depends only on the
 // names, contents and executable bits of src's files, so the same sources give the same bytes, and the same SHA-256
-// (arena plan P2.8 T12's /reproducible): entries are in lexical order, with no times, owners or other modes.
+// (arena plan P2.8 T12's /reproducible): entries are in lexical order, with no times, owners or other modes. The entry is
+// executable whatever its file's mode, which Windows does not keep: the launcher could not start it otherwise.
 // A link or any other entry that is not a file or folder in src is refused, as are names the reader would refuse.
 func Write(w io.Writer, m Manifest, src fs.FS) (Manifest, error) {
 	type item struct {
@@ -45,7 +46,11 @@ func Write(w io.Writer, m Manifest, src fs.FS) (Manifest, error) {
 		case d.IsDir():
 			items = append(items, item{name: p, dir: true, mode: ModeDir})
 		case info.Mode().IsRegular():
-			items = append(items, item{name: p, mode: reduceMode(int64(info.Mode().Perm())), size: info.Size()})
+			mode := reduceMode(int64(info.Mode().Perm()))
+			if p == m.Entry {
+				mode = ModeExec
+			}
+			items = append(items, item{name: p, mode: mode, size: info.Size()})
 			m.UnpackedBytes += info.Size()
 		default:
 			return fmt.Errorf("bundle: %s is a %s, not a file or folder", p, info.Mode().Type())

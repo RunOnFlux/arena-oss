@@ -17,7 +17,8 @@ const (
 	frameworkGo      = "go/"
 )
 
-var frameworkConst = regexp.MustCompile(`(?m)^const Version = "([^"]+)"$`)
+// A git checkout on Windows may end lines with CR LF.
+var frameworkConst = regexp.MustCompile(`(?m)^const Version = "([^"]+)"\r?$`)
 
 // frameworkOf is the framework the package in dir imports, such as go/0.8.0; empty when it imports none. The version is
 // the one the framework's source names, else its module's: a framework before 0.8.0 names none.
