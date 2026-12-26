@@ -219,6 +219,77 @@ func TestTransportLimits(t *testing.T) {
 			t.Errorf("ended with %v", err)
 		}
 	})
+	// A flood ends its own connection, before the game has read more than the limit, and no other.
+	t.Run("flood", func(t *testing.T) {
+		t.Parallel()
+		cs, pin := certs(t)
+		const perSecond, most = 20, 20 * heldBack
+		l := listen(t, Options{Certs: cs, Limits: Limits{PerSecond: perSecond}})
+		for _, typ := range []Type{WebTransport, WebSocket, TCPTLS} {
+			for _, send := range []func(*Conn, []byte) error{(*Conn).Send, (*Conn).SendUnreliable} {
+				honest, other := pair(t, l, target(l, WebSocket), Limits{})
+				client, server := pair(t, l, target(l, typ, pin), Limits{})
+				read := make(chan int, 1)
+				start := time.Now()
+				go func() {
+					for n := 0; ; n++ {
+						if _, err := server.Receive(context.Background()); err != nil {
+							read <- n
+							return
+						}
+					}
+				}()
+				for client.ctx.Err() == nil && time.Since(start) < wait {
+					_ = send(client, []byte("x"))
+					time.Sleep(100 * time.Microsecond) // else the client's own queue is full
+				}
+				if err := ends(t, server); !errors.Is(err, ErrFlood) {
+					t.Errorf("%s ended with %v", typ, err)
+				}
+				if n := <-read; n > most+int(time.Since(start).Seconds()*perSecond) {
+					t.Errorf("%s: the game read %d messages of the flood", typ, n)
+				}
+				_ = honest.Send([]byte("still here"))
+				if got := next(t, other); string(got.Data) != "still here" {
+					t.Errorf("%s: another player: %q", typ, got.Data)
+				}
+			}
+		}
+	})
+	// Plain UDP drops what is too much and goes on; a listener's limit can be turned off, and a client has none.
+	t.Run("flood-taken", func(t *testing.T) {
+		t.Parallel()
+		many := func(from, to *Conn, n int) (got int) {
+			for range n {
+				_ = from.Send([]byte("x"))
+				ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+				if _, err := to.Receive(ctx); err == nil {
+					got++
+				}
+				cancel()
+				if got == 0 {
+					break
+				}
+			}
+			return got
+		}
+		l := listen(t, Options{UDP: true, Limits: Limits{PerSecond: 1}})
+		client, server := pair(t, l, target(l, UDP), Limits{})
+		if got := many(client, server, 15); got < heldBack-1 || got > heldBack+4 || server.ctx.Err() != nil {
+			t.Errorf("udp: %d of 15 packets came, and the connection's end is %v", got, server.ctx.Err())
+		}
+		l = listen(t, Options{Limits: Limits{PerSecond: -1}})
+		client, server = pair(t, l, target(l, WebSocket), Limits{})
+		const n = DefaultPerSecond*heldBack + 1000
+		if got := many(client, server, n); got != n {
+			t.Errorf("without a limit %d of %d messages came", got, n)
+		}
+		l = listen(t, Options{})
+		client, server = pair(t, l, target(l, WebSocket), Limits{})
+		if got := many(server, client, n); got != n {
+			t.Errorf("a client got %d of its server's %d messages", got, n)
+		}
+	})
 	t.Run("line", func(t *testing.T) {
 		t.Parallel()
 		cs, pin := certs(t)

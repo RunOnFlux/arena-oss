@@ -90,6 +90,7 @@ func ListenAll(o Options, ports ...int) (*Listener, error) {
 	def(&o.MaxPending, DefaultMaxPending)
 	def(&o.MaxPendingPerAddr, DefaultMaxPendingPerAddr)
 	o.Limits.defaults()
+	def(&o.Limits.PerSecond, DefaultPerSecond) // only here: a client's server may send as it likes
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}

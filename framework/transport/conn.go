@@ -16,6 +16,8 @@ import (
 	"net"
 	"sync"
 	"time"
+
+	"github.com/runonflux/arena-oss/framework/match"
 )
 
 // Type is a transport's name in an assignment.
@@ -36,7 +38,13 @@ const (
 	DefaultIdle       = 10 * time.Second
 	DefaultWriteWait  = 5 * time.Second
 	DefaultHangUp     = 5 * time.Second
+	// DefaultPerSecond is for the players a Listener serves. Our sample games' clients send at most 43 a second (keys
+	// mashed in the web game), and a page that sends on each frame of a fast screen 240.
+	DefaultPerSecond = 300
 )
+
+// heldBack is how many seconds of messages, at PerSecond, a network may hold back and then deliver at once.
+const heldBack = 10
 
 // Limits bound one connection; zero values take the defaults.
 type Limits struct {
@@ -51,6 +59,10 @@ type Limits struct {
 	WriteWait time.Duration
 	// HangUp is how long a closed WebTransport or tcp-tls connection is kept for the peer to read the last messages (5 s).
 	HangUp time.Duration
+	// PerSecond is how many messages a peer may send a second (300 at a Listener; without a limit in a client, whose server
+	// sends as it likes). Ten seconds' worth may come at once, after a gap in the network. One more ends the connection;
+	// over plain UDP it is only dropped, for a source address can be forged. Below 0 there is no limit.
+	PerSecond int
 }
 
 func (l *Limits) defaults() {
@@ -74,6 +86,7 @@ var (
 	ErrIdle     = errors.New("transport: the peer was silent too long")
 	ErrSlow     = errors.New("transport: the peer reads too slowly")
 	ErrTooLarge = errors.New("transport: the message is too large")
+	ErrFlood    = errors.New("transport: the peer sends too many messages")
 	ErrLine     = errors.New("transport: a message on this transport can't hold a line break")
 )
 
@@ -112,6 +125,10 @@ type Conn struct {
 	// admitted tells the listener the game took the player (Admit); nil at a client.
 	admitted func()
 
+	came  sync.Mutex // guards rate: messages and datagrams are read side by side
+	rate  match.Rate
+	start time.Time
+
 	mu      sync.Mutex
 	closing bool
 	latest  []byte // the newest unreliable message, where there are no datagrams
@@ -122,7 +139,7 @@ func newConn(c carrier, l Limits) *Conn {
 	l.defaults()
 	ctx, cancel := context.WithCancelCause(context.Background())
 	x := &Conn{c: c, l: l, ctx: ctx, cancel: cancel, in: make(chan Message, l.Queue), out: make(chan []byte, l.Queue),
-		fresh: make(chan struct{}, 1)}
+		fresh: make(chan struct{}, 1), start: time.Now(), rate: match.Rate{PerSecond: float64(l.PerSecond), Burst: l.PerSecond * heldBack}}
 	x.idle = time.AfterFunc(l.Idle, func() { x.fail(ErrIdle) })
 	go x.reading()
 	go x.datagrams()
@@ -259,11 +276,25 @@ func (x *Conn) fail(err error) {
 	}
 }
 
+// flood counts a message received, and reports whether it is one too many.
+func (x *Conn) flood() bool {
+	if x.l.PerSecond <= 0 {
+		return false
+	}
+	x.came.Lock()
+	defer x.came.Unlock()
+	return !x.rate.Allow(float64(time.Since(x.start)) / float64(time.Millisecond))
+}
+
 func (x *Conn) reading() {
 	for {
 		b, err := x.c.read()
 		if err != nil {
 			x.fail(err)
+			return
+		}
+		if x.flood() {
+			x.fail(ErrFlood)
 			return
 		}
 		x.idle.Reset(x.l.Idle)
@@ -283,6 +314,13 @@ func (x *Conn) datagrams() {
 		}
 		if len(b) > x.l.MaxMessage {
 			continue
+		}
+		if x.flood() {
+			if x.c.typ() == UDP { // perhaps not from the player; and if it is, the next packet would only connect again
+				continue
+			}
+			x.fail(ErrFlood)
+			return
 		}
 		x.idle.Reset(x.l.Idle)
 		select {
