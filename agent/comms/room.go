@@ -75,6 +75,7 @@ type peer struct {
 	pc       *webrtc.PeerConnection
 	out      []*slot
 	text     atomic.Pointer[webrtc.DataChannel] // set once it is open
+	ends     *time.Timer                        // closes the connection when its pass runs out; nil: it has none
 }
 
 // reaches is the channel p is on in a mode; false when there is none.
@@ -100,8 +101,9 @@ type slot struct {
 type shifted struct{ last, shift uint32 }
 
 // Join answers a player's offer, which has one audio line to send on and Limits.Voices to hear on. A second connection
-// of the player replaces the first. Text takes a data channel named "chat" of the player's (text.go).
-func (r *Room) Join(player, team, offer string) (string, error) {
+// of the player replaces the first. Text takes a data channel named "chat" of the player's (text.go). The connection ends
+// after pass, unless Renew gives it longer; 0 is no end but the match's.
+func (r *Room) Join(player, team, offer string, pass time.Duration) (string, error) {
 	pc, err := r.api.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		return "", err
@@ -155,6 +157,9 @@ func (r *Room) Join(player, team, offer string) (string, error) {
 		err = ErrFull
 	default:
 		r.peers[player] = p
+		if pass > 0 {
+			p.ends = time.AfterFunc(pass, func() { r.cut(p) })
+		}
 	}
 	r.mu.Unlock()
 	if err != nil {
@@ -251,6 +256,21 @@ func (r *Room) drop(p *peer) {
 	if r.peers[p.id] == p {
 		delete(r.peers, p.id)
 	}
+	if p.ends != nil {
+		p.ends.Stop()
+	}
+}
+
+// Renew lets a connected player's connection last for pass from now, and reports whether there is one.
+func (r *Room) Renew(player string, pass time.Duration) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p := r.peers[player]
+	if p == nil || (p.ends != nil && !p.ends.Stop()) {
+		return false // gone, or ending now
+	}
+	p.ends = time.AfterFunc(pass, func() { r.cut(p) })
+	return true
 }
 
 // Remove cuts a player off.
@@ -259,9 +279,27 @@ func (r *Room) Remove(player string) {
 	p := r.peers[player]
 	r.mu.RUnlock()
 	if p != nil {
-		r.drop(p)
-		_ = p.pc.Close()
+		r.cut(p)
 	}
+}
+
+func (r *Room) cut(p *peer) {
+	r.drop(p)
+	_ = p.pc.Close()
+}
+
+// Modes are the room's now.
+func (r *Room) Modes() Modes {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.modes
+}
+
+// Players counts the connections.
+func (r *Room) Players() int {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return len(r.peers)
 }
 
 // Close ends the match's voice and text.
@@ -272,6 +310,9 @@ func (r *Room) Close() {
 	r.peers = map[string]*peer{}
 	r.mu.Unlock()
 	for _, p := range ps {
+		if p.ends != nil {
+			p.ends.Stop()
+		}
 		_ = p.pc.Close()
 	}
 }
@@ -279,7 +320,7 @@ func (r *Room) Close() {
 // Host makes the rooms of one agent, all on its one port.
 type Host struct{ api *webrtc.API }
 
-// NewHost runs WebRTC on port. publicIP is the address players reach the node at.
+// NewHost runs WebRTC on port. publicIP is the address players reach the node at, whose port is Port.Public.
 func NewHost(port *Port, publicIP string) (*Host, error) {
 	m := &webrtc.MediaEngine{}
 	if err := m.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus,

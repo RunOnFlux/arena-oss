@@ -156,7 +156,7 @@ func (a *Agent) serveBeacon(ctx context.Context) error {
 	a.mu.Lock()
 	a.beacon = b
 	a.mu.Unlock()
-	go func() { _ = b.Serve(ctx) }()
+	a.voice.serve(ctx, b)
 	return nil
 }
 

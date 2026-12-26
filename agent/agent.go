@@ -72,6 +72,7 @@ type Agent struct {
 
 	// test is the test-node mode's state (testnode.go); certSHA256 the slot certificate's, as fleet sent it.
 	test       testNode
+	voice      voice // the matches' voice and text (voice.go)
 	certSHA256 string
 }
 

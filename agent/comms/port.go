@@ -24,6 +24,8 @@ type Port struct {
 	mu    sync.RWMutex
 	peers map[netip.AddrPort]*atomic.Int64
 
+	public atomic.Uint32 // the port players reach the socket at; 0: its own
+
 	in     chan datagram
 	closed chan struct{}
 	once   sync.Once
@@ -140,7 +142,18 @@ func (p *Port) Close() error {
 	return p.conn.Close()
 }
 
-func (p *Port) LocalAddr() net.Addr              { return p.conn.LocalAddr() }
+// Public sets the port players reach the socket at, where a server maps another to it, as Flux does.
+func (p *Port) Public(port uint16) { p.public.Store(uint32(port)) }
+
+// LocalAddr is the socket's address with the public port, which WebRTC tells the players.
+func (p *Port) LocalAddr() net.Addr {
+	a, ok := p.conn.LocalAddr().(*net.UDPAddr)
+	if n := p.public.Load(); ok && n != 0 {
+		a = &net.UDPAddr{IP: a.IP, Port: int(n), Zone: a.Zone}
+	}
+	return a
+}
+
 func (p *Port) SetDeadline(time.Time) error      { return nil }
 func (p *Port) SetReadDeadline(time.Time) error  { return nil }
 func (p *Port) SetWriteDeadline(time.Time) error { return nil }

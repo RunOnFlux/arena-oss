@@ -23,6 +23,7 @@ const (
 	secretsSubject  = "slot.%s.secrets"
 	matchSubject    = "slot.%s.match"
 	seatsSubject    = "slot.%s.seats"
+	commsSubject    = "slot.%s.comms"
 )
 
 // poke makes the agent announce now: what it announces changed. The code side looks again too: a match may have
@@ -45,6 +46,7 @@ func (a *Agent) announceNow() {
 
 // publishEvent sends a match event on slot.<id>.match.
 func (a *Agent) publishEvent(e *natsapi.MatchEvent) {
+	a.voice.event(e)
 	a.mu.Lock()
 	nc := a.nc
 	a.mu.Unlock()
@@ -63,6 +65,9 @@ func (a *Agent) subscribe(nc *nats.Conn) error {
 		return err
 	}
 	if _, err := nc.Subscribe(fmt.Sprintf(seatsSubject, a.cfg.SlotID), a.seats); err != nil {
+		return err
+	}
+	if _, err := nc.Subscribe(fmt.Sprintf(commsSubject, a.cfg.SlotID), a.comms); err != nil {
 		return err
 	}
 	_, err := nc.Subscribe(fmt.Sprintf(controlSubject, a.cfg.SlotID), a.control)

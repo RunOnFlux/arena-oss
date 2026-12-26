@@ -132,7 +132,7 @@ func TestMeasureServer(t *testing.T) {
 			r = h.Room(Limits{Players: 10, Voices: 4, Quiet: 300 * time.Millisecond}, Modes{Voice: Team})
 			rooms[f[1]] = r
 		}
-		a, err := r.Join(f[2], f[3], strings.ReplaceAll(f[4], "~", "\n"))
+		a, err := r.Join(f[2], f[3], strings.ReplaceAll(f[4], "~", "\n"), 0)
 		if err != nil {
 			a = "error " + err.Error()
 		}

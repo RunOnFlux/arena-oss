@@ -54,7 +54,7 @@ func join(t testing.TB, r *Room, voices int, player, channel string) (*client, e
 	t.Helper()
 	var refused error
 	c := joinBy(t, voices, func(offer string) (string, error) {
-		a, err := r.Join(player, channel, offer)
+		a, err := r.Join(player, channel, offer, 0)
 		refused = err
 		return a, err
 	})
