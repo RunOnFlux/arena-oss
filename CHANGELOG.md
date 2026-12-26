@@ -3,6 +3,20 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## v0.14.0
+
+Faster releases, and servers that go from one game to another (arena plan P2.8, quick start). Additive: games change nothing.
+
+Images: the agent 0.12.0 and the Go runtime 0.2.0. An older agent or runtime runs its game as before; it does not fetch code
+ahead, and it is not lent.
+
+- **Agent:** a release's code is fetched before the server's turn to switch, at a limited rate, so the switch waits for no
+  download.
+- **Agent and launcher:** a server that no game uses can be lent to one that needs a server now. Between two games the launcher
+  ends every process of the last one and deletes its files and secrets, and the next runs as another user with new secrets.
+- **Conformance, `Options.Quick`:** the check of a new version without playing matches to their end: the game says hello, its
+  ports answer, it confirms a match and its control API is closed.
+
 ## v0.13.1 (2026-12-26)
 
 Images: none new. No code changed.
