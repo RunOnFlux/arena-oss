@@ -202,11 +202,14 @@ A ticket that ends without a match gives its `reason`:
 
 ### Leaderboards
 
+What each means for a game, and how to use leaderboards: [web-sdk.md](web-sdk.md#leaderboards). A score counts as a write of the
+player's data too: `writes_per_player` and `storage_max_bytes` are under [saves](#players-saves).
+
 | Code | Cause | Fix |
 | --- | --- | --- |
-| `score_out_of_bounds` | The score is under the least or over the most the leaderboard takes | Send a score within its bounds, or change them |
-| `leaderboard_source` | The leaderboard takes its scores from elsewhere: from match results, from the studio's server, or from the players themselves | Send the score the way the leaderboard is set up for, or change its source |
-| `leaderboards_max_per_environment` | The environment has as many leaderboards as it may | Delete one you do not use |
+| `leaderboard_source` | The leaderboard takes its scores from somewhere else: match results, your backend's server key, or the player's own device | Send them from there, or make a leaderboard with the source you want |
+| `score_out_of_bounds` | The score is outside the leaderboard's limits, or the player's total would be past 2^53 | Check how the score is worked out; the limits are on the leaderboard's page in the console |
+| `leaderboards_max_per_environment` | The environment has as many leaderboards as it may | Delete one that nobody reads |
 
 ### Lobbies
 

@@ -132,6 +132,48 @@ Authorization: Bearer <access token>
 `GET` and `DELETE` have the same address, a deletion with `?expectedVersion=1` or `?overwrite=true`, and
 `GET <api>/v1/players/<playerId>/saves` lists them. Your backend makes the same calls with its server key, for any player.
 
+## Leaderboards
+
+Who is best, over all time, this week or this month. Like saves they need **Player data** on. You make each leaderboard once, in
+the console or through your AI agent, and choose what never changes after: its name, its order (highest, lowest, or the sum of all
+a player's scores), its reset, and **where its scores come from**:
+
+| Source | Scores come from | Can a player cheat? |
+| --- | --- | --- |
+| `match_score`, `match_wins` | Your matches' [results](game-server.md#results): each player's `score`, or 1 for each `place` of 1 | Not from their own device. Use one of these if your game has a server |
+| `server` | Your backend, with a server key | Not from their own device |
+| `player` | The player's device, with `submit` | **Yes**: anyone can send any number. Limits on the score keep only the absurd ones out |
+
+```ts compile
+import { Auth, Leaderboards } from "@fluxarena/sdk";
+
+const api = "https://api.example.com";
+const auth = new Auth({ api, clientKey: "ck_..." });
+const { playerId } = await auth.signIn();
+const boards = new Leaderboards({ api, playerId, token: () => auth.token() });
+
+await boards.setName("Ann"); // what others see; without one it is "Player 7K2F"
+const { scores, next } = await boards.top("wins"); // the first 50; boards.top("wins", { next }) has the next
+for (const s of scores) console.log(`${s.rank}. ${s.playerName}: ${s.score}`);
+const me = await boards.mine("wins"); // their rank with five above and below; undefined without a score
+const best = await boards.submit("laps", 61.5); // only for a board of source player
+const { matches } = await boards.matches(); // the matches they finished, newest first
+```
+
+**Names are written by players.** Show them as text, never as HTML. A name has up to 32 characters and need not be unique. You can clear a
+bad one in the console, where you can also remove a score.
+
+**Seasons.** A weekly leaderboard starts again on Monday, a monthly one on the first, at 00:00 UTC. `top(board, { season })` reads
+an earlier season, whose first 100 are kept.
+
+**After a match** its scores are there within a few seconds, not at once: wait two before you show them. Equal scores share a
+rank. On a board of order `sum` each `submit` adds, a repeated one too: after an answer that was lost, read `mine` before
+you send again. Every limit has a code of its own, in [errors.md](errors.md#leaderboards).
+
+The calls, for a client in another language: `GET <api>/v1/leaderboards`, `GET` of `/v1/leaderboards/<board>/scores` and
+`/v1/leaderboards/<board>/scores/<playerId>`, `POST` to the last with `{"score": 61.5}`, `PATCH <api>/v1/players/<playerId>` with
+`{"displayName": "Ann"}`, and `GET <api>/v1/players/<playerId>/matches`. A field that is 0 or empty is left out of an answer.
+
 ## Netcode
 
 The browser's half of [`framework/netcode`](framework.md#netcode): draw a little in the past so late states don't show,

@@ -17,8 +17,8 @@ bin/arena dev . --page page
 1. **Builds** the Go package in the folder for this computer, and runs it as on a server of FluxArena: with `AGENT_URL`,
    `ARENA_PORTS`, `ARENA_DATA_DIR` and a data folder, which is deleted at the end. Anything that is not Go starts with
    `--cmd "<command>"`, run in the folder.
-2. **Answers the calls of [player-flow.md](player-flow.md)** at `http://localhost:8787`: sign in, queue, wait, cancel, and a
-   player's [saves](web-sdk.md#saves). It gives the server its matches and checks each player's seat, as the agent does.
+2. **Answers the calls of [player-flow.md](player-flow.md)** at `http://localhost:8787`: sign in, queue, wait, cancel, a player's
+   [saves](web-sdk.md#saves), and [leaderboards](web-sdk.md#leaderboards). It gives the server its matches and checks each player's seat, as the agent does.
 3. **Shows a page** at the same address: what the server does, its log, the matches and their results, and *Add a player*.
 4. **Builds again** when a file changes. A match in play ends with *replaced by the new version*. When the build fails, the
    server before goes on and the page shows why. `--no-watch` turns it off.
@@ -47,7 +47,7 @@ const ticket = await matchmaking.createTicket(game.queue, [{ playerId }]);
 `arena dev` answers `/arena.json` itself. On your own site, put a file of that name there with your game's API address and
 client key, and the page needs no change.
 
-**The SDK's files** are in your page's folder: copy [`examples/coins/page/sdk`](../examples/coins/page/sdk), six files with no
+**The SDK's files** are in your page's folder: copy [`examples/coins/page/sdk`](../examples/coins/page/sdk), seven files with no
 dependency. The SDK is not on npm yet. A page made with a bundler works too: give `--page` the folder it builds, or let it run
 on its own port and read `http://localhost:8787/arena.json`, which every page on `localhost` may.
 
@@ -67,6 +67,12 @@ gets their seat back when they queue again within two minutes.
 **Saves** are kept until `arena dev` ends, with the limits a game starts with. A page left open across a restart finds none, and
 starts at `expectedVersion` 0 again.
 
+**Leaderboards** are those you name, empty at each start: `--leaderboard wins:sum:match_wins:weekly` is a name, an order
+(`highest`, `lowest`, `sum`), where scores come from (`match_score`, `match_wins`, `player`) and a reset (`never`, `weekly`,
+`monthly`). Only the name is needed: the rest is `highest`, `match_score` and `never`. Repeat it for several. A match's
+[results](game-server.md#results) count on them as on staging; when they are not in the form that counts, the server's log
+says why. On staging a leaderboard is made once, in the console or by your AI agent.
+
 **What only staging plays:** parties, votes, teams, ratings and rules, a queue's own options, webhooks, your backend's calls
 with a server key, and servers of level 0. A call for one of them is refused, with a message that says so.
 
@@ -79,6 +85,7 @@ with a server key, and servers of level 0. A call for one of them is refused, wi
 | `--matches 5` | Matches at once. When not given, what your server says, up to 5; one when it says nothing |
 | `--max-match 30m` | The longest a match may run |
 | `--env KEY=VALUE` | A variable of the server. `ARENA_TOKEN` is never passed on |
+| `--leaderboard wins:sum:match_wins` | A [leaderboard](#matches) of the game. Repeat it for several |
 | `--port 8787` | The page's port. When it is taken, another is used and printed |
 
 `ARENA_LISTEN=127.0.0.1` tells [`framework/transport`](framework.md) to serve this computer only. A server that listens by

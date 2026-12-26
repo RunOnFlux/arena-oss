@@ -154,7 +154,7 @@ tick, a player coming back to their place, late joiners.
 
 - `NewPerMatch` calls your function for each match, and `Ended` on what it made once the match is over. End one with `Match.End(reason, results)`; the framework ends it
   itself at its longest time (`max_duration`) or when the server is stopped (`server_shutdown`). `Match.SetResults` keeps
-  results for those ends.
+  results for those ends. Give them the form of [game-server.md](game-server.md#results), and they count on leaderboards.
 - **Call `Slot.Join` before a player plays.** Its error is why not: tell the player, and hang up. When the seat can't be
   checked the player is refused, never let in.
 - Call `Match.Leave` when a player is gone, unless they are back on a new connection.

@@ -5,7 +5,7 @@ Earlier versions are described by their tags' commits.
 
 ## v0.14.0
 
-Faster releases, and servers that go from one game to another (arena plan P2.8, quick start). Additive: games change nothing.
+Leaderboards, faster releases, and servers that go from one game to another (arena plans P2.4 and P2.8, quick start).
 
 Images: the agent 0.12.0 and the Go runtime 0.2.0. An older agent or runtime runs its game as before; it does not fetch code
 ahead, and it is not lent.
@@ -16,6 +16,14 @@ ahead, and it is not lent.
   ends every process of the last one and deletes its files and secrets, and the next runs as another user with new secrets.
 - **Conformance, `Options.Quick`:** the check of a new version without playing matches to their end: the game says hello, its
   ports answer, it confirms a match and its control API is closed.
+- **Web SDK, `Leaderboards`**, new: the best players and one's own rank, a name to show, and the matches a player finished
+  ([guide](docs/web-sdk.md#leaderboards)). Matches fill them when their results have the
+  [form FluxArena reads](docs/game-server.md#results): change what your game gives `End` or `SetResults` to it.
+- **`arena dev --leaderboard <name>`** plays with leaderboards, and its log says when a match's results count on none.
+- **The examples** send their results in that form. If something of yours reads `winner`, `coins` or `scores` of a match's
+  results, it finds them under `players` now, and those of `examples/planes` under `data`.
+- **`examples/coins`:** its page shows the leaderboard `wins`. Its `sdk` folder has a seventh file, `leaderboards.js`: copy it
+  with the others.
 
 ## v0.13.1 (2026-12-26)
 

@@ -70,6 +70,26 @@ sample is level 1:
 | 9. End the match | `POST /v1/match/ended` `{"matchId","reason","durationS","results"}` | When the game is over, and **never later than `maxDurationS` after `allocatedAt`** | `play` |
 | 10. Next | the reply's `next` | `reset`: take the next match in memory (back to step 5); `exit` or `restart`: exit with code 0, and FluxOS starts the container again | `Run` |
 
+### Results
+
+`results` is what FluxArena keeps of a match, for [leaderboards](web-sdk.md#leaderboards) and the players' lists of matches. It
+reads this form:
+
+```json
+{
+  "players": [
+    {"playerId": "p_a", "place": 1, "score": 12},
+    {"playerId": "p_b", "place": 2, "score": 7.5}
+  ],
+  "data": {"map": "harbor", "rounds": 3}
+}
+```
+
+- `place` (from 1; two may share one), `score` and `team` are each optional. A leaderboard of wins counts each `place` of 1.
+- Name only players of the match, each once. AI players have no ID there: put them in `data`.
+- `data` is your own, in any shape. So is a result without any of these keys. Neither is counted anywhere.
+- A result with another key beside these, or with a score that is no number, is kept as data only and **counts for nobody**. One that names a player who was not in the match is refused whole.
+
 **When the agent restarts** (contract 1.1). The agent runs in its own container, which FluxOS may restart while your
 game plays, or which may crash. For a few seconds its API refuses connections or drops a call in flight; then it is
 back with the matches it held, and keeps those your next heartbeat lists. To keep your players' match through it:
