@@ -18,6 +18,7 @@ ahead, and it is not lent.
 - **Agent:** a server may have several game containers (arena plan P2.11, stage 3): `game`, `game2`, each with its matches,
   health, secrets, logs, code and agent API port (7070, 7071). With one container nothing changes: the same environment, the
   same files in the agent's volume, the same announce. A build's check runs on every container at once.
+- **CLI:** `arena deploy --containers 2`, where your plan allows more than one game container per server.
 - **`agent` package:** `Config.More` and `Agent.Slots` for the containers after the first; `code.Config` has `Cache` and `KeepDir`.
 - **Conformance, `Options.Quick`:** the check of a new version without playing matches to their end: the game says hello, its
   ports answer, it confirms a match and its control API is closed.

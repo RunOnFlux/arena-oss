@@ -150,6 +150,8 @@ func (s *standIn) detail(state string) map[string]any {
 	set := map[string]any{"matchesPerServer": 5, "ports": make([]struct{}, 5)}
 	if in, _ := s.added["settings"].(map[string]any); in["transports"] != nil {
 		set["transports"], set["transportsFrom"] = in["transports"], "TRANSPORTS_FROM_GIVEN"
+	} else if in["containers"] != nil {
+		set["containers"] = in["containers"]
 	}
 	return map[string]any{"build": map[string]any{"id": "bld_1", "code": map[string]any{"codeVersionId": "cv_1",
 		"sha256": s.declared["sha256"]}, "settings": set}, "check": c}
@@ -262,6 +264,19 @@ func TestDeployUpload(t *testing.T) {
 		}
 		if code, _, errOut := deployCmd(t, s, "--upload", p, "--project", "prj_A", "--transport", "quic"); code != 2 || !strings.Contains(errOut, "write webtransport:/path") {
 			t.Errorf("an unknown one: exit %d, %s", code, errOut)
+		}
+	})
+
+	// Game containers per server (arena plan P2.11 T40): sent, and the matches printed are then of each.
+	t.Run("containers", func(t *testing.T) {
+		s := newStandIn(t)
+		p, _ := testBundle(t, 1<<10)
+		code, out, errOut := deployCmd(t, s, "--upload", p, "--project", "prj_A", "--containers", "2")
+		if got, _ := json.Marshal(s.added["settings"]); code != 0 || string(got) != `{"containers":2}` {
+			t.Fatalf("exit %d, addBuild's settings %s\n%s", code, got, errOut)
+		}
+		if !strings.Contains(out, "matches  5 per container, 2 containers per server, on 5 ports") {
+			t.Errorf("printed %s", out)
 		}
 	})
 

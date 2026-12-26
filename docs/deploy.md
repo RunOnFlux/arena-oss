@@ -128,6 +128,7 @@ only when you name its environment, with `--settings-from production`.
 | How players connect | `webtransport:/play` | See [below](#how-players-connect) |
 | Matches per server | `5` | How many matches one server runs at once, each on a port of its own. 5 for a game on [our framework](framework.md), 1 for any other, unless you say otherwise |
 | Ports per match | `1` | How many of the ports each match gets, in their order. 2 with ports 7001 to 7004 is two matches, on 7001 and 7002, and on 7003 and 7004. The ports must divide evenly. Changing it on a running game redeploys its servers |
+| Game containers per server | `2` | Only if your plan allows more than one. Each runs your game by itself, with the size, ports and matches you set here, so two play twice the matches. If one crashes, the matches of the other go on. Your code does nothing for it ([game-server.md](game-server.md)). Changing it on a running game redeploys its servers, each at a price the release page shows first |
 | Between matches | `reset` or `exit` | Whether your game takes the next match in memory or exits to be restarted |
 | The longest match | 30 minutes | No match runs longer (the match context's `maxDurationS`, in seconds). The console takes minutes, the CLI a duration such as `30m`, an agent's tool seconds |
 | Level 0 readiness | ports or file | Only for a level 0 game: ready when its ports answer, or when it writes `/data/.arena/ready` |

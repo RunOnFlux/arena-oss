@@ -20,7 +20,7 @@ Each server, a *slot*, is a Flux app with two containers, your game's and ours, 
 Your game gets one environment variable that matters: `AGENT_URL`, the agent's API (`http://fluxagent_<app>:7070`).
 
 Read it, and never write the address into your code. A build may ask for **two game containers per server** (its
-*containers per server*, if your plan allows it): `game` and `game2`, each with your image, its own CPU, memory, `/data`,
+*game containers per server*, if your plan allows it): `game` and `game2`, each with your image, its own CPU, memory, `/data`,
 public ports, `SLOT_SECRET` and `AGENT_URL` (`http://fluxagent_<app>:7071` for the second), and up to *matches per server*
 matches of its own. Your code does nothing for it. One container's crash ends its own matches alone, but the server moves,
 updates and stops as a whole; and a container that fills the disk outside `/data` takes the other down with it.

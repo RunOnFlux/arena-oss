@@ -25,6 +25,7 @@ var (
 var notCodes = []string{
 	"late_join",               // how a ticket joined
 	"window_s", "max_players", // of a match's policy
+	"not_clean", // a server given back between two games was not empty: it gets no other, and FluxArena sees to it
 }
 
 var (

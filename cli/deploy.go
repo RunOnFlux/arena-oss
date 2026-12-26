@@ -32,7 +32,7 @@ import (
 // P2.2 T14's; the flags below are P2.2 D15's that apply to a code build.
 
 const deployUsage = "usage: arena deploy --upload <bundle or Go package folder> --project <prj_...> [--api <url>]\n" +
-	"                    [--port <udp|tcp|both|ws>[:<name>]]... [--size s|m|l] [--players-per-match n] [--matches-per-server n] [--ports-per-match n]\n" +
+	"                    [--port <udp|tcp|both|ws>[:<name>]]... [--size s|m|l] [--players-per-match n] [--matches-per-server n] [--ports-per-match n] [--containers n]\n" +
 	"                    [--transport <webtransport|ws>[:<path>]|udp|tcp-tls]...\n" +
 	"                    [--max-match <duration>] [--between-matches exit|reset] [--readiness probe|api] [--env KEY=VALUE]...\n" +
 	"                    [--settings-from <environment>] [--framework <go/x.y.z|none>] [--parallel n] [--wait [--wait-timeout <duration>]] [--json]\n" +
@@ -101,6 +101,7 @@ type (
 			Settings *struct {
 				MatchesPerServer int               `json:"matchesPerServer"`
 				PortsPerMatch    int               `json:"portsPerMatch"`
+				Containers       int               `json:"containers"`
 				Ports            []json.RawMessage `json:"ports"`
 				Transports       []transport       `json:"transports,omitempty"`
 				TransportsFrom   string            `json:"transportsFrom,omitempty"`
@@ -289,6 +290,7 @@ func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 	players := fs.Uint("players-per-match", 0, "the most players a match takes")
 	matches := fs.Uint("matches-per-server", 0, "matches a server runs at once")
 	perMatch := fs.Uint("ports-per-match", 0, "ports each match gets: the ports, in their order, in groups of this many")
+	containers := fs.Uint("containers", 0, "game containers per server, where your plan allows more than one: each runs the game by itself, with the size, ports and matches given here")
 	maxMatch := fs.Duration("max-match", 0, "the longest a match may run")
 	between := fs.String("between-matches", "", "what the server does between matches: exit or reset")
 	readiness := fs.String("readiness", "", "how the server says it is ready: probe or api (a runtime has no .arena/ready)")
@@ -339,6 +341,9 @@ func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 	}
 	if *perMatch > 0 {
 		s["portsPerMatch"] = *perMatch
+	}
+	if *containers > 0 {
+		s["containers"] = *containers
 	}
 	if *maxMatch > 0 {
 		s["maxMatchS"] = uint(maxMatch.Seconds())
@@ -410,7 +415,11 @@ func runDeploy(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			if s.PortsPerMatch > 1 {
 				each = fmt.Sprintf(", %d for each match", s.PortsPerMatch)
 			}
-			_, _ = fmt.Fprintf(stdout, "  matches  %d per server, on %s%s\n", s.MatchesPerServer, count(len(s.Ports), "port"), each)
+			of := "server"
+			if s.Containers > 1 {
+				of = fmt.Sprintf("container, %d containers per server", s.Containers)
+			}
+			_, _ = fmt.Fprintf(stdout, "  matches  %d per %s, on %s%s\n", s.MatchesPerServer, of, count(len(s.Ports), "port"), each)
 		}
 		if s := d.Build.Settings; s != nil && len(s.Transports) > 0 {
 			_, _ = fmt.Fprintf(stdout, "  players  connect by %s%s\n", joined(s.Transports), transportsFrom[s.TransportsFrom])
