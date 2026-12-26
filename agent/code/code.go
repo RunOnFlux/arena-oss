@@ -19,7 +19,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -49,6 +48,10 @@ type Config struct {
 	Hold func(on bool)
 	// Changed is called when the state to announce changed.
 	Changed func()
+	// Vacate removes what the agent itself keeps of the last game, its secrets first, once the launcher has cleaned the
+	// server (tenancy.go). Cleaned is called after it: the new secrets are to be written, then Settled called.
+	Vacate  func() error
+	Cleaned func()
 	// Logs takes the game's output and the launcher's events, to send with the slot's logs.
 	Logs func([]launcherapi.LogLine)
 	// Ports are the game's container ports, given to it as ARENA_PORTS.
@@ -74,15 +77,15 @@ type Manager struct {
 	gencond chan struct{} // closed when desired changes
 	actual  launcherapi.Actual
 	seen    time.Time // when the launcher last called
-	uid     int
-	running string // the version the launcher runs, as it reported
-	ahead   ahead
+	tenant  tenancy   // read from the cache folder at first use
+	// vacant: the last tenancy is gone and the secrets of the new one are not there yet, so nothing starts.
+	tenancyRead, vacant bool
+	cleaned             time.Time // when the last tenancy ended
+	running             string    // the version the launcher runs, as it reported
+	ahead               ahead
 
 	fetching sync.Mutex // held while a version is fetched into the cache
 }
-
-// tenancyFile keeps the tenancy's user in the cache folder, so a restarted agent gives the game the same one.
-const tenancyFile = "tenancy.json"
 
 // New makes the code side; Run does its work.
 func New(cfg Config) (*Manager, error) {
@@ -105,6 +108,12 @@ func New(cfg Config) (*Manager, error) {
 	}
 	if cfg.Changed == nil {
 		cfg.Changed = func() {}
+	}
+	if cfg.Vacate == nil {
+		cfg.Vacate = func() error { return nil }
+	}
+	if cfg.Cleaned == nil {
+		cfg.Cleaned = func() {}
 	}
 	if cfg.Idle == nil {
 		cfg.Idle = func() bool { return true }
@@ -141,7 +150,7 @@ func (m *Manager) launcherKey() []byte {
 func (m *Manager) Configure(sc *natsapi.SlotCode) {
 	m.mu.Lock()
 	m.want = sc
-	running := m.running != "" && m.running == sc.GetSha256() && m.state.GetState() == natsapi.CodeState_STATE_RUNNING
+	running := m.running != "" && m.running == sc.GetSha256() && !m.leaves(sc) && m.state.GetState() == natsapi.CodeState_STATE_RUNNING
 	m.mu.Unlock()
 	m.cfg.Hold(sc != nil && !running)
 	select {
@@ -173,6 +182,7 @@ func (m *Manager) State() *natsapi.CodeState {
 		s.ExitCode, s.ExitSignal, s.Oom = int32(e.Code), e.Signal, e.OOM //nolint:gosec // an exit code
 	}
 	s.Cached = m.cachedLocked()
+	s.Tenancy = m.kept().For
 	return s
 }
 
@@ -209,8 +219,8 @@ func (m *Manager) Run(ctx context.Context) {
 		m.mu.Lock()
 		sc := m.want
 		m.mu.Unlock()
-		if sc != nil && sc.GetSha256() != lastWant {
-			lastWant = sc.GetSha256()
+		if want := sc.GetTenancy() + " " + sc.GetSha256(); sc != nil && want != lastWant {
+			lastWant = want
 			clear(failed)
 		}
 		retry := time.Duration(-1)
@@ -274,11 +284,18 @@ const (
 	reasonDownload     = "download"
 	reasonLauncherLost = "launcher_lost"
 	reasonNoKey        = "no_key"
+	reasonNotClean     = "not_clean"
 )
 
 // bringUp makes sc's version the one the launcher runs: cached, copied, started.
 func (m *Manager) bringUp(ctx context.Context, sc *natsapi.SlotCode) error {
 	sha := sc.GetSha256()
+	if err := m.vacate(sc); err != nil {
+		return err
+	}
+	if sha == "" {
+		return m.empty()
+	}
 	m.mu.Lock()
 	running, cur := m.running, m.desired.Version
 	m.mu.Unlock()
@@ -304,6 +321,12 @@ func (m *Manager) bringUp(ctx context.Context, sc *natsapi.SlotCode) error {
 		return err
 	}
 	if cur != sha {
+		m.mu.Lock()
+		vacant := m.vacant
+		m.mu.Unlock()
+		if vacant {
+			return errWait // for Settled
+		}
 		if err := m.copyIn(sha); err != nil {
 			m.set(sha, natsapi.CodeState_STATE_FAILED, reasonCacheFull, err.Error())
 			return fail(reasonCacheFull, false, err)
@@ -343,58 +366,37 @@ func (m *Manager) watch(sc *natsapi.SlotCode) {
 
 // start gives the launcher its new desired state.
 func (m *Manager) start(sc *natsapi.SlotCode, mf bundle.Manifest, uid int) {
-	ls := sc.GetLauncher()
-	d := launcherapi.Desired{Action: launcherapi.ActionRun, UID: uid, GID: uid, Version: sc.GetSha256(),
+	m.desire(launcherapi.Desired{Action: launcherapi.ActionRun, UID: uid, GID: uid, Version: sc.GetSha256(),
 		Runtime: mf.Runtime, Entry: mf.Entry, Args: mf.Args, Env: sc.GetEnv(), Ports: m.cfg.Ports,
-		GoMemLimit: sc.GetGoMemLimit(), GoMaxProcs: int(sc.GetGoMaxProcs()),
-		Settings: launcherapi.Settings{UserFirst: int(ls.GetUserFirst()), UserLast: int(ls.GetUserLast()),
-			StopGrace: ls.GetStopGrace().AsDuration(), BackoffFirst: ls.GetBackoffFirst().AsDuration(),
-			BackoffMax: ls.GetBackoffMax().AsDuration(), CrashLoopCount: int(ls.GetCrashLoopCount()),
-			CrashLoopWindow: ls.GetCrashLoopWindow().AsDuration(),
-			Limits:          launcherapi.Limits{Processes: uint64(ls.GetProcesses()), OpenFiles: uint64(ls.GetOpenFiles())},
-			KillEvery:       ls.GetKillEvery().AsDuration(), LogLineBytes: int(ls.GetLogLineBytes()),
-			LogQueueLines: int(ls.GetLogQueueLines())}}
+		GoMemLimit: sc.GetGoMemLimit(), GoMaxProcs: int(sc.GetGoMaxProcs()), Settings: launcherSettings(sc.GetLauncher())})
+}
+
+func launcherSettings(ls *natsapi.LauncherSettings) launcherapi.Settings {
+	return launcherapi.Settings{UserFirst: int(ls.GetUserFirst()), UserLast: int(ls.GetUserLast()),
+		StopGrace: ls.GetStopGrace().AsDuration(), BackoffFirst: ls.GetBackoffFirst().AsDuration(),
+		BackoffMax: ls.GetBackoffMax().AsDuration(), CrashLoopCount: int(ls.GetCrashLoopCount()),
+		CrashLoopWindow: ls.GetCrashLoopWindow().AsDuration(),
+		Limits:          launcherapi.Limits{Processes: uint64(ls.GetProcesses()), OpenFiles: uint64(ls.GetOpenFiles())},
+		KillEvery:       ls.GetKillEvery().AsDuration(), LogLineBytes: int(ls.GetLogLineBytes()),
+		LogQueueLines: int(ls.GetLogQueueLines())}
+}
+
+// desire gives the launcher d as its next desired state.
+func (m *Manager) desire(d launcherapi.Desired) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.gen++
 	d.Generation = m.gen
 	m.desired = d
 	m.seen = m.cfg.Now() // the launcher-lost wait runs from the new state
 	close(m.gencond)
 	m.gencond = make(chan struct{})
-	m.mu.Unlock()
 }
 
-// User is the slot's tenancy user (and group): drawn once from the launcher's range and kept in the cache folder, so
-// a restarted agent gives the game the same one.
-func (m *Manager) User(ls *natsapi.LauncherSettings) (int, error) {
+func (m *Manager) wanted() *natsapi.SlotCode {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	first, last := int(ls.GetUserFirst()), int(ls.GetUserLast())
-	if first <= 0 || last < first {
-		return 0, fmt.Errorf("the launcher's user range %d-%d is not valid", first, last)
-	}
-	if m.uid >= first && m.uid <= last {
-		return m.uid, nil
-	}
-	p := filepath.Join(m.cfg.CacheDir, tenancyFile)
-	var kept struct{ UID int }
-	if b, err := os.ReadFile(p); err == nil && json.Unmarshal(b, &kept) == nil && kept.UID >= first && kept.UID <= last {
-		m.uid = kept.UID
-		return m.uid, nil
-	}
-	m.uid = first + rand.IntN(last-first+1) //nolint:gosec // spreads tenancies; not a secret
-	b, _ := json.Marshal(struct{ UID int }{m.uid})
-	if err := os.WriteFile(p, b, 0o600); err != nil {
-		return 0, err
-	}
-	return m.uid, nil
-}
-
-// Tenancy is the slot's user once drawn, 0 before.
-func (m *Manager) Tenancy() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.uid
+	return m.want
 }
 
 // The cache's names: <sha>/ the unpacked files, <sha>.json the manifest, <sha>.part a download.

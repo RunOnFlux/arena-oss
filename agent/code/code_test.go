@@ -186,7 +186,16 @@ type harness struct {
 
 func start(t *testing.T, st *store, cache string) *harness {
 	t.Helper()
-	h := &harness{t: t, st: st, game: t.TempDir(), cache: cache, logs: make(chan launcherapi.LogLine, 100),
+	return startIn(t, st, cache, t.TempDir())
+}
+
+// startIn is start on a game's volume that is there already; "" for a new one.
+func startIn(t *testing.T, st *store, cache, game string) *harness {
+	t.Helper()
+	if game == "" {
+		game = t.TempDir()
+	}
+	h := &harness{t: t, st: st, game: game, cache: cache, logs: make(chan launcherapi.LogLine, 100),
 		key: bytes.Repeat([]byte{7}, launcherapi.KeyBytes), now: time.Now}
 	if h.cache == "" {
 		h.cache = t.TempDir()
@@ -236,6 +245,31 @@ func (h *harness) launcher(ctx context.Context, state launcherapi.State) {
 	}
 }
 
+// cleaningLauncher is a launcher that runs what it is told and cleans when asked, unless dirty; it counts the cleans.
+func (h *harness) cleaningLauncher(ctx context.Context, dirty *atomic.Bool, cleans *atomic.Int32) {
+	c := &launcherapi.Client{URL: h.api.URL, Key: hex.EncodeToString(h.key)}
+	var after uint64
+	for ctx.Err() == nil {
+		d, err := c.Desired(ctx, after)
+		if err != nil {
+			time.Sleep(5 * time.Millisecond)
+			continue
+		}
+		after = d.Generation
+		a := launcherapi.Actual{Generation: d.Generation, State: launcherapi.StateIdle}
+		switch {
+		case d.Action == launcherapi.ActionRun:
+			a.State, a.Version, a.PID = launcherapi.StateRunning, d.Version, 42
+		case d.Action == launcherapi.ActionClean && dirty.Load():
+			a.State, a.Reason, a.Detail = launcherapi.StateFailed, launcherapi.ReasonNotClean, "processes left"
+		case d.Action == launcherapi.ActionClean:
+			cleans.Add(1)
+			a.State = launcherapi.StateClean
+		}
+		_ = c.Report(ctx, a)
+	}
+}
+
 // wait waits until the announced state is st for sha.
 func (h *harness) wait(sha string, st natsapi.CodeState_State) *natsapi.CodeState {
 	h.t.Helper()
@@ -246,7 +280,7 @@ func (h *harness) wait(sha string, st natsapi.CodeState_State) *natsapi.CodeStat
 			return s
 		}
 		if time.Now().After(deadline) {
-			h.t.Fatalf("state %v, want %s %s", s, sha[:8], st)
+			h.t.Fatalf("state %v, want %.8s %s", s, sha, st)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

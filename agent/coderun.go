@@ -26,6 +26,7 @@ const codeCache = "code"
 func (a *Agent) newCode() (*code.Manager, error) {
 	return code.New(code.Config{CacheDir: filepath.Join(a.cfg.StateDir, codeCache), GameDir: a.cfg.GameDir,
 		Link: a.codeLink, HTTP: a.cfg.CodeHTTP, Idle: a.slot.Idle, Hold: a.slot.CodeHold, Changed: a.announceNow,
+		Vacate: a.slot.Vacate, Cleaned: a.configureAgain,
 		Logs: a.launcherLogs, Ports: a.cfg.GamePorts, Log: a.cfg.Log.With("part", "code")})
 }
 
@@ -65,6 +66,17 @@ func (a *Agent) launcherLogs(ls []launcherapi.LogLine) {
 	}
 }
 
+// errCleaning: the last game is being removed. The config is applied to its end once it is gone, when configureAgain is called.
+var errCleaning = errors.New("the last game is being removed from the server")
+
+// configureAgain makes configure apply the slot config again.
+func (a *Agent) configureAgain() {
+	select {
+	case a.reconfigure <- struct{}{}:
+	default:
+	}
+}
+
 // configureCode gives the code side the slot config's code and, on a runtime slot, makes .arena/'s files the
 // tenancy's (arena plan P2.8 Q16 A) before the secrets are written.
 func (a *Agent) configureCode(sc *natsapi.SlotConfig) error {
@@ -73,6 +85,12 @@ func (a *Agent) configureCode(sc *natsapi.SlotConfig) error {
 	a.code.Ahead(sc.GetCodeAhead())
 	if c == nil {
 		return nil
+	}
+	if !a.code.Vacated(c) {
+		return errCleaning
+	}
+	if t := c.GetTenancy(); t != a.tenancy {
+		a.tenancy, a.secretsVersion = t, "" // whatever version it held, its files are another's or gone
 	}
 	uid, err := a.code.User(c.GetLauncher())
 	if err != nil {

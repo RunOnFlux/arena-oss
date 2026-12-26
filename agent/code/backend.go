@@ -3,6 +3,7 @@ package code
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	launcherapi "github.com/runonflux/arena-oss/launcher/api"
 )
@@ -58,6 +59,11 @@ func (b backend) Actual(a launcherapi.Actual) {
 func (b backend) Logs(ls []launcherapi.LogLine) {
 	b.m.mu.Lock()
 	b.m.seen = b.m.cfg.Now()
+	since := b.m.cleaned
 	b.m.mu.Unlock()
-	b.m.cfg.Logs(ls)
+	// The last lines of a game that left are not the next one's.
+	ls = slices.DeleteFunc(slices.Clone(ls), func(l launcherapi.LogLine) bool { return l.At.Before(since) })
+	if len(ls) > 0 {
+		b.m.cfg.Logs(ls)
+	}
 }

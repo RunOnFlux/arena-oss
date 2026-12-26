@@ -214,7 +214,9 @@ func (a *Agent) configure(ctx context.Context, nc *nats.Conn) {
 		}
 		if err == nil {
 			a.applySettings(sc.GetSettings())
-			err = a.syncSecrets(ctx, nc, sc.GetSecretsVersion())
+			if err = a.syncSecrets(ctx, nc, sc.GetSecretsVersion()); err == nil {
+				a.code.Settled()
+			}
 		}
 		wait := a.cfg.RetryWait
 		if err != nil {
