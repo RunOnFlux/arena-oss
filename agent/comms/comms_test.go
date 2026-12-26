@@ -1,0 +1,250 @@
+package comms
+
+import (
+	"bytes"
+	"net"
+	"net/netip"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pion/rtp"
+	"github.com/pion/webrtc/v4"
+)
+
+// rig is one agent's port with a beacon that echoes, and its host.
+func rig(t testing.TB) (*Host, *net.UDPAddr) {
+	t.Helper()
+	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewPort(c, func(b []byte, from netip.AddrPort) { _, _ = c.WriteToUDPAddrPort(b, from) })
+	go func() { _ = p.Serve() }()
+	t.Cleanup(func() { _ = p.Close() })
+	h, err := NewHost(p, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h, c.LocalAddr().(*net.UDPAddr)
+}
+
+// client is a player: it talks on mic and counts whose voice it hears, told by the payload's first byte.
+type client struct {
+	pc  *webrtc.PeerConnection
+	mic *webrtc.TrackLocalStaticRTP
+
+	seq uint16
+	ts  uint32
+
+	mu    sync.Mutex
+	heard map[byte]int
+	jumps int // numbers that went back or skipped far in one voice
+	delay time.Duration
+}
+
+func join(t testing.TB, r *Room, voices int, player, channel string) (*client, error) {
+	t.Helper()
+	var refused error
+	c := joinBy(t, voices, func(offer string) (string, error) {
+		a, err := r.Join(player, channel, offer)
+		refused = err
+		return a, err
+	})
+	return c, refused
+}
+
+// joinBy connects a player whose offer answer answers; nil when it is refused.
+func joinBy(t testing.TB, voices int, answer func(offer string) (string, error)) *client {
+	t.Helper()
+	se := webrtc.SettingEngine{}
+	se.SetIncludeLoopbackCandidate(true)
+	se.SetInterfaceFilter(func(n string) bool { return n == "lo" })
+	pc, err := webrtc.NewAPI(webrtc.WithSettingEngine(se), func(a *webrtc.API) {
+		m := &webrtc.MediaEngine{}
+		_ = m.RegisterDefaultCodecs()
+		webrtc.WithMediaEngine(m)(a)
+	}).NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pc.Close() })
+	c := &client{pc: pc, heard: map[byte]int{}}
+	c.mic, _ = webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus}, "mic", "player")
+	if _, err := pc.AddTransceiverFromTrack(c.mic); err != nil {
+		t.Fatal(err)
+	}
+	for range voices - 1 {
+		if _, err := pc.AddTransceiverFromKind(webrtc.RTPCodecTypeAudio, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pc.OnTrack(func(tr *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+		var last uint16
+		for first := true; ; first = false {
+			pkt, _, err := tr.ReadRTP()
+			if err != nil {
+				return
+			}
+			c.mu.Lock()
+			if len(pkt.Payload) > 9 {
+				c.heard[pkt.Payload[0]]++
+				var at time.Time
+				if at.UnmarshalBinary(pkt.Payload[1:16]) == nil {
+					c.delay = max(c.delay, time.Since(at))
+				}
+			}
+			if !first && pkt.SequenceNumber-last > 50 {
+				c.jumps++
+			}
+			last = pkt.SequenceNumber
+			c.mu.Unlock()
+		}
+	})
+	offer, err := pc.CreateOffer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := webrtc.GatheringCompletePromise(pc)
+	up := make(chan struct{})
+	var once sync.Once
+	pc.OnConnectionStateChange(func(s webrtc.PeerConnectionState) {
+		if s == webrtc.PeerConnectionStateConnected {
+			once.Do(func() { close(up) })
+		}
+	})
+	if err := pc.SetLocalDescription(offer); err != nil {
+		t.Fatal(err)
+	}
+	<-ready
+	ans, err := answer(pc.LocalDescription().SDP)
+	if err != nil {
+		return nil
+	}
+	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: ans}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-up:
+	case <-time.After(10 * time.Second):
+		t.Fatal("not connected")
+	}
+	return c
+}
+
+// talk sends n frames of 20 ms, 60 bytes each (24 kbps), marked with who.
+func (c *client) talk(who byte, n int) {
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	for range n {
+		<-tick.C
+		c.seq++
+		c.ts += frame
+		pay := make([]byte, 60)
+		pay[0] = who
+		at, _ := time.Now().MarshalBinary()
+		copy(pay[1:], at)
+		_ = c.mic.WriteRTP(&rtp.Packet{Header: rtp.Header{Version: 2, SequenceNumber: c.seq, Timestamp: c.ts}, Payload: pay})
+	}
+}
+
+func (c *client) got(who byte) int { c.mu.Lock(); defer c.mu.Unlock(); return c.heard[who] }
+
+func TestRoom(t *testing.T) {
+	h, addr := rig(t)
+	l := Limits{Players: 5, Voices: 2, Quiet: 100 * time.Millisecond}
+	r := h.Room(l)
+	defer r.Close()
+	cs := map[string]*client{}
+	for _, p := range []string{"a1", "a2", "a3", "a4", "b1"} {
+		c, err := join(t, r, l.Voices, p, p[:1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		cs[p] = c
+	}
+	if _, err := join(t, r, l.Voices, "a5", "a"); err != ErrFull {
+		t.Errorf("a sixth connection: %v", err)
+	}
+
+	t.Run("team only", func(t *testing.T) {
+		cs["a1"].talk(1, 25)
+		time.Sleep(100 * time.Millisecond)
+		if n := cs["a2"].got(1); n < 20 {
+			t.Errorf("a2 heard %d of 25", n)
+		}
+		if n := cs["b1"].got(1) + cs["a1"].got(1); n != 0 {
+			t.Errorf("the other team or the speaker heard %d", n)
+		}
+	})
+	t.Run("one voice after another", func(t *testing.T) { // each takes a free voice, and the numbers go on
+		for i, p := range []string{"a1", "a3", "a4"} {
+			cs[p].talk(byte(10+i), 10)
+			time.Sleep(150 * time.Millisecond)
+		}
+		for w := byte(10); w < 13; w++ {
+			if n := cs["a2"].got(w); n < 8 {
+				t.Errorf("a2 heard %d of 10 from %d", n, w)
+			}
+		}
+		if cs["a2"].jumps > 0 {
+			t.Errorf("%d jumps in a voice's numbers", cs["a2"].jumps)
+		}
+	})
+	t.Run("no more than the limit at once", func(t *testing.T) {
+		var wg sync.WaitGroup
+		for i, p := range []string{"a1", "a3", "a4"} {
+			wg.Go(func() { cs[p].talk(byte(20+i), 25) })
+		}
+		wg.Wait()
+		time.Sleep(100 * time.Millisecond)
+		n := 0
+		for w := byte(20); w < 23; w++ {
+			if cs["a2"].got(w) > 0 {
+				n++
+			}
+		}
+		if n != l.Voices {
+			t.Errorf("a2 heard %d voices at once, want %d", n, l.Voices)
+		}
+	})
+	t.Run("the beacon beside it", func(t *testing.T) {
+		c, err := net.DialUDP("udp4", nil, addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		nonce := []byte("0123456789abcdef")
+		_, _ = c.Write(nonce)
+		_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+		b := make([]byte, 64)
+		if n, err := c.Read(b); err != nil || !bytes.Equal(b[:n], nonce) {
+			t.Errorf("%q %v", b[:n], err)
+		}
+	})
+	t.Run("joined again", func(t *testing.T) { // the newer connection wins, and its numbers start anew
+		again, err := join(t, r, l.Voices, "a3", "a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		again.seq = 40000
+		again.talk(40, 10)
+		time.Sleep(100 * time.Millisecond)
+		if n := cs["a2"].got(40); n < 8 || cs["a2"].jumps > 0 {
+			t.Errorf("a2 heard %d of 10, %d jumps", n, cs["a2"].jumps)
+		}
+	})
+	t.Run("removed", func(t *testing.T) {
+		r.Remove("a2")
+		time.Sleep(200 * time.Millisecond)
+		before := cs["a2"].got(30)
+		cs["a1"].talk(30, 10)
+		if n := cs["a2"].got(30) - before; n != 0 {
+			t.Errorf("heard %d after it was removed", n)
+		}
+	})
+	r.Close()
+	if _, err := join(t, r, l.Voices, "a1", "a"); err != ErrClosed {
+		t.Errorf("a join after the end: %v", err)
+	}
+}

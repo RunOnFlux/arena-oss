@@ -1,0 +1,129 @@
+package comms
+
+import (
+	"encoding/binary"
+	"net"
+	"net/netip"
+	"sync"
+	"time"
+)
+
+// stunCookie is every STUN message's magic cookie, at its bytes 4 to 7 (RFC 8489 › STUN Message Structure).
+const stunCookie = 0x2112A442
+
+// Port shares one UDP socket between the latency beacon and the players' WebRTC connections (arena plan P2.4 voice D2),
+// so a server needs no port beyond the one it is registered with. A datagram with STUN's cookie is WebRTC's, and so
+// is any from an address WebRTC has answered; the rest is the beacon's.
+type Port struct {
+	conn  *net.UDPConn
+	other func(b []byte, from netip.AddrPort) // the beacon
+
+	mu    sync.RWMutex
+	peers map[netip.AddrPort]struct{}
+
+	in     chan datagram
+	closed chan struct{}
+	once   sync.Once
+	pool   sync.Pool
+}
+
+type datagram struct {
+	b    *[]byte
+	n    int
+	from netip.AddrPort
+}
+
+// queued bounds the datagrams waiting for WebRTC, and datagramMax one's size: a slow module loses voice, not memory.
+const (
+	queued      = 512
+	datagramMax = 1500
+)
+
+// NewPort shares conn; other gets what is not WebRTC's, and may use the bytes only until it returns.
+func NewPort(conn *net.UDPConn, other func(b []byte, from netip.AddrPort)) *Port {
+	return &Port{conn: conn, other: other, peers: map[netip.AddrPort]struct{}{}, in: make(chan datagram, queued), closed: make(chan struct{}),
+		pool: sync.Pool{New: func() any { b := make([]byte, datagramMax); return &b }}}
+}
+
+// Serve reads the socket until it is closed.
+func (p *Port) Serve() error {
+	for {
+		b := p.pool.Get().(*[]byte)
+		n, from, err := p.conn.ReadFromUDPAddrPort(*b)
+		if err != nil {
+			select {
+			case <-p.closed:
+				return nil
+			default:
+				return err
+			}
+		}
+		if !p.webrtc((*b)[:n], from) {
+			p.other((*b)[:n], from)
+			p.pool.Put(b)
+			continue
+		}
+		select {
+		case p.in <- datagram{b, n, from}:
+		default:
+			p.pool.Put(b)
+		}
+	}
+}
+
+func (p *Port) webrtc(b []byte, from netip.AddrPort) bool {
+	if len(b) >= 20 && b[0] < 4 && binary.BigEndian.Uint32(b[4:]) == stunCookie {
+		return true
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	_, ok := p.peers[from]
+	return ok
+}
+
+// forget drops an address whose connection ended, so its datagrams are the beacon's again.
+func (p *Port) forget(a netip.AddrPort) {
+	p.mu.Lock()
+	delete(p.peers, a)
+	p.mu.Unlock()
+}
+
+// ReadFrom, WriteTo and the rest make Port the net.PacketConn WebRTC runs on.
+func (p *Port) ReadFrom(b []byte) (int, net.Addr, error) {
+	select {
+	case d := <-p.in:
+		n := copy(b, (*d.b)[:d.n])
+		p.pool.Put(d.b)
+		return n, net.UDPAddrFromAddrPort(d.from), nil
+	case <-p.closed:
+		return 0, nil, net.ErrClosed
+	}
+}
+
+func (p *Port) WriteTo(b []byte, to net.Addr) (int, error) {
+	ua, ok := to.(*net.UDPAddr)
+	if !ok {
+		return 0, net.InvalidAddrError("not a UDP address")
+	}
+	ap := ua.AddrPort()
+	p.mu.RLock()
+	_, known := p.peers[ap]
+	p.mu.RUnlock()
+	if !known {
+		p.mu.Lock()
+		p.peers[ap] = struct{}{}
+		p.mu.Unlock()
+	}
+	return p.conn.WriteToUDPAddrPort(b, ap)
+}
+
+// Close ends the port and its socket.
+func (p *Port) Close() error {
+	p.once.Do(func() { close(p.closed) })
+	return p.conn.Close()
+}
+
+func (p *Port) LocalAddr() net.Addr              { return p.conn.LocalAddr() }
+func (p *Port) SetDeadline(time.Time) error      { return nil }
+func (p *Port) SetReadDeadline(time.Time) error  { return nil }
+func (p *Port) SetWriteDeadline(time.Time) error { return nil }
