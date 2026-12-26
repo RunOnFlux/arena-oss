@@ -16,8 +16,9 @@ import (
 
 // TestMeasure (arena plan P2.4 voice T01) prints what the module takes of the agent's share: COMMS_MEASURE=1 runs
 // matches of ten in two teams with two of each team talking all the time, one match and then five, 12 s each. The
-// players run in this process and the module in another, whose CPU and memory are read. COMMS_CPU sets the core share
-// the module is held to with systemd-run, such as 10%.
+// players run in this process and the module in another, whose CPU and memory are read. With COMMS_CPU (0.1) and
+// COMMS_IMAGE (any small image) the module runs in a container held to that share and 100 MB; build the test with
+// CGO_ENABLED=0 then.
 func TestMeasure(t *testing.T) {
 	if os.Getenv("COMMS_MEASURE") == "" {
 		t.Skip("COMMS_MEASURE=1 measures")
@@ -25,7 +26,8 @@ func TestMeasure(t *testing.T) {
 	for _, matches := range []int{1, 5} {
 		args := []string{os.Args[0], "-test.run", "^TestMeasureServer$"}
 		if q := os.Getenv("COMMS_CPU"); q != "" {
-			args = append([]string{"systemd-run", "--user", "--scope", "-q", "-p", "CPUQuota=" + q, "-p", "MemoryMax=100M", "--setenv=GOMAXPROCS=1"}, args...)
+			args = append([]string{"docker", "run", "--rm", "-i", "--network", "host", "--cpus", q, "--memory", "100m", "--memory-swap", "100m",
+				"-e", "COMMS_SERVER=1", "-e", "GOMAXPROCS=1", "-v", os.Args[0] + ":" + os.Args[0] + ":ro", os.Getenv("COMMS_IMAGE")}, args...)
 		}
 		cmd := exec.Command(args[0], args[1:]...)
 		cmd.Env = append(os.Environ(), "COMMS_SERVER=1", "GOMAXPROCS=1")
