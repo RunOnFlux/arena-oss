@@ -10,6 +10,7 @@ Images: none new.
 - **Web SDK, `Saves`**, new: a player's progress in named slots, with a version each, so two devices never overwrite one another
   unseen ([guide](docs/web-sdk.md#saves), arena plan P2.4). The game needs Player data on.
 - **`arena dev`** keeps saves too, with the platform's answers and limits, until it ends.
+- **`arena dev --cmd`** gives the server a minute, not 10 s, to say hello: a command such as `go run .` compiles first.
 - **`examples/coins`:** its page keeps the player's wins. Its `sdk` folder has a sixth file, `saves.js`: copy it with the others.
 
 ## v0.12.0 (2026-12-26)

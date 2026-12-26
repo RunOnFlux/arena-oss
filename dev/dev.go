@@ -30,12 +30,13 @@ const (
 )
 
 const (
-	serverGrace = 3 * time.Second // for a server that is stopped to end its matches and tell its players
-	botGrace    = time.Second
-	helloWait   = 10 * time.Second // then it is said that no hello came
-	longest     = 10 * time.Second // between two starts of a program that ends again and again
-	lastWords   = 500 * time.Millisecond
-	removeTries = 20 // Windows may hold a program's file for a moment after it ended
+	serverGrace  = 3 * time.Second // for a server that is stopped to end its matches and tell its players
+	botGrace     = time.Second
+	helloWait    = 10 * time.Second // then it is said that no hello came
+	cmdHelloWait = time.Minute      // the same for a command, which may compile first, as go run does
+	longest      = 10 * time.Second // between two starts of a program that ends again and again
+	lastWords    = 500 * time.Millisecond
+	removeTries  = 20 // Windows may hold a program's file for a moment after it ended
 )
 
 // backoff is the wait before a program that failed so many times in a row is started again: 1, 2, 4, 8, then 10 s.
@@ -113,6 +114,9 @@ type server struct {
 func Run(ctx context.Context, o Options) (ok bool, err error) {
 	if o.helloWait == 0 {
 		o.helloWait = helloWait
+		if o.Cmd != "" {
+			o.helloWait = cmdHelloWait
+		}
 	}
 	if o.Dir, err = filepath.Abs(o.Dir); err != nil {
 		return false, err

@@ -260,10 +260,11 @@ func TestTransportLimits(t *testing.T) {
 	// client has none.
 	t.Run("flood-taken", func(t *testing.T) {
 		t.Parallel()
-		many := func(from, to *Conn, n int) (got int) {
+		// wait is short only where messages are meant to be lost: on a WebSocket a wait that ends closes the connection.
+		many := func(from, to *Conn, n int, wait time.Duration) (got int) {
 			for range n {
 				_ = from.Send([]byte("x"))
-				ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+				ctx, cancel := context.WithTimeout(context.Background(), wait)
 				if _, err := to.Receive(ctx); err == nil {
 					got++
 				}
@@ -276,18 +277,18 @@ func TestTransportLimits(t *testing.T) {
 		}
 		l := listen(t, Options{UDP: true, Limits: Limits{PerSecond: 1}})
 		client, server := pair(t, l, target(l, UDP), Limits{})
-		if got := many(client, server, 15); got < heldBack-1 || got > heldBack+4 || server.ctx.Err() != nil {
+		if got := many(client, server, 15, 200*time.Millisecond); got < heldBack-1 || got > heldBack+4 || server.ctx.Err() != nil {
 			t.Errorf("udp: %d of 15 packets came, and the connection's end is %v", got, server.ctx.Err())
 		}
 		l = listen(t, Options{Limits: Limits{PerSecond: -1}})
 		client, server = pair(t, l, target(l, WebSocket), Limits{})
 		const n = DefaultPerSecond*heldBack + 1000
-		if got := many(client, server, n); got != n {
+		if got := many(client, server, n, 20*time.Second); got != n {
 			t.Errorf("without a limit %d of %d messages came", got, n)
 		}
 		l = listen(t, Options{})
 		client, server = pair(t, l, target(l, WebSocket), Limits{})
-		if got := many(server, client, n); got != n {
+		if got := many(server, client, n, 20*time.Second); got != n {
 			t.Errorf("a client got %d of its server's %d messages", got, n)
 		}
 		if server.l.PerSecond != DefaultPerSecond { // not by a flood: a slow machine can't send one
