@@ -331,8 +331,7 @@ func TestTwoUnitsCode(t *testing.T) {
 		}
 		return d.Version
 	}
-	w.game(0)
-	stop2 := w.game(1)
+	stop := [2]func(){w.game(0), w.game(1)}
 	if got := launch(0); got != one {
 		t.Fatalf("container 0 is told to run %s", got)
 	}
@@ -353,26 +352,38 @@ func TestTwoUnitsCode(t *testing.T) {
 		t.Errorf("%d downloads of one version", n)
 	}
 
-	if rep := w.allocate("m1", 23421); !rep.GetAccepted() {
-		t.Fatalf("m1 refused: %v", rep)
-	}
-	sc = proto.Clone(sc).(*natsapi.SlotConfig)
-	sc.Version, sc.Code = "v2", code(two)
-	w.sc.Store(sc)
-	w.agent.configureAgain()
-	a = w.until("the next version waiting", func(a *natsapi.Announce) bool { return a.GetCode().GetState() == natsapi.CodeState_STATE_WAITING })
-	time.Sleep(300 * time.Millisecond)
-	if a.GetCode().GetRunning() != one || a.GetUnits()[0].GetCode().GetState() != natsapi.CodeState_STATE_WAITING {
-		t.Fatalf("the idle container changes version while the other holds a match: %s", prototext.Format(a))
-	}
-	stop2()
-	w.game(1) // its hello ends m1
-	for i := range 2 {
-		if got := launch(i); got != two {
-			t.Fatalf("container %d is told to run %s, not the next version", i, got)
+	// A match in either container holds the version of both: the second's holds the next, then the first's the one after.
+	was := one
+	for _, c := range []struct {
+		holds int
+		port  uint32
+		next  string
+	}{{1, 23421, two}, {0, 23411, one}} {
+		if rep := w.allocate("m1", c.port); !rep.GetAccepted() {
+			t.Fatalf("m1 refused by container %d: %v", c.holds, rep)
 		}
+		sc = proto.Clone(sc).(*natsapi.SlotConfig)
+		sc.Version, sc.Code = "for "+c.next, code(c.next)
+		w.sc.Store(sc)
+		w.agent.configureAgain()
+		w.until("the next version waiting", func(a *natsapi.Announce) bool { return a.GetCode().GetState() == natsapi.CodeState_STATE_WAITING })
+		later := time.Now().Add(300 * time.Millisecond)
+		a := w.until("a later announce", func(a *natsapi.Announce) bool { return a.GetSentAt().AsTime().After(later) })
+		for i, u := range a.GetUnits() {
+			if u.GetCode().GetState() != natsapi.CodeState_STATE_WAITING || u.GetCode().GetRunning() != was {
+				t.Fatalf("container %d changes version while %d holds a match: %s", i, c.holds, prototext.Format(a))
+			}
+		}
+		stop[c.holds]()
+		stop[c.holds] = w.game(c.holds) // its hello ends m1
+		for i := range 2 {
+			if got := launch(i); got != c.next {
+				t.Fatalf("container %d is told to run %s, not the next version", i, got)
+			}
+		}
+		w.until("the next version running", running(c.next))
+		was = c.next
 	}
-	w.until("the next version running", running(two))
 	if n := gets.Load(); n != 2 {
 		t.Errorf("%d downloads of two versions", n)
 	}
