@@ -31,17 +31,20 @@ type (
 const (
 	ActionRun       = launcherapi.ActionRun
 	ActionStop      = launcherapi.ActionStop
+	ActionClean     = launcherapi.ActionClean
 	StateIdle       = launcherapi.StateIdle
 	StateRunning    = launcherapi.StateRunning
 	StateBackoff    = launcherapi.StateBackoff
 	StateStopping   = launcherapi.StateStopping
 	StateFailed     = launcherapi.StateFailed
+	StateClean      = launcherapi.StateClean
 	ReasonBadState  = launcherapi.ReasonBadState
 	ReasonBadEntry  = launcherapi.ReasonBadEntry
 	ReasonSandbox   = launcherapi.ReasonSandbox
 	ReasonCrashLoop = launcherapi.ReasonCrashLoop
 	ReasonVolume    = launcherapi.ReasonVolume
 	ReasonKill      = launcherapi.ReasonKill
+	ReasonNotClean  = launcherapi.ReasonNotClean
 	SourceStdout    = launcherapi.SourceStdout
 	SourceStderr    = launcherapi.SourceStderr
 	SourceLauncher  = launcherapi.SourceLauncher

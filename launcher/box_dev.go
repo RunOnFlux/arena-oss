@@ -36,6 +36,7 @@ var (
 	boxPrepare     = devPrepare
 	boxStart       = devStart
 	boxSignalGroup = sandbox.SignalGroup
+	boxClean       = devClean
 )
 
 // devKill sends SIGKILL to the game's process group until none of it is left, within the time given.
@@ -69,6 +70,14 @@ func devPrepare(dataDir string, _, _ int) ([]string, error) {
 		paths = append(paths, p)
 	}
 	return paths, nil
+}
+
+// devClean ends the game's group and empties the volume but for the agent's folder.
+func devClean(dataDir string, uid int, within, every time.Duration) error {
+	if _, err := devKill(uid, within, every); err != nil {
+		return err
+	}
+	return sandbox.EmptyVolume(dataDir)
 }
 
 // devStart starts the entry in a process group of its own, with the spec's arguments, environment and folder.

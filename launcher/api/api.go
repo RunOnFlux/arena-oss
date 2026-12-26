@@ -28,10 +28,12 @@ const KeyBytes = 32
 // Action is what the agent wants of the game.
 type Action string
 
-// The actions. `clean`, the end of a tenancy on a shared server (D21), is T30's.
+// The actions. ActionClean ends a tenancy (arena plan P2.8 quick start D13): the game stopped, every process of UID ended,
+// and the volume emptied but for the agent's folder. A launcher from before it refuses it as bad_state.
 const (
-	ActionRun  Action = "run"
-	ActionStop Action = "stop"
+	ActionRun   Action = "run"
+	ActionStop  Action = "stop"
+	ActionClean Action = "clean"
 )
 
 // Limits are the game's resource limits (D11 (4)).
@@ -153,6 +155,7 @@ const (
 	StateRunning  State = "running"  // the game's program is executing under the sandbox
 	StateBackoff  State = "backoff"  // waiting to start it again after a crash
 	StateStopping State = "stopping" // SIGTERM sent, waiting for the grace
+	StateClean    State = "clean"    // nothing of the user is left (ActionClean)
 	StateFailed   State = "failed"   // not running, and not started again until a new desired state
 )
 
@@ -163,6 +166,7 @@ const (
 	ReasonSandbox   = "sandbox"    // a part of the sandbox could not be made (D11): code never runs without it
 	ReasonCrashLoop = "crash_loop" // Settings.CrashLoopCount crashes within its window
 	ReasonVolume    = "volume"     // the volume could not be prepared
+	ReasonNotClean  = "not_clean"  // something of the user was left (ActionClean)
 	ReasonKill      = "kill"       // processes of the user survived SIGKILL past the grace
 )
 
@@ -285,12 +289,15 @@ func (d *Desired) Validate() error {
 	switch d.Action {
 	case ActionStop:
 		return nil
-	case ActionRun:
+	case ActionRun, ActionClean:
 	default:
 		return bad("action %q", truncate(string(d.Action)))
 	}
 	if d.UID < s.UserFirst || d.UID > s.UserLast || d.GID < s.UserFirst || d.GID > s.UserLast {
 		return bad("user %d and group %d outside %d–%d", d.UID, d.GID, s.UserFirst, s.UserLast)
+	}
+	if d.Action == ActionClean {
+		return nil
 	}
 	if !versionRe.MatchString(d.Version) {
 		return bad("version %q is not a SHA-256", truncate(d.Version))

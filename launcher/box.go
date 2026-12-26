@@ -12,6 +12,7 @@ var (
 	boxPrepare     = sandbox.PrepareVolume
 	boxStart       = sandbox.Start
 	boxSignalGroup = sandbox.SignalGroup
+	boxClean       = sandbox.Clean
 )
 
 const devLauncher = false

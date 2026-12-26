@@ -315,6 +315,72 @@ func TestLauncher(t *testing.T) {
 		}
 	})
 
+	// The end of a tenancy (arena plan P2.8 quick start D13): the game, its detached process and every kind of file it can
+	// leave go, the agent's folder stays, and a second game starts as another user in an empty volume.
+	t.Run("clean", func(t *testing.T) {
+		if !run(t) {
+			return
+		}
+		a := setup(t)
+		a.desired <- desired(1, "daemon")
+		a.waitReport(t, "running", running)
+		a.stdout(t)
+		var outside string
+		for _, dir := range []string{"/data/home/deep/er", "/dev/shm/theirs"} {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		outside = filepath.Join("/data", sandbox.ArenaDir, "kept")
+		for _, err := range []error{os.WriteFile("/data/home/deep/er/f", []byte("x"), 0o000), os.WriteFile(outside, nil, 0o600),
+			os.Symlink(outside, "/data/link"), unix.Mkfifo("/data/tmp/fifo", 0o600), os.WriteFile("/data/.hidden", nil, 0o600),
+			os.Lchown("/dev/shm/theirs", 210001, 210001)} {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		clean := desired(2)
+		clean.Action = ActionClean
+		a.desired <- clean
+		r := a.waitReport(t, "clean", func(a Actual) bool { return a.Generation == 2 && a.State != StateStopping && a.State != StateIdle })
+		if r.State != StateClean || r.LastExit != nil || r.Version != "" {
+			t.Fatalf("%+v", r)
+		}
+		if p := procsOf(t, 210001); len(p) != 0 {
+			t.Errorf("left %v", p)
+		}
+		es, err := os.ReadDir("/data")
+		if err != nil || len(es) != 1 || es[0].Name() != sandbox.ArenaDir {
+			t.Errorf("the volume holds %v %v", es, err)
+		}
+		if _, err := os.Stat(outside); err != nil {
+			t.Errorf("the agent's own file went with a link to it: %v", err)
+		}
+		if _, err := os.Lstat("/dev/shm/theirs"); err == nil {
+			t.Error("the user's shared memory folder is left")
+		}
+		next := desired(3, "whoami")
+		next.UID, next.GID = 210002, 210002
+		a.desired <- next
+		a.waitReport(t, "the next game", func(a Actual) bool { return a.Generation == 3 && a.State == StateRunning })
+	})
+	// What cannot be removed is reported, never passed over.
+	t.Run("not-clean", func(t *testing.T) {
+		if !rootrun.Run(t, pkg, rootrun.Options{Docker: []string{"--tmpfs", "/data/busy"}}) { // a mount: it cannot go
+			return
+		}
+		a := setup(t)
+		a.desired <- desired(1, "sleep")
+		a.waitReport(t, "running", running)
+		clean := desired(2)
+		clean.Action = ActionClean
+		a.desired <- clean
+		r := a.waitReport(t, "not clean", func(a Actual) bool { return a.Generation == 2 && a.State == StateFailed })
+		if r.Reason != ReasonNotClean || r.Detail == "" {
+			t.Fatalf("%+v", r)
+		}
+	})
+
 	// The launcher reaps the orphans reparented to it, and the game's own zombies once the game is gone.
 	t.Run("zombies-reaped", func(t *testing.T) {
 		if !run(t) {

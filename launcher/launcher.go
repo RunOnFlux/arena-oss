@@ -194,10 +194,25 @@ func (l *Launcher) apply(d Desired) {
 	l.desired, l.have = d, true
 	l.crashes, l.started = nil, false
 	l.actual = Actual{Generation: d.Generation, State: StateIdle, LastExit: l.actual.LastExit}
-	if d.Action == ActionRun {
+	switch d.Action {
+	case ActionRun:
 		l.start()
+	case ActionClean:
+		l.clean()
+	default:
+		l.report()
+	}
+}
+
+// clean removes what the user of the desired state left: the server is another game's next (arena plan P2.8 quick start D13).
+func (l *Launcher) clean() {
+	d := l.desired
+	if err := boxClean(l.dataDir, d.UID, d.Settings.StopGrace, d.Settings.KillEvery); err != nil {
+		l.fail(ReasonNotClean, err)
 		return
 	}
+	l.actual = Actual{Generation: d.Generation, State: StateClean} // nor does the next game hear how this one ended
+	l.event("cleaned: nothing of user %d is left", d.UID)
 	l.report()
 }
 

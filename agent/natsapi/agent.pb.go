@@ -45,6 +45,10 @@ const (
 	CodeState_STATE_WAITING CodeState_State = 6
 	// This version will not run here until the config changes: reason says why.
 	CodeState_STATE_FAILED CodeState_State = 7
+	// The last game is being removed, its processes, files and secrets, before the server works for another.
+	CodeState_STATE_CLEANING CodeState_State = 8
+	// The server is clean and has no code to run: a warm server.
+	CodeState_STATE_EMPTY CodeState_State = 9
 )
 
 // Enum value maps for CodeState_State.
@@ -58,6 +62,8 @@ var (
 		5: "STATE_BACKOFF",
 		6: "STATE_WAITING",
 		7: "STATE_FAILED",
+		8: "STATE_CLEANING",
+		9: "STATE_EMPTY",
 	}
 	CodeState_State_value = map[string]int32{
 		"STATE_UNSPECIFIED": 0,
@@ -68,6 +74,8 @@ var (
 		"STATE_BACKOFF":     5,
 		"STATE_WAITING":     6,
 		"STATE_FAILED":      7,
+		"STATE_CLEANING":    8,
+		"STATE_EMPTY":       9,
 	}
 )
 
@@ -435,7 +443,8 @@ type CodeState struct {
 	// N2), bad_bundle (a rule of the bundle format, named in detail: N3), too_large (the bundle or its files are over
 	// the config's caps), cache_full (no room in the agent's cache: N4), no_link (fleet gave no link, with its reason in
 	// detail), download (the download failed, retried), bad_entry, sandbox, crash_loop, bad_state, volume, kill (the
-	// launcher's, D28), launcher_lost (no word from the launcher within the agent's wait: L7), no_key (the slot has no
+	// launcher's, D28), launcher_lost (no word from the launcher within the agent's wait: L7),
+	// not_clean (something of the last game could not be removed: the server gets no other game until it is reinstalled), no_key (the slot has no
 	// launcher key: N11).
 	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
 	Detail string `protobuf:"bytes,5,opt,name=detail,proto3" json:"detail,omitempty"`
@@ -447,9 +456,12 @@ type CodeState struct {
 	Landlock uint32 `protobuf:"varint,8,opt,name=landlock,proto3" json:"landlock,omitempty"`
 	// exit_code, exit_signal and oom are how the game's program last ended: its exit code (-1 for a signal), the
 	// signal's name, and whether the kernel's memory killer ended it (L6).
-	ExitCode      int32  `protobuf:"varint,9,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
-	ExitSignal    string `protobuf:"bytes,10,opt,name=exit_signal,json=exitSignal,proto3" json:"exit_signal,omitempty"`
-	Oom           bool   `protobuf:"varint,11,opt,name=oom,proto3" json:"oom,omitempty"`
+	ExitCode   int32  `protobuf:"varint,9,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	ExitSignal string `protobuf:"bytes,10,opt,name=exit_signal,json=exitSignal,proto3" json:"exit_signal,omitempty"`
+	Oom        bool   `protobuf:"varint,11,opt,name=oom,proto3" json:"oom,omitempty"`
+	// Whom the server works for now, as the agent has kept it (SlotCode.tenancy): it follows the config's only once nothing of
+	// the last game is left.
+	Tenancy       string `protobuf:"bytes,12,opt,name=tenancy,proto3" json:"tenancy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -559,6 +571,13 @@ func (x *CodeState) GetOom() bool {
 		return x.Oom
 	}
 	return false
+}
+
+func (x *CodeState) GetTenancy() string {
+	if x != nil {
+		return x.Tenancy
+	}
+	return ""
 }
 
 // Port is one match port: players reach container_port at public_port.
@@ -2049,8 +2068,14 @@ type SlotCode struct {
 	Launcher *LauncherSettings `protobuf:"bytes,13,opt,name=launcher,proto3" json:"launcher,omitempty"`
 	// retry is the wait between the agent's attempts to get a link or the bytes (fleet's code.retry); launcher_lost
 	// how long the agent waits for a word from the launcher before it reports it lost (code.launcherLost).
-	Retry         *durationpb.Duration `protobuf:"bytes,14,opt,name=retry,proto3" json:"retry,omitempty"`
-	LauncherLost  *durationpb.Duration `protobuf:"bytes,15,opt,name=launcher_lost,json=launcherLost,proto3" json:"launcher_lost,omitempty"`
+	Retry        *durationpb.Duration `protobuf:"bytes,14,opt,name=retry,proto3" json:"retry,omitempty"`
+	LauncherLost *durationpb.Duration `protobuf:"bytes,15,opt,name=launcher_lost,json=launcherLost,proto3" json:"launcher_lost,omitempty"`
+	// Whom the server works for (arena plan P2.8 quick start D9, D13): the ID of the pool it is in. When it differs from the
+	// one the agent has kept, nothing of the last game may stay: the launcher ends every process of its user and empties
+	// the game's volume, the agent drops its secrets and code, and only then is the version here started, as a new user and
+	// with the secrets the config names. Empty, or the first one an agent is given: nothing is cleaned.
+	// A warm server has no code: sha256 is empty, nothing runs, and the slot is not Ready.
+	Tenancy       string `protobuf:"bytes,16,opt,name=tenancy,proto3" json:"tenancy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2188,6 +2213,13 @@ func (x *SlotCode) GetLauncherLost() *durationpb.Duration {
 		return x.LauncherLost
 	}
 	return nil
+}
+
+func (x *SlotCode) GetTenancy() string {
+	if x != nil {
+		return x.Tenancy
+	}
+	return ""
 }
 
 // LauncherSettings are the launcher's tunables (arena plan P2.8 D10, D11, D28), fleet's settings launcher.*, which
@@ -4143,7 +4175,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"free_ports\x18\x05 \x03(\rR\tfreePorts\x12\"\n" +
 	"\x04game\x18\x06 \x01(\v2\x0e.agent.v1.GameR\x04game\x123\n" +
 	"\asent_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x06sentAt\x12'\n" +
-	"\x04code\x18\b \x01(\v2\x13.agent.v1.CodeStateR\x04code\"\xe7\x03\n" +
+	"\x04code\x18\b \x01(\v2\x13.agent.v1.CodeStateR\x04code\"\xa6\x04\n" +
 	"\tCodeState\x12\x16\n" +
 	"\x06sha256\x18\x01 \x01(\tR\x06sha256\x12\x18\n" +
 	"\arunning\x18\x02 \x01(\tR\arunning\x12/\n" +
@@ -4157,7 +4189,8 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\vexit_signal\x18\n" +
 	" \x01(\tR\n" +
 	"exitSignal\x12\x10\n" +
-	"\x03oom\x18\v \x01(\bR\x03oom\"\xa6\x01\n" +
+	"\x03oom\x18\v \x01(\bR\x03oom\x12\x18\n" +
+	"\atenancy\x18\f \x01(\tR\atenancy\"\xcb\x01\n" +
 	"\x05State\x12\x15\n" +
 	"\x11STATE_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSTATE_FETCHING\x10\x01\x12\x13\n" +
@@ -4166,7 +4199,9 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\rSTATE_RUNNING\x10\x04\x12\x11\n" +
 	"\rSTATE_BACKOFF\x10\x05\x12\x11\n" +
 	"\rSTATE_WAITING\x10\x06\x12\x10\n" +
-	"\fSTATE_FAILED\x10\a\"N\n" +
+	"\fSTATE_FAILED\x10\a\x12\x12\n" +
+	"\x0eSTATE_CLEANING\x10\b\x12\x0f\n" +
+	"\vSTATE_EMPTY\x10\t\"N\n" +
 	"\x04Port\x12\x1f\n" +
 	"\vpublic_port\x18\x01 \x01(\rR\n" +
 	"publicPort\x12%\n" +
@@ -4320,7 +4355,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"_max_level\"]\n" +
 	"\tCodeAhead\x12&\n" +
 	"\x04code\x18\x01 \x01(\v2\x12.agent.v1.SlotCodeR\x04code\x12(\n" +
-	"\x10bytes_per_second\x18\x02 \x01(\x04R\x0ebytesPerSecond\"\xa1\x04\n" +
+	"\x10bytes_per_second\x18\x02 \x01(\x04R\x0ebytesPerSecond\"\xbb\x04\n" +
 	"\bSlotCode\x12\x19\n" +
 	"\bbuild_id\x18\x01 \x01(\tR\abuildId\x12&\n" +
 	"\x0fcode_version_id\x18\x02 \x01(\tR\rcodeVersionId\x12\x16\n" +
@@ -4341,7 +4376,8 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"goMaxProcs\x126\n" +
 	"\blauncher\x18\r \x01(\v2\x1a.agent.v1.LauncherSettingsR\blauncher\x12/\n" +
 	"\x05retry\x18\x0e \x01(\v2\x19.google.protobuf.DurationR\x05retry\x12>\n" +
-	"\rlauncher_lost\x18\x0f \x01(\v2\x19.google.protobuf.DurationR\flauncherLost\"\xba\x04\n" +
+	"\rlauncher_lost\x18\x0f \x01(\v2\x19.google.protobuf.DurationR\flauncherLost\x12\x18\n" +
+	"\atenancy\x18\x10 \x01(\tR\atenancy\"\xba\x04\n" +
 	"\x10LauncherSettings\x12\x1d\n" +
 	"\n" +
 	"user_first\x18\x01 \x01(\rR\tuserFirst\x12\x1b\n" +

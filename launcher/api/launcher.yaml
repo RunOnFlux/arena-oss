@@ -243,11 +243,11 @@ components:
           minimum: 1
         action:
           type: string
-          description: "`run` the version, or `stop` whatever runs."
-          enum: [run, stop]
+          description: "`run` the version, `stop` whatever runs, or `clean`: stop it, end every process of the user and empty the volume but for `.arena/`, for another game."
+          enum: [run, stop, clean]
         uid:
           type: integer
-          description: The tenancy's user, within the settings' range (run).
+          description: The tenancy's user, within the settings' range (run, clean).
           minimum: 1
         gid:
           type: integer
@@ -344,8 +344,8 @@ components:
           description: |
             `idle` (nothing to run, or stopped), `running` (the program executes under the sandbox), `backoff`
             (waiting to start it again after a crash), `stopping` (SIGTERM sent), `failed` (not started again until a
-            new desired state; `reason` says why).
-          enum: [idle, running, backoff, stopping, failed]
+            new desired state; `reason` says why), `clean` (nothing of the user is left).
+          enum: [idle, running, backoff, stopping, failed, clean]
         version:
           type: string
           description: The version it runs or last ran.
@@ -364,7 +364,7 @@ components:
             Why it failed: `bad_state` (the desired state broke a rule), `bad_entry` (the entry is missing, not root's,
             not executable, or on runtime go not a static linux/amd64 binary), `sandbox` (a part of the sandbox could
             not be made: the code never runs without it), `crash_loop`, `volume` (the volume could not be prepared),
-            `kill` (processes of the user survived SIGKILL).
+            `kill` (processes of the user survived SIGKILL), `not_clean` (something of the user was left).
         detail:
           type: string
           description: What was found, for people.
