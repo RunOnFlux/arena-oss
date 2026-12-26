@@ -48,7 +48,7 @@ gen: ## Generate from contract/openapi: JSON Schemas, the Go client and server, 
 	$(KIOTA) -d contract/openapi/control.yaml -o contract/csharp/Generated/Control -c ControlClient -n FluxArena.Contract.Control >/dev/null
 	cd sdk/web && npm ci --no-audit --no-fund --silent && npm run -s build
 	mkdir -p examples/web-game/web/sdk && cp sdk/web/dist/src/{matchmaking,auth,net}.js examples/web-game/web/sdk/
-	for game in coins planes; do mkdir -p examples/$$game/page/sdk && cp sdk/web/dist/src/{index,matchmaking,auth,net,netcode,saves}.js examples/$$game/page/sdk/ || exit 1; done
+	for game in coins planes; do mkdir -p examples/$$game/page/sdk && cp sdk/web/dist/src/{index,matchmaking,auth,net,netcode,saves,leaderboards}.js examples/$$game/page/sdk/ || exit 1; done
 
 gen-check: gen ## Fail if make gen changes any file
 	@if [[ -n "$$(git status --porcelain)" ]]; then git status --short; echo "gen-check: make gen changed files; commit them"; exit 1; fi

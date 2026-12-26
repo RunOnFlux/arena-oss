@@ -71,8 +71,16 @@ func TestCoins(t *testing.T) {
 	if err := a.WaitFor(ctx, func(o mockagent.Observations) bool { return len(o.Ended) == 1 }); err != nil {
 		t.Fatal(err)
 	}
-	if e := a.Observed().Ended[0].Body; e.Reason != "won" || (*e.Results)["winner"] != first {
-		t.Errorf("ended %+v", e)
+	e := a.Observed().Ended[0].Body
+	places := map[any]any{}
+	for _, p := range (*e.Results)["players"].([]any) {
+		one := p.(map[string]any)
+		if places[one["playerId"]] = one["place"]; one["playerId"] == first && one["score"] != float64(Goal) {
+			t.Errorf("the winner's score: %v", one)
+		}
+	}
+	if e.Reason != "won" || len(places) != 2 || places[first] != 1.0 {
+		t.Errorf("ended %+v, places %v", e, places)
 	}
 }
 

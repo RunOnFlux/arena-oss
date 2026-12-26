@@ -45,5 +45,5 @@ await playMatch("TestPlanesBrowser", "planes", ["--players", "1", "--late-join",
   assert.equal(await ended, 0, "arena dev's exit code");
   const { results, reason } = await event("ended");
   assert.equal(reason, "won");
-  assert.equal(Object.keys(results.scores).length, 6);
+  assert.equal(Object.keys(results.data.scores).length, 6);
 });

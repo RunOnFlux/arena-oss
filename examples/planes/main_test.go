@@ -150,7 +150,9 @@ func TestPlanes(t *testing.T) {
 	if err := a.WaitFor(ctx, func(o mockagent.Observations) bool { return len(o.Ended) == 1 }); err != nil {
 		t.Fatal(err)
 	}
-	if e := a.Observed().Ended[0].Body; e.Reason != "won" || len((*e.Results)["scores"].(map[string]any)) != Planes {
+	e := a.Observed().Ended[0].Body
+	data, _ := (*e.Results)["data"].(map[string]any)
+	if scores, _ := data["scores"].(map[string]any); e.Reason != "won" || len(scores) != Planes || len((*e.Results)["players"].([]any)) != 2 {
 		t.Errorf("ended %+v", e)
 	}
 }

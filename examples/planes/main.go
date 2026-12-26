@@ -104,18 +104,24 @@ func (b *battle) Ended(reason string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.over = true
-	scores := map[string]any{}
+	// What FluxArena reads of a match (docs/game-server.md, Results): the people's scores of the last round. AI players are no
+	// players of the match, so they are in data, which is the game's own.
+	players, scores := []any{}, map[string]any{}
 	for _, s := range b.sky.seats.All() {
 		if s.Player() == "" && !s.AI() {
 			continue
 		}
 		scores[name(s)] = s.State.score
+		if s.Player() != "" {
+			players = append(players, map[string]any{"playerId": s.Player(), "score": s.State.score})
+		}
 		if c := s.State.c; c != nil {
 			send(c, map[string]any{"type": "ended", "reason": reason, "winner": b.sky.winner})
 			c.Close()
 		}
 	}
-	b.match.SetResults(map[string]any{"winner": b.sky.winner, "rounds": b.sky.round, "scores": scores})
+	b.match.SetResults(map[string]any{"players": players,
+		"data": map[string]any{"winner": b.sky.winner, "rounds": b.sky.round, "scores": scores}})
 }
 
 func (b *battle) tick() {

@@ -338,7 +338,7 @@ func (g *game) play(ctx context.Context, m *running) (agentapi.MatchEndedReplyNe
 	g.ending[m.MatchId] = true
 	g.mu.Unlock()
 	durationS := int(time.Since(m.AllocatedAt).Seconds())
-	results := map[string]any{"playersAtEnd": admitted}
+	results := map[string]any{"data": map[string]any{"playersAtEnd": admitted}}
 	resp, err := g.agent.MatchEndedWithResponse(ctx, agentapi.MatchEnded{MatchId: m.MatchId, Reason: reason, DurationS: &durationS, Results: &results})
 	g.change(func() { delete(g.ending, m.MatchId) })
 	if err != nil {

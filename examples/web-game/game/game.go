@@ -211,7 +211,11 @@ func (r *room) close() map[string]*player {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.over = true
-	r.match.SetResults(map[string]any{"playersAtEnd": len(r.players)})
+	players := make([]any, 0, len(r.players))
+	for id := range r.players {
+		players = append(players, map[string]any{"playerId": id})
+	}
+	r.match.SetResults(map[string]any{"players": players, "data": map[string]any{"playersAtEnd": len(r.players)}})
 	return r.players
 }
 

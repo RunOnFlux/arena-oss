@@ -93,15 +93,27 @@ func (r *race) Ended(reason string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.over = true
-	coins := map[string]any{}
+	// What FluxArena reads of a match (docs/game-server.md, Results): the scores, and, when somebody won, the places. A
+	// leaderboard of match wins counts the first ones.
+	var results []any
 	for _, p := range r.players {
-		coins[p.ID] = p.Coins
+		one := map[string]any{"playerId": p.ID, "score": p.Coins}
+		if r.winner != "" {
+			place := 1
+			for _, other := range r.players {
+				if other.Coins > p.Coins {
+					place++
+				}
+			}
+			one["place"] = place
+		}
+		results = append(results, one)
 		if p.c != nil {
 			send(p.c, message{Type: "ended", Reason: reason, Winner: r.winner})
 			p.c.Close()
 		}
 	}
-	r.match.SetResults(map[string]any{"winner": r.winner, "coins": coins})
+	r.match.SetResults(map[string]any{"players": results})
 }
 
 // tick moves everyone toward where they are going, hands out the coin, and sends the state.

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { playMatch } from "./arena.mjs";
 
-await playMatch("TestArenaDevBrowser", "coins", [], async ({ page, event, ended, addPlayer }) => {
+await playMatch("TestArenaDevBrowser", "coins", ["--leaderboard", "wins:sum:match_wins"], async ({ page, event, ended, addPlayer }) => {
   const [ann, bob] = [await addPlayer("p1"), await addPlayer("p2")];
   await page.locator('tr[data-state="running"]').waitFor();
   // Two tabs are two players, not one twice.
@@ -27,8 +27,9 @@ await playMatch("TestArenaDevBrowser", "coins", [], async ({ page, event, ended,
   await ann.getByText("You won").waitFor();
   await bob.getByText("You lost").waitFor();
   await ann.getByText("Your wins: 1").waitFor(); // kept as her save
+  await bob.getByText(/^1\. Player .{4}: 1$/).waitFor(); // on the leaderboard of match wins
   assert.equal(await ended, 0, "arena dev's exit code");
   const { results, reason } = await event("ended");
   assert.equal(reason, "won");
-  assert.equal(Object.keys(results.coins).length, 2);
+  assert.deepEqual(results.players.map((p) => p.place).toSorted(), [1, 2]);
 });

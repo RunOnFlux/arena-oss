@@ -1,5 +1,5 @@
 // The page of the coins game: sign in, find a match, play it. sdk/ holds the Web SDK's files (docs/web-sdk.md).
-import { Auth, Matchmaking, Saves, join } from "./sdk/index.js";
+import { Auth, Leaderboards, Matchmaking, Saves, join } from "./sdk/index.js";
 
 const $ = (id) => document.getElementById(id);
 const field = $("field");
@@ -16,6 +16,7 @@ async function play() {
   $("again").hidden = true;
   try {
     const { playerId } = await auth.signIn();
+    showBest(playerId);
     const matchmaking = new Matchmaking({ api: game.api, token: () => auth.token() });
     const ticket = await matchmaking.createTicket(game.queue, [{ playerId }]);
     $("status").textContent = "Waiting for another player";
@@ -31,6 +32,7 @@ async function play() {
       if (m.type === "ended") {
         over = true;
         if (m.winner === playerId) keepWin(playerId);
+        setTimeout(() => showBest(playerId), 2000); // the match's result is counted a moment after its end
         finish(!m.winner ? `The race is over: ${m.reason}` : m.winner === playerId ? "You won" : "You lost");
       }
     };
@@ -62,6 +64,23 @@ async function keepWin(playerId) {
     }
   } catch (e) {
     console.warn("the win is not saved:", e.code ?? e.message); // such as a game without Player data
+  }
+}
+
+// Who won most: the leaderboard "wins", which FluxArena fills from the matches' results, so no page can fake it. A game
+// has it once you made it: in the console, or `arena dev --leaderboard wins:sum:match_wins`.
+async function showBest(playerId) {
+  const boards = new Leaderboards({ api: game.api, playerId, token: () => auth.token() });
+  try {
+    const { scores } = await boards.top("wins");
+    $("best").replaceChildren(...scores.slice(0, 10).map((s) => Object.assign(document.createElement("li"), { textContent: `${s.rank}. ${s.playerName}: ${s.score}` })));
+    $("named").hidden = false;
+    $("name").onchange = async () => {
+      await boards.setName($("name").value).catch((e) => ($("status").textContent = e.message));
+      showBest(playerId);
+    };
+  } catch (e) {
+    if (e.code !== "not_found") console.warn("no leaderboard:", e.code ?? e.message);
   }
 }
 
