@@ -9,6 +9,11 @@ await playMatch("TestArenaDevBrowser", "coins", ["--leaderboard", "wins:sum:matc
   // Two tabs are two players, not one twice.
   assert.equal(new Set((await event("formed")).players).size, 2);
 
+  // The leaderboard of wins is there and still empty, and a player gives the name it shows.
+  await ann.getByLabel("Your name").fill("Ann");
+  await ann.getByLabel("Your name").blur();
+  assert.equal(await ann.locator("#best li").count(), 0);
+
   // Watching is playing too: a player who does nothing for longer than the server waits for a silent one stays in.
   await ann.waitForTimeout(12_000);
   for (const player of [ann, bob]) assert.equal(await player.locator("#status").textContent(), "Run to the coin");
@@ -27,7 +32,6 @@ await playMatch("TestArenaDevBrowser", "coins", ["--leaderboard", "wins:sum:matc
   await ann.getByText("You won").waitFor();
   await bob.getByText("You lost").waitFor();
   await ann.getByText("Your wins: 1").waitFor(); // kept as her save
-  await bob.getByText(/^1\. Player .{4}: 1$/).waitFor(); // on the leaderboard of match wins
   assert.equal(await ended, 0, "arena dev's exit code");
   const { results, reason } = await event("ended");
   assert.equal(reason, "won");

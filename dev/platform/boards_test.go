@@ -147,6 +147,15 @@ func TestBoards(t *testing.T) {
 		}
 	}
 
+	if status, out, _ := b.call("POST", "/v1/leaderboards/laps/scores/"+ann.id, ann.token, `{"score":"49.5"}`); status != 200 || out["score"] != 49.5 {
+		t.Errorf("a number in quotes: %d %v", status, out)
+	}
+	for _, bad := range []string{`{"score":""}`, `{"score":"fast"}`, `{"score":true}`} {
+		if status, out, _ := b.call("POST", "/v1/leaderboards/laps/scores/"+ann.id, ann.token, bad); status != 400 || out["code"] != "invalid_argument" {
+			t.Errorf("%s: %d %v", bad, status, out)
+		}
+	}
+
 	name := func(n string) int {
 		status, _, _ := b.call("PATCH", "/v1/players/"+ann.id, ann.token, fmt.Sprintf(`{"displayName":%q}`, n))
 		return status

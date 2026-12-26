@@ -3,6 +3,7 @@ package platform
 import (
 	"cmp"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
@@ -396,7 +397,7 @@ func (p *Platform) boardScore(c caller, r *http.Request, _ []byte) (any, *refusa
 
 func (p *Platform) submitScore(c caller, r *http.Request, body []byte) (any, *refusal) {
 	var in struct {
-		Score *float64 `json:"score"`
+		Score *json.Number `json:"score"` // a number, or one in quotes, as the platform takes
 	}
 	if no := decode(body, &in); no != nil {
 		return nil, no
@@ -406,6 +407,10 @@ func (p *Platform) submitScore(c caller, r *http.Request, body []byte) (any, *re
 	}
 	if in.Score == nil {
 		return nil, invalid("score is required")
+	}
+	score, err := in.Score.Float64()
+	if err != nil && !math.IsInf(score, 0) {
+		return nil, invalid("the body does not fit the operation: score")
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -417,14 +422,14 @@ func (p *Platform) submitScore(c caller, r *http.Request, body []byte) (any, *re
 	switch {
 	case b.Source != "player":
 		return nil, refuse(http.StatusForbidden, "leaderboard_source", "this leaderboard takes scores from match results only")
-	case math.Abs(*in.Score) > maxScore:
+	case math.Abs(score) > maxScore:
 		return nil, outside
 	}
 	now := time.Now()
 	if no := p.saves.count(c.player, now); no != nil {
 		return nil, no
 	}
-	if !b.add(c.player, *in.Score, now) {
+	if !b.add(c.player, score, now) {
 		return nil, outside
 	}
 	return struct {
