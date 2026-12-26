@@ -40,7 +40,8 @@ A game that players open in a browser needs no web host of your own. Give the fo
 bin/arena deploy --web ./dist --project <prj_...> --client-key <ck_...> --queue <name>
 ```
 
-It uploads the game, publishes it on your staging link and prints the link. The page finds the API's address, the client key
+Your game needs **Web game hosting** switched on, once: in the console under **Web game**, or by your agent with
+`enable_module`. The command uploads the game, publishes it on your staging link and prints the link. The page finds the API's address, the client key
 and the queue in `/arena.json` on its own link, as [with `arena dev`](arena-dev.md), so the same files work on both.
 
 - **`--web-env production`** publishes on the production link. `none` only uploads.
