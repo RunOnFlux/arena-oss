@@ -73,6 +73,10 @@ type Options struct {
 	// each match.
 	PortsPerMatch int
 
+	// Quick waits for no match's end (arena plan P2.8 quick start D1): the ports, hello, the control API and one match
+	// confirmed are checked, in seconds. What needs a match played out is left to the whole suite.
+	Quick bool
+
 	// PortsWithin is how soon after starting every port must listen on 0.0.0.0 (default 60 s, item 1).
 	PortsWithin time.Duration
 	// HelloWithin is how long the suite waits for hello before running the game at level 0 (default 60 s).

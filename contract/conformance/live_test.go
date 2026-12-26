@@ -191,6 +191,38 @@ func TestLiveHarness(t *testing.T) {
 	})
 }
 
+// TestQuick (arena plan P2.8 quick start D1): the quick check passes a good game well before one match would end, still
+// fails a game that cannot be reached, played on or trusted, and says nothing of what only a match played out shows.
+func TestQuick(t *testing.T) {
+	long := func(o *Options, _ *mockgame.Config) { o.Quick, o.MatchLength, o.Matches = true, time.Hour, 5 }
+	for _, c := range []struct {
+		level, want int
+	}{{0, 0}, {1, 1}, {2, 1}} {
+		t.Run("level-"+strconv.Itoa(c.level), func(t *testing.T) {
+			t.Parallel()
+			r := runLive(t, c.level, "", "", long) // an hour's match: waiting for its end would run into the test's limit
+			if !r.Passed() || r.Level != c.want {
+				t.Errorf("level %d, passed %v, want level %d", r.Level, r.Passed(), c.want)
+			}
+		})
+	}
+	needPlay := []string{"SkipHeartbeats", "HeartbeatEvery", "IgnoreJoinVerdict", "IgnoreJoinVerdict/client", "NoReset", "IgnoreMaxDuration",
+		"NonZeroExit", "ExitOnAgentError", "IgnoreSeats"}
+	for name, c := range misbehaviours {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := runLive(t, c.level, c.misbehave, c.client, long)
+			want, level := c.items, -1
+			if slices.Contains(needPlay, name) {
+				want, level = nil, min(c.level, MaxLevel)
+			}
+			if failed := failedItems(r); !slices.Equal(failed, want) || r.Level != level {
+				t.Errorf("failed items %v, level %d; want items %v and level %d", failed, r.Level, want, level)
+			}
+		})
+	}
+}
+
 // helloAgent is an agent's game side that has seen n hellos; nothing else of it is used.
 type helloAgent struct {
 	mockagent.Driven

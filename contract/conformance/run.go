@@ -135,12 +135,18 @@ func (s *session) play(ctx context.Context) error {
 		}
 		s.logf("hello: level %d declared, %d accepted", s.report.Declared, s.report.Accepted)
 		if !s.checkHello(o) {
+			if s.o.Quick {
+				return s.quickLevel0(ctx)
+			}
 			return s.level0(ctx)
 		}
 	} else {
 		s.logf("no hello within %s: the game runs at level 0", s.o.HelloWithin)
 	}
 	if !said || s.report.Accepted == 0 {
+		if s.o.Quick {
+			return s.quickLevel0(ctx)
+		}
 		return s.level0(ctx)
 	}
 	return s.level1(ctx, o.Hellos[0].Body)
@@ -290,6 +296,22 @@ func (s *session) level0(ctx context.Context) error {
 	return nil
 }
 
+// quickLevel0 is the quick check of a level 0 game, whose ports answered: it runs still. What it does with a match, only a
+// match played out shows.
+func (s *session) quickLevel0(ctx context.Context) error {
+	const what = "a level 0 game runs and waits for its match"
+	st, err := s.h.Game(ctx)
+	if err != nil {
+		return err
+	}
+	if st.exited() {
+		s.add(9, "exit", what, s.how.Exit, Fail, "the game exited with code %d before a match", st.ExitCode)
+		return nil
+	}
+	s.add(9, "exit", what, s.how.Exit, Pass, "it runs")
+	return nil
+}
+
 // level1 is items 1 (control port), 2, 3, 4, 5 and 8 for a game that said hello, then item 10's advice.
 func (s *session) level1(ctx context.Context, h agentapi.Hello) error {
 	s.add(9, "agent", "the game reaches the agent at AGENT_URL", viaAgentAPI, Pass, "hello reached %s", s.agentURL)
@@ -335,6 +357,12 @@ func (s *session) level1(ctx context.Context, h agentapi.Hello) error {
 		s.add(3, "confirm", confirmWhat+s.o.ConfirmWithin.String(), viaAgentAPI, Pass, "confirmed after %s", round(at.Sub(m1.AllocatedAt)))
 	} else {
 		s.add(3, "confirm", confirmWhat+s.o.ConfirmWithin.String(), viaAgentAPI, Fail, "%s not confirmed within %s", m1.MatchId, s.o.ConfirmWithin)
+	}
+	if s.o.Quick { // the match is dropped with the restart that follows a check
+		if len(endpoints) > 0 {
+			return s.checkControl(ctx, h, port, endpoints)
+		}
+		return nil
 	}
 	if err := s.checkSeats(ctx, m1); err != nil {
 		return err

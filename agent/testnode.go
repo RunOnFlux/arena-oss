@@ -273,7 +273,7 @@ func (a *Agent) runSuite(ctx context.Context, sc *natsapi.SlotConfig) (*natsapi.
 	}
 	o := conformance.Options{Ports: checkPorts(sc), Matches: int(sc.GetMatchesPerServer()), PortsPerMatch: int(sc.GetPortsPerMatch()), PortsWithin: dur(c.GetPortsWithin()), HelloWithin: dur(c.GetHelloWithin()),
 		Heartbeat: dur(c.GetHeartbeat()), HeartbeatSlack: dur(c.GetHeartbeatSlack()), ConfirmWithin: dur(c.GetConfirmWithin()),
-		ControlWithin: dur(c.GetControlWithin()), MatchLength: dur(c.GetMatchLength()), ExitWithin: dur(c.GetExitWithin())}
+		ControlWithin: dur(c.GetControlWithin()), MatchLength: dur(c.GetMatchLength()), ExitWithin: dur(c.GetExitWithin()), Quick: c.GetQuick()}
 	if c.MinHeartbeats != nil {
 		o.MinHeartbeats = int(c.GetMinHeartbeats())
 	}

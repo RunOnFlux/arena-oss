@@ -59,6 +59,23 @@ func TestAgentTestNode(t *testing.T) {
 			t.Fatalf("%d reports after the agent's restart, want %d: a check runs once", got, before)
 		}
 	})
+	// The quick check (arena plan P2.8 quick start D1): its match, an hour long, is dropped with the game's restart, and the
+	// slot is Ready without it.
+	t.Run("quick", func(t *testing.T) {
+		t.Parallel()
+		n := newTestNode(t, mockgame.Misbehaviour{}, 0, func(n *node) {
+			n.sc.Check.Quick, n.sc.Check.MatchLength = true, durationpb.New(time.Hour)
+			n.sc.MatchesPerServer, n.matches = 2, 2
+		})
+		r := n.report(t, time.Minute)
+		if r.Level == nil || r.GetLevel() != 1 {
+			t.Fatalf("report %v, want level 1", prototext.Format(r))
+		}
+		n.waitReady(t, true)
+		if held := n.a.slot.State().GetMatches(); len(held) != 0 {
+			t.Errorf("the slot still holds %v", held)
+		}
+	})
 	t.Run("fail-never-ready", func(t *testing.T) {
 		t.Parallel()
 		n := newTestNode(t, mockgame.Misbehaviour{NoConfirm: true}, 0)

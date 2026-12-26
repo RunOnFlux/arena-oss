@@ -2466,7 +2466,10 @@ type TestCheck struct {
 	ExitWithin  *durationpb.Duration `protobuf:"bytes,11,opt,name=exit_within,json=exitWithin,proto3" json:"exit_within,omitempty"`
 	// The slot's app has the build's test client as a component beside the game (arena plan P2.2 Q1): the suite plays
 	// item 4 with it. False when the build has no test client.
-	TestClient    bool `protobuf:"varint,12,opt,name=test_client,json=testClient,proto3" json:"test_client,omitempty"`
+	TestClient bool `protobuf:"varint,12,opt,name=test_client,json=testClient,proto3" json:"test_client,omitempty"`
+	// The quick check (arena plan P2.8 quick start D1): the ports, hello, the control API and one match confirmed, and no
+	// match is waited out. An agent that does not know it runs the whole suite.
+	Quick         bool `protobuf:"varint,13,opt,name=quick,proto3" json:"quick,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2581,6 +2584,13 @@ func (x *TestCheck) GetExitWithin() *durationpb.Duration {
 func (x *TestCheck) GetTestClient() bool {
 	if x != nil {
 		return x.TestClient
+	}
+	return false
+}
+
+func (x *TestCheck) GetQuick() bool {
+	if x != nil {
+		return x.Quick
 	}
 	return false
 }
@@ -4297,7 +4307,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\fPROTOCOL_UDP\x10\x01\x12\x10\n" +
 	"\fPROTOCOL_TCP\x10\x02\x12\x11\n" +
 	"\rPROTOCOL_BOTH\x10\x03\x12\x0f\n" +
-	"\vPROTOCOL_WS\x10\x04\"\xb5\x05\n" +
+	"\vPROTOCOL_WS\x10\x04\"\xcb\x05\n" +
 	"\tTestCheck\x12\x19\n" +
 	"\bcheck_id\x18\x01 \x01(\tR\acheckId\x126\n" +
 	"\bdeadline\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\bdeadline\x12<\n" +
@@ -4313,7 +4323,8 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\vexit_within\x18\v \x01(\v2\x19.google.protobuf.DurationR\n" +
 	"exitWithin\x12\x1f\n" +
 	"\vtest_client\x18\f \x01(\bR\n" +
-	"testClientB\x11\n" +
+	"testClient\x12\x14\n" +
+	"\x05quick\x18\r \x01(\bR\x05quickB\x11\n" +
 	"\x0f_min_heartbeats\"\xa8\x05\n" +
 	"\vCheckReport\x12\x19\n" +
 	"\bcheck_id\x18\x01 \x01(\tR\acheckId\x12\x17\n" +
