@@ -9,6 +9,7 @@ package comms
 import (
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/rtp"
@@ -20,7 +21,26 @@ type Limits struct {
 	Players int           // connections in one match
 	Voices  int           // who may talk at once in one channel
 	Quiet   time.Duration // how long after a voice's last packet another may take its place
+
+	TextBytes int           // the longest message
+	Texts     int           // messages a player sends per TextWindow; 0 is no limit
+	TextEvery time.Duration // the window Texts counts in
+	TextQueue int           // bytes waiting for a player who reads slowly, past which their connection is closed
+	Filter    Filter
 }
+
+// Mode is who a player's voice or text reaches.
+type Mode string
+
+// The modes of voice and of text, each on its own.
+const (
+	Off  Mode = "off"
+	Team Mode = "team" // the player's own team; everyone, for a player without one
+	All  Mode = "all"
+)
+
+// Modes are a match's now: a game may change them while it is played.
+type Modes struct{ Voice, Text Mode }
 
 // Errors a join answers.
 var (
@@ -36,9 +56,13 @@ type Room struct {
 
 	mu     sync.RWMutex
 	closed bool
+	modes  Modes
 	peers  map[string]*peer
 	// voices are who talks, per channel (a team, or "" for everyone).
 	voices map[string][]voice
+	// sent counts a player's messages, over all their connections.
+	sent map[string]*window
+	last uint64 // the newest message's number
 }
 
 type voice struct {
@@ -47,9 +71,21 @@ type voice struct {
 }
 
 type peer struct {
-	id, channel string
-	pc          *webrtc.PeerConnection
-	out         []*slot
+	id, team string
+	pc       *webrtc.PeerConnection
+	out      []*slot
+	text     atomic.Pointer[webrtc.DataChannel] // set once it is open
+}
+
+// reaches is the channel p is on in a mode; false when there is none.
+func (m Mode) reaches(p *peer) (string, bool) {
+	switch m {
+	case Team:
+		return p.team, true
+	case All:
+		return "", true
+	}
+	return "", false
 }
 
 // slot is one voice a listener hears: a track whose numbers go on when the speaker behind it changes.
@@ -64,13 +100,13 @@ type slot struct {
 type shifted struct{ last, shift uint32 }
 
 // Join answers a player's offer, which has one audio line to send on and Limits.Voices to hear on. A second connection
-// of the player replaces the first.
-func (r *Room) Join(player, channel, offer string) (string, error) {
+// of the player replaces the first. Text takes a data channel named "chat" of the player's (text.go).
+func (r *Room) Join(player, team, offer string) (string, error) {
 	pc, err := r.api.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		return "", err
 	}
-	p := &peer{id: player, channel: channel, pc: pc}
+	p := &peer{id: player, team: team, pc: pc}
 	fail := func(err error) (string, error) { _ = pc.Close(); return "", err }
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offer}); err != nil {
 		return fail(err)
@@ -94,6 +130,7 @@ func (r *Room) Join(player, channel, offer string) (string, error) {
 			r.forward(p, pkt)
 		}
 	})
+	pc.OnDataChannel(func(d *webrtc.DataChannel) { r.chat(p, d) })
 	pc.OnConnectionStateChange(func(s webrtc.PeerConnectionState) {
 		if s == webrtc.PeerConnectionStateFailed || s == webrtc.PeerConnectionStateClosed {
 			r.drop(p)
@@ -129,30 +166,45 @@ func (r *Room) Join(player, channel, offer string) (string, error) {
 	return pc.LocalDescription().SDP, nil
 }
 
+// Set changes who hears and reads whom from now on.
+func (r *Room) Set(m Modes) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if m.Voice != r.modes.Voice {
+		clear(r.voices)
+	}
+	r.modes = m
+}
+
 // forward gives one packet of p's voice to everyone else in its channel.
 func (r *Room) forward(p *peer, pkt *rtp.Packet) {
 	r.mu.Lock()
-	n, ok := r.take(p)
+	mode := r.modes.Voice
+	channel, on := mode.reaches(p)
+	n, ok := 0, false
+	if on && r.peers[p.id] == p {
+		n, ok = r.take(p, channel)
+	}
 	r.mu.Unlock()
 	if !ok {
-		return // too many talk already
+		return // voice is off, or too many talk already
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for _, q := range r.peers {
-		if q != p && q.channel == p.channel {
+		if c, _ := mode.reaches(q); q != p && c == channel {
 			q.out[n].send(p, pkt)
 		}
 	}
 }
 
-// take finds the voice p talks on, or a free one. With r.mu held.
-func (r *Room) take(p *peer) (int, bool) {
+// take finds the voice p talks on in channel, or a free one. With r.mu held.
+func (r *Room) take(p *peer, channel string) (int, bool) {
 	now := r.now()
-	vs := r.voices[p.channel]
+	vs := r.voices[channel]
 	if vs == nil {
 		vs = make([]voice, r.limits.Voices)
-		r.voices[p.channel] = vs
+		r.voices[channel] = vs
 	}
 	free := -1
 	for i := range vs {
@@ -212,7 +264,7 @@ func (r *Room) Remove(player string) {
 	}
 }
 
-// Close ends the match's voice.
+// Close ends the match's voice and text.
 func (r *Room) Close() {
 	r.mu.Lock()
 	r.closed = true
@@ -246,6 +298,6 @@ func NewHost(port *Port, publicIP string) (*Host, error) {
 }
 
 // Room opens a match's.
-func (h *Host) Room(l Limits) *Room {
-	return &Room{api: h.api, limits: l, now: time.Now, peers: map[string]*peer{}, voices: map[string][]voice{}}
+func (h *Host) Room(l Limits, m Modes) *Room {
+	return &Room{api: h.api, limits: l, modes: m, now: time.Now, peers: map[string]*peer{}, voices: map[string][]voice{}, sent: map[string]*window{}}
 }

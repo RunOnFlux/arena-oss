@@ -2,6 +2,7 @@ package comms
 
 import (
 	"bytes"
+	"encoding/json"
 	"net"
 	"net/netip"
 	"sync"
@@ -41,6 +42,10 @@ type client struct {
 	heard map[byte]int
 	jumps int // numbers that went back or skipped far in one voice
 	delay time.Duration
+
+	chat *webrtc.DataChannel
+	open chan struct{} // the chat is
+	read chan heard
 }
 
 func join(t testing.TB, r *Room, voices int, player, channel string) (*client, error) {
@@ -69,7 +74,18 @@ func joinBy(t testing.TB, voices int, answer func(offer string) (string, error))
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pc.Close() })
-	c := &client{pc: pc, heard: map[byte]int{}}
+	c := &client{pc: pc, heard: map[byte]int{}, open: make(chan struct{}), read: make(chan heard, 100)}
+	if c.chat, err = pc.CreateDataChannel(textLabel, nil); err != nil {
+		t.Fatal(err)
+	}
+	c.chat.OnOpen(func() { close(c.open) })
+	c.chat.OnMessage(func(m webrtc.DataChannelMessage) {
+		var h heard
+		if err := json.Unmarshal(m.Data, &h); err != nil {
+			t.Error(err)
+		}
+		c.read <- h
+	})
 	c.mic, _ = webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus}, "mic", "player")
 	if _, err := pc.AddTransceiverFromTrack(c.mic); err != nil {
 		t.Fatal(err)
@@ -156,7 +172,7 @@ func (c *client) got(who byte) int { c.mu.Lock(); defer c.mu.Unlock(); return c.
 func TestRoom(t *testing.T) {
 	h, addr := rig(t)
 	l := Limits{Players: 5, Voices: 2, Quiet: 100 * time.Millisecond}
-	r := h.Room(l)
+	r := h.Room(l, Modes{Team, Team})
 	defer r.Close()
 	cs := map[string]*client{}
 	for _, p := range []string{"a1", "a2", "a3", "a4", "b1"} {

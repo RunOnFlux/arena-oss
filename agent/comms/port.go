@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -18,8 +19,9 @@ type Port struct {
 	conn  *net.UDPConn
 	other func(b []byte, from netip.AddrPort) // the beacon
 
+	// peers are the addresses WebRTC answered, with when one was last heard from (Unix ms).
 	mu    sync.RWMutex
-	peers map[netip.AddrPort]struct{}
+	peers map[netip.AddrPort]*atomic.Int64
 
 	in     chan datagram
 	closed chan struct{}
@@ -37,11 +39,14 @@ type datagram struct {
 const (
 	queued      = 512
 	datagramMax = 1500
+	// gone is how long an address is WebRTC's after its last datagram. A connection checks it is wanted every few seconds,
+	// so a longer silence is one that ended, and the address the beacon's again.
+	gone = 30 * time.Second
 )
 
 // NewPort shares conn; other gets what is not WebRTC's, and may use the bytes only until it returns.
 func NewPort(conn *net.UDPConn, other func(b []byte, from netip.AddrPort)) *Port {
-	return &Port{conn: conn, other: other, peers: map[netip.AddrPort]struct{}{}, in: make(chan datagram, queued), closed: make(chan struct{}),
+	return &Port{conn: conn, other: other, peers: map[netip.AddrPort]*atomic.Int64{}, in: make(chan datagram, queued), closed: make(chan struct{}),
 		pool: sync.Pool{New: func() any { b := make([]byte, datagramMax); return &b }}}
 }
 
@@ -72,20 +77,37 @@ func (p *Port) Serve() error {
 }
 
 func (p *Port) webrtc(b []byte, from netip.AddrPort) bool {
-	if len(b) >= 20 && b[0] < 4 && binary.BigEndian.Uint32(b[4:]) == stunCookie {
-		return true
-	}
+	now := time.Now().UnixMilli()
 	p.mu.RLock()
-	defer p.mu.RUnlock()
-	_, ok := p.peers[from]
-	return ok
+	heard := p.peers[from]
+	p.mu.RUnlock()
+	stun := len(b) >= 20 && b[0] < 4 && binary.BigEndian.Uint32(b[4:]) == stunCookie
+	if heard == nil || !stun && now-heard.Load() > gone.Milliseconds() {
+		return stun
+	}
+	heard.Store(now)
+	return true
 }
 
-// forget drops an address whose connection ended, so its datagrams are the beacon's again.
-func (p *Port) forget(a netip.AddrPort) {
+// know notes an address WebRTC answers, and forgets those long silent.
+func (p *Port) know(a netip.AddrPort) {
+	p.mu.RLock()
+	_, known := p.peers[a]
+	p.mu.RUnlock()
+	if known {
+		return
+	}
+	now := time.Now().UnixMilli()
+	heard := &atomic.Int64{}
+	heard.Store(now)
 	p.mu.Lock()
-	delete(p.peers, a)
-	p.mu.Unlock()
+	defer p.mu.Unlock()
+	for old, at := range p.peers {
+		if now-at.Load() > gone.Milliseconds() {
+			delete(p.peers, old)
+		}
+	}
+	p.peers[a] = heard
 }
 
 // ReadFrom, WriteTo and the rest make Port the net.PacketConn WebRTC runs on.
@@ -106,14 +128,7 @@ func (p *Port) WriteTo(b []byte, to net.Addr) (int, error) {
 		return 0, net.InvalidAddrError("not a UDP address")
 	}
 	ap := ua.AddrPort()
-	p.mu.RLock()
-	_, known := p.peers[ap]
-	p.mu.RUnlock()
-	if !known {
-		p.mu.Lock()
-		p.peers[ap] = struct{}{}
-		p.mu.Unlock()
-	}
+	p.know(ap)
 	return p.conn.WriteToUDPAddrPort(b, ap)
 }
 
