@@ -128,7 +128,7 @@ func ipcLeft(uid int) error {
 		for _, l := range lines[1:] {
 			for i, f := range strings.Fields(l) {
 				if i < len(cols) && (cols[i] == "uid" || cols[i] == "cuid") && f == strconv.Itoa(uid) {
-					return fmt.Errorf("System V %s left: %s", kind, strings.Join(strings.Fields(l), " "))
+					return fmt.Errorf("left in System V %s: %s", kind, strings.Join(strings.Fields(l), " "))
 				}
 			}
 		}
