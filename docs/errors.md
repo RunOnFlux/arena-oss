@@ -189,6 +189,20 @@ A ticket that ends without a match gives its `reason`:
 | `player_left_vote` | Someone left during the vote | The others are queued again by themselves |
 | `vote_lost` | The vote could not be read | The players are queued again by themselves |
 
+### Players' saves
+
+What each means for a game, and how to use saves: [web-sdk.md](web-sdk.md#saves).
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `version_conflict` | The save is not the version you named: another device wrote or deleted it since, or your own write arrived and its answer was lost | Read the save. Let the game or the player decide what to keep, then write with the version you read |
+| `saves_max_bytes` | The save is larger than the game may keep; `message` has both sizes | Save less, or split it over slots |
+| `saves_max_per_player` | Every slot this player may fill holds a save | Delete one, or write over one |
+| `saves_max_slots` | The player used too many different slot names, deleted saves included | Use the same few names again |
+| `writes_per_player` | This player's data was written too often in a minute | Save at a checkpoint or every half minute, not at every change |
+| `storage_max_bytes` | All players' data of the game together is at its limit. Reading and deleting still work | Delete saves nobody needs, or ask FluxArena to raise it |
+| `storage_full` | FluxArena takes no more player data for the moment (503). Reading and deleting still work | Keep the progress on the device and try again later |
+
 ### Logs
 
 | Code | Cause | Fix |

@@ -3,6 +3,13 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## Unreleased
+
+- **Web SDK, `Saves`**, new: a player's progress in named slots, with a version each, so two devices never overwrite one another
+  unseen ([guide](docs/web-sdk.md#saves), arena plan P2.4). The game needs Player data on.
+- **`arena dev`** keeps saves too, with the platform's answers and limits, until it ends.
+- **`examples/coins`:** its page keeps the player's wins. Its `sdk` folder has a sixth file, `saves.js`: copy it with the others.
+
 ## v0.12.0 (2026-12-26)
 
 Images: none new. **One default is new:** a player who sends more than 300 messages a second is disconnected, see below.

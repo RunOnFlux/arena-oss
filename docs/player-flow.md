@@ -17,8 +17,8 @@ with lowerCamel field names; enums are their names (`TICKET_STATE_SEARCHING`) an
 | Credential | Form | Where it lives | What it may do |
 | --- | --- | --- | --- |
 | Client key | `ck_...` | Shipped inside your client or page: it is not a secret | Sign players in, for one game and environment |
-| Player access token | a JWT | The client, for one player, until it expires (`accessTokenExpiresAt`) | Act as that player: queue, read and cancel its own tickets |
-| Server key | `sk_...` | Your own backend only, never a client | Act for any player of the game |
+| Player access token | a JWT | The client, for one player, until it expires (`accessTokenExpiresAt`) | Act as that player: queue, read and cancel its own tickets, read and write its own saves |
+| Server key | `sk_...` | Your own backend only, never a client | Act for any player of the game, their `server-` saves too |
 
 Credentials go only in the `Authorization` header, never in cookies.
 

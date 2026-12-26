@@ -1,5 +1,5 @@
 // The page of the coins game: sign in, find a match, play it. sdk/ holds the Web SDK's files (docs/web-sdk.md).
-import { Auth, Matchmaking, join } from "./sdk/index.js";
+import { Auth, Matchmaking, Saves, join } from "./sdk/index.js";
 
 const $ = (id) => document.getElementById(id);
 const field = $("field");
@@ -30,6 +30,7 @@ async function play() {
       if (m.type === "state") show(m, playerId);
       if (m.type === "ended") {
         over = true;
+        if (m.winner === playerId) keepWin(playerId);
         finish(!m.winner ? `The race is over: ${m.reason}` : m.winner === playerId ? "You won" : "You lost");
       }
     };
@@ -39,6 +40,28 @@ async function play() {
     };
   } catch (e) {
     finish(`${e.code ?? "error"}: ${e.message}`);
+  }
+}
+
+// The player's wins are a save the platform keeps (docs/web-sdk.md, Saves). Two devices may win at once: the one that
+// comes second is told version_conflict, reads the other's count and adds its win to that. A page can write any count it
+// likes, so this is for the player to see, and no ranking.
+async function keepWin(playerId) {
+  const saves = new Saves({ api: game.api, playerId, token: () => auth.token() });
+  try {
+    for (;;) {
+      const kept = await saves.get("wins");
+      const wins = (kept ? JSON.parse(kept.text()).wins : 0) + 1;
+      try {
+        await saves.put("wins", JSON.stringify({ wins }), { expectedVersion: kept?.version ?? 0 });
+        $("wins").textContent = `Your wins: ${wins}`;
+        return;
+      } catch (e) {
+        if (e.code !== "version_conflict") throw e;
+      }
+    }
+  } catch (e) {
+    console.warn("the win is not saved:", e.code ?? e.message); // such as a game without Player data
   }
 }
 

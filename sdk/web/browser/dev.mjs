@@ -26,6 +26,7 @@ await playMatch("TestArenaDevBrowser", "coins", [], async ({ page, event, ended,
   }
   await ann.getByText("You won").waitFor();
   await bob.getByText("You lost").waitFor();
+  await ann.getByText("Your wins: 1").waitFor(); // kept as her save
   assert.equal(await ended, 0, "arena dev's exit code");
   const { results, reason } = await event("ended");
   assert.equal(reason, "won");

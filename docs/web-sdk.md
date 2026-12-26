@@ -69,6 +69,69 @@ A `ConnectError` has a `code`:
 
 WebTransport needs a page on `https://` or `http://localhost`; elsewhere the SDK uses WebSocket.
 
+## Saves
+
+A player's progress, kept by FluxArena: up to 8 named slots of 256 KiB each, unless your game has other limits. The game needs
+**Player data** on, in the console. A save is any text or bytes.
+
+```ts compile
+import { ArenaError, Auth, Saves } from "@fluxarena/sdk";
+
+const api = "https://api.example.com";
+const auth = new Auth({ api, clientKey: "ck_..." });
+const { playerId } = await auth.signIn();
+const saves = new Saves({ api, playerId, token: () => auth.token() });
+
+const kept = await saves.get("progress"); // undefined: no save yet
+let progress = kept ? JSON.parse(kept.text()) : { level: 1 };
+let version = kept?.version ?? 0; // 0 writes only where there is no save
+
+export async function save() {
+  try {
+    ({ version } = await saves.put("progress", JSON.stringify(progress), { expectedVersion: version }));
+  } catch (e) {
+    if (!(e instanceof ArenaError) || e.code !== "version_conflict") throw e;
+    const other = await saves.get("progress"); // what another device saved meanwhile
+    const theirs = other ? JSON.parse(other.text()) : progress;
+    if (theirs.level > progress.level) progress = theirs; // your game's rule, or ask the player
+    version = other?.version ?? 0;
+    // Save again, now over that version.
+  }
+}
+```
+
+`saves.list()` has every slot without its content, and `saves.delete("progress", { expectedVersion: version })` deletes one.
+
+**Two devices.** Every write raises the save's `version`, and says which version it replaces. Of two devices that both read
+version 4, the first writes version 5 and the second gets `version_conflict`, with nothing lost: only your game knows how to put
+two states together. The same happens when a write arrived and its answer was lost; the save you read then is your own.
+`{ overwrite: true }` in place of `expectedVersion` writes over whatever is there. A deleted save's version goes on, so a device
+that was offline since cannot bring old progress back by mistake.
+
+**What a save can be trusted for.** The player's own device writes it, so a player can give themselves any level or any coins.
+Keep nothing there that is worth cheating for. A slot whose name starts with `server-`, such as `server-coins`, is written by
+your backend only, with a server key, and the player reads it. A game server cannot write saves, and must
+not be given the key: it runs on a machine you don't control. To keep what a match decided, have it tell your backend.
+
+**A guest's saves are as safe as their browser.** A guest is known by an ID this browser keeps. Who clears it, or plays on
+another device, is a new player with no saves, and the old ones cannot be reached again. Say so before a guest puts hours in.
+
+**How often.** Save at a checkpoint, or every half minute: at most 60 writes a minute are taken for a player
+(`writes_per_player`). Every limit has a code of its own, in [errors.md](errors.md#players-saves). Keep the progress on the
+device too, so nothing is lost while a write fails.
+
+The calls themselves, for a client in another language, are JSON with the content in base64:
+
+```http
+PUT <api>/v1/players/<playerId>/saves/progress
+Authorization: Bearer <access token>
+
+{"blob": "eyJsZXZlbCI6Mn0=", "expectedVersion": 1}
+```
+
+`GET` and `DELETE` have the same address, a deletion with `?expectedVersion=1` or `?overwrite=true`, and
+`GET <api>/v1/players/<playerId>/saves` lists them. Your backend makes the same calls with its server key, for any player.
+
 ## Netcode
 
 The browser's half of [`framework/netcode`](framework.md#netcode): draw a little in the past so late states don't show,
