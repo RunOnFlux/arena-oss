@@ -4,30 +4,32 @@ import (
 	"bytes"
 	"encoding/json"
 	"net"
-	"net/netip"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
+
+	"github.com/runonflux/arena-oss/agent/beacon"
 )
 
 // rig is one agent's port with a beacon that echoes, and its host.
 func rig(t testing.TB) (*Host, *net.UDPAddr) {
 	t.Helper()
-	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	b, err := beacon.Listen(":0", func() (int, int) { return 100, 100 }) // as the agent's: for IPv4 and IPv6
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := NewPort(c, func(b []byte, from netip.AddrPort) { _, _ = c.WriteToUDPAddrPort(b, from) })
+	c := b.Conn()
+	p := NewPort(c, b.Answer)
 	go func() { _ = p.Serve() }()
 	t.Cleanup(func() { _ = p.Close() })
 	h, err := NewHost(p, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return h, c.LocalAddr().(*net.UDPAddr)
+	return h, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: c.LocalAddr().(*net.UDPAddr).Port}
 }
 
 // client is a player: it talks on mic and counts whose voice it hears, told by the payload's first byte.

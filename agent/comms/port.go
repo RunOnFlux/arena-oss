@@ -2,6 +2,7 @@ package comms
 
 import (
 	"encoding/binary"
+	"errors"
 	"net"
 	"net/netip"
 	"sync"
@@ -56,13 +57,14 @@ func (p *Port) Serve() error {
 		b := p.pool.Get().(*[]byte)
 		n, from, err := p.conn.ReadFromUDPAddrPort(*b)
 		if err != nil {
-			select {
-			case <-p.closed:
+			p.pool.Put(b)
+			if errors.Is(err, net.ErrClosed) {
 				return nil
-			default:
-				return err
 			}
+			continue // one datagram's error, as an earlier reply's that could not be delivered
 		}
+		// A socket for both kinds of address names an IPv4 one as IPv6; WebRTC knows it by its own name.
+		from = netip.AddrPortFrom(from.Addr().Unmap(), from.Port())
 		if !p.webrtc((*b)[:n], from) {
 			p.other((*b)[:n], from)
 			p.pool.Put(b)
@@ -127,7 +129,7 @@ func (p *Port) WriteTo(b []byte, to net.Addr) (int, error) {
 	if !ok {
 		return 0, net.InvalidAddrError("not a UDP address")
 	}
-	ap := ua.AddrPort()
+	ap := netip.AddrPortFrom(ua.AddrPort().Addr().Unmap(), ua.AddrPort().Port())
 	p.know(ap)
 	return p.conn.WriteToUDPAddrPort(b, ap)
 }

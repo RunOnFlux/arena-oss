@@ -59,6 +59,18 @@ func Listen(addr string, limits Limits) (*Beacon, error) {
 // Addr is the socket's address.
 func (b *Beacon) Addr() net.Addr { return b.conn.LocalAddr() }
 
+// Conn is the beacon's socket, for one that reads it in Serve's place and gives Answer what is the beacon's (the match's
+// voice, on the same port: agent/comms).
+func (b *Beacon) Conn() *net.UDPConn { return b.conn }
+
+// Answer echoes one datagram, if it is a nonce and its source is within the limits.
+func (b *Beacon) Answer(p []byte, from netip.AddrPort) {
+	if len(p) < MinSize || len(p) > MaxSize || !b.allow(from.Addr().Unmap()) {
+		return
+	}
+	_, _ = b.conn.WriteToUDPAddrPort(p, from)
+}
+
 // Serve answers until ctx ends.
 func (b *Beacon) Serve(ctx context.Context) error {
 	go func() {
@@ -74,10 +86,7 @@ func (b *Beacon) Serve(ctx context.Context) error {
 			}
 			continue
 		}
-		if n < MinSize || n > MaxSize || !b.allow(from.Addr().Unmap()) {
-			continue
-		}
-		_, _ = b.conn.WriteToUDPAddrPort(buf[:n], from)
+		b.Answer(buf[:n], from)
 	}
 }
 
