@@ -5,6 +5,7 @@
 // builds a Go server package for Flux (linux/amd64, no cgo) and packs it into a code bundle (arena plan P2.8 T12; build.go).
 //
 //	arena deploy --upload <bundle or folder> --project <prj_...> [--api <url>] [build settings] [--wait] [--json]
+//	arena deploy --web <folder or .zip> --project <prj_...> [--api <url>] [--web-env staging|production|none] [--json]
 //
 // uploads a code bundle (a folder is built first) through the public API and adds it as a code build, as the
 // member or AI agent whose token is in ARENA_TOKEN (arena plan P2.8 T13; deploy.go).

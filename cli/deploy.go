@@ -37,6 +37,8 @@ const deployUsage = "usage: arena deploy --upload <bundle or Go package folder> 
 	"                    [--max-match <duration>] [--between-matches exit|reset] [--readiness probe|api] [--env KEY=VALUE]...\n" +
 	"                    [--settings-from <environment>] [--framework <go/x.y.z|none>] [--parallel n] [--wait [--wait-timeout <duration>]] [--json]\n" +
 	"       arena deploy --upload <bundle or Go package folder> --upload-only --project <prj_...> [--api <url>] [--json]\n" +
+	"       arena deploy --web <folder or .zip of the browser game> --project <prj_...> [--api <url>] [--web-env staging|production|none]\n" +
+	"                    [--client-key <ck_...>] [--queue <name>] [--json]\n" +
 	"  ARENA_TOKEN: a member's session or an AI agent's token; ARENA_API: the API's address, as --api"
 
 // The upload's own behaviour, not the platform's tunables (those are artifacts' settings, read on the server).
@@ -308,15 +310,12 @@ func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 		return o, errors.New("--upload is required (--image and --git come with their milestones)")
 	case o.project == "":
 		return o, errors.New("--project is required")
-	case o.api == "":
-		return o, errors.New("--api (or ARENA_API) is required")
 	case o.parallel < 1:
 		return o, errors.New("--parallel is at least 1")
 	}
-	if u, err := url.Parse(o.api); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return o, fmt.Errorf("--api %q is not an http(s) address", o.api)
+	if err := o.address(); err != nil {
+		return o, err
 	}
-	o.api = strings.TrimRight(o.api, "/")
 	s := map[string]any{}
 	if len(ports) > 0 {
 		s["ports"] = ports
@@ -374,6 +373,9 @@ func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 }
 
 func runDeploy(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if isWeb(args) {
+		return runWeb(ctx, args, stdout, stderr)
+	}
 	o, err := parseDeploy(args, stderr)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "arena deploy: %v\n%s\n", err, deployUsage)
@@ -572,13 +574,14 @@ func uploadBundle(ctx context.Context, c *client, o deployOptions, b []byte, sha
 	return done.CodeVersion.CodeVersionID, nil
 }
 
-// sendParts sends every part not yet received, parallel at a time, and answers the errors of those that failed.
+// sendParts sends every part not yet received, parallel at a time, marks those that arrived as received, and answers the
+// errors of the others.
 func sendParts(ctx context.Context, c *client, parallel int, b []byte, parts []uploadPart) []error {
 	var mu sync.Mutex
 	var failed []error
 	sem := make(chan struct{}, parallel)
 	var wg sync.WaitGroup
-	for _, p := range parts {
+	for i, p := range parts {
 		if p.Received {
 			continue
 		}
@@ -597,7 +600,9 @@ func sendParts(ctx context.Context, c *client, parallel int, b []byte, parts []u
 				mu.Lock()
 				failed = append(failed, fmt.Errorf("part %d: %w", p.Index, err))
 				mu.Unlock()
+				return
 			}
+			parts[i].Received = true
 		}()
 	}
 	wg.Wait()

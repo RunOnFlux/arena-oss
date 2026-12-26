@@ -19,6 +19,8 @@ ahead, and it is not lent.
 - **Web SDK, `Leaderboards`**, new: the best players and one's own rank, a name to show, and the matches a player finished
   ([guide](docs/web-sdk.md#leaderboards)). Matches fill them when their results have the
   [form FluxArena reads](docs/game-server.md#results): change what your game gives `End` or `SetResults` to it.
+- **`arena deploy --web <folder>`**, new: uploads your browser game and publishes it on a link of its own
+  ([guide](docs/deploy.md#your-browser-game)).
 - **`arena dev --leaderboard <name>`** plays with leaderboards, and its log says when a match's results count on none.
 - **The examples** send their results in that form. If something of yours reads `winner`, `coins` or `scores` of a match's
   results, it finds them under `players` now, and those of `examples/planes` under `data`.

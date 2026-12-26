@@ -31,6 +31,25 @@ bin/arena deploy --upload ./my-server --project <prj_...>
 `--upload-only` uploads the code, prints its code version's ID (`cv_...`) and adds no build, for one you or your agent add
 with settings of their own. `--wait` follows the build's check, which starts with its first release.
 
+## Your browser game
+
+A game that players open in a browser needs no web host of your own. Give the folder it is built into, the one with
+`index.html`, or a ZIP of it:
+
+```sh
+bin/arena deploy --web ./dist --project <prj_...> --client-key <ck_...> --queue <name>
+```
+
+It uploads the game, publishes it on your staging link and prints the link. The page finds the API's address, the client key
+and the queue in `/arena.json` on its own link, as [with `arena dev`](arena-dev.md), so the same files work on both.
+
+- **`--web-env production`** publishes on the production link. `none` only uploads.
+- **The links never change.** A new version shows the next time a player loads the page.
+- **Each game has an address of its own**, so no other game's page can read what yours stores in the browser.
+- **Left out:** files and folders whose name starts with a dot, such as `.env` and `.git`. A link to another file is refused.
+- **`--client-key` and `--queue`** are kept from the last time when you leave them out. Never put a server key (`sk_...`) in
+  the game's files: every player can read them.
+
 ## The image
 
 For a server you send as an image.
