@@ -31,9 +31,17 @@ type said struct {
 // idMax is the longest ID a player gives a message.
 const idMax = 64
 
+// The kinds of what a player gets on the channel.
+const (
+	typeMessage = "message"
+	typeRefused = "refused" // the sender alone
+	typeSpeaker = "speaker" // from now on the audio line named voice carries from's voice
+	typeRenew   = "renew"   // the voices' keys changed: renew the pass now
+)
+
 // heard is what the players of the channel get, the sender too.
 type heard struct {
-	Type string `json:"type"` // message, or refused, which only the sender gets
+	Type string `json:"type"`
 	// ID is the sender's own, for the sender alone.
 	ID   string    `json:"id,omitempty"`
 	Seq  uint64    `json:"seq,omitempty"`
@@ -42,6 +50,8 @@ type heard struct {
 	Team bool      `json:"team,omitempty"` // only the sender's team reads it
 	At   time.Time `json:"at,omitzero"`
 	Why  string    `json:"why,omitempty"`
+	// Voice is the audio line (its mid) of a speaker.
+	Voice string `json:"voice,omitempty"`
 }
 
 // window counts what one player sent since start.
@@ -55,7 +65,7 @@ func (r *Room) chat(p *peer, d *webrtc.DataChannel) {
 		_ = d.Close()
 		return
 	}
-	d.OnOpen(func() { p.text.Store(d) })
+	d.OnOpen(func() { p.text.Store(d); r.greet(p) })
 	d.OnMessage(func(m webrtc.DataChannelMessage) { r.say(p, m.Data) })
 }
 
@@ -66,7 +76,7 @@ func (r *Room) say(p *peer, b []byte) {
 	if bad {
 		in.ID = ""
 	}
-	out := heard{Type: "message", From: p.id, Text: in.Text}
+	out := heard{Type: typeMessage, From: p.id, Text: in.Text}
 	r.mu.Lock()
 	mode := r.modes.Text
 	channel, on := mode.reaches(p)
@@ -100,7 +110,7 @@ func (r *Room) say(p *peer, b []byte) {
 			}
 		}
 	} else {
-		out = heard{Type: "refused", Why: why}
+		out = heard{Type: typeRefused, Why: why}
 	}
 	// Sent under the lock, so that everyone reads the messages in the order of their numbers.
 	for _, q := range to {

@@ -42,7 +42,8 @@ type client struct {
 
 	mu    sync.Mutex
 	heard map[byte]int
-	jumps int // numbers that went back or skipped far in one voice
+	on    map[byte]string // the audio line each was last heard on
+	jumps int             // numbers that went back or skipped far in one voice
 	delay time.Duration
 
 	chat *webrtc.DataChannel
@@ -76,7 +77,7 @@ func joinBy(t testing.TB, voices int, answer func(offer string) (string, error))
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pc.Close() })
-	c := &client{pc: pc, heard: map[byte]int{}, open: make(chan struct{}), read: make(chan heard, 100)}
+	c := &client{pc: pc, heard: map[byte]int{}, on: map[byte]string{}, open: make(chan struct{}), read: make(chan heard, 100)}
 	if c.chat, err = pc.CreateDataChannel(textLabel, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +98,13 @@ func joinBy(t testing.TB, voices int, answer func(offer string) (string, error))
 			t.Fatal(err)
 		}
 	}
-	pc.OnTrack(func(tr *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+	pc.OnTrack(func(tr *webrtc.TrackRemote, rc *webrtc.RTPReceiver) {
+		mid := ""
+		for _, x := range pc.GetTransceivers() {
+			if x.Receiver() == rc {
+				mid = x.Mid()
+			}
+		}
 		var last uint16
 		for first := true; ; first = false {
 			pkt, _, err := tr.ReadRTP()
@@ -107,6 +114,7 @@ func joinBy(t testing.TB, voices int, answer func(offer string) (string, error))
 			c.mu.Lock()
 			if len(pkt.Payload) > 9 {
 				c.heard[pkt.Payload[0]]++
+				c.on[pkt.Payload[0]] = mid
 				var at time.Time
 				if at.UnmarshalBinary(pkt.Payload[1:16]) == nil {
 					c.delay = max(c.delay, time.Since(at))
@@ -173,7 +181,7 @@ func (c *client) got(who byte) int { c.mu.Lock(); defer c.mu.Unlock(); return c.
 
 func TestRoom(t *testing.T) {
 	h, addr := rig(t)
-	l := Limits{Players: 5, Voices: 2, Quiet: 100 * time.Millisecond}
+	l := Limits{Players: 5, Voices: 2, Quiet: 100 * time.Millisecond, TextQueue: 1 << 16}
 	r := h.Room(l, Modes{Team, Team})
 	defer r.Close()
 	cs := map[string]*client{}
@@ -196,6 +204,35 @@ func TestRoom(t *testing.T) {
 		}
 		if n := cs["b1"].got(1) + cs["a1"].got(1); n != 0 {
 			t.Errorf("the other team or the speaker heard %d", n)
+		}
+	})
+	whole := t // whose end closes a client, not a part's
+	// speaker is the next a player is told of; whose, and on which line.
+	speaker := func(t *testing.T, c *client, from string, who byte) {
+		t.Helper()
+		g := c.next(5 * time.Second)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if g.Type != typeSpeaker || g.From != from || g.Voice == "" || (c.on[who] != "" && g.Voice != c.on[who]) {
+			t.Errorf("told of %+v, want %s on %q", g, from, c.on[who])
+		}
+	}
+	t.Run("who speaks", func(t *testing.T) {
+		speaker(t, cs["a2"], "a1", 1)
+		again, err := join(whole, r, l.Voices, "a3", "a") // a1's voice is still a1's
+		if err != nil {
+			t.Fatal(err)
+		}
+		cs["a3"] = again
+		speaker(t, again, "a1", 0)
+		if g := cs["b1"].next(200 * time.Millisecond); g != (heard{}) {
+			t.Errorf("the other team is told %+v", g)
+		}
+		r.Rekey()
+		for _, p := range []string{"a2", "b1"} {
+			if g := cs[p].next(5 * time.Second); g != (heard{Type: typeRenew}) {
+				t.Errorf("%s is told %+v, want to renew", p, g)
+			}
 		}
 	})
 	t.Run("one voice after another", func(t *testing.T) { // each takes a free voice, and the numbers go on

@@ -91,6 +91,7 @@ func (m Mode) reaches(p *peer) (string, bool) {
 
 // slot is one voice a listener hears: a track whose numbers go on when the speaker behind it changes.
 type slot struct {
+	mid     string // the audio line's, which the player's browser knows the voice by
 	mu      sync.Mutex
 	track   *webrtc.TrackLocalStaticRTP
 	from    *peer // a connection, not a player: one that joins again counts anew
@@ -147,6 +148,13 @@ func (r *Room) Join(player, team, offer string, pass time.Duration) (string, err
 		return fail(err)
 	}
 	<-gathered // host candidates only: at once
+	for _, tr := range pc.GetTransceivers() {
+		for _, o := range p.out {
+			if s := tr.Sender(); s != nil && s.Track() == o.track {
+				o.mid = tr.Mid()
+			}
+		}
+	}
 
 	r.mu.Lock()
 	old := r.peers[player]
@@ -188,7 +196,14 @@ func (r *Room) forward(p *peer, pkt *rtp.Packet) {
 	channel, on := mode.reaches(p)
 	n, ok := 0, false
 	if on && r.peers[p.id] == p {
-		n, ok = r.take(p, channel)
+		fresh := false
+		if n, fresh, ok = r.take(p, channel); fresh {
+			for _, q := range r.peers {
+				if c, _ := mode.reaches(q); q != p && c == channel {
+					r.write(q, heard{Type: typeSpeaker, From: p.id, Voice: q.out[n].mid})
+				}
+			}
+		}
 	}
 	r.mu.Unlock()
 	if !ok {
@@ -203,8 +218,8 @@ func (r *Room) forward(p *peer, pkt *rtp.Packet) {
 	}
 }
 
-// take finds the voice p talks on in channel, or a free one. With r.mu held.
-func (r *Room) take(p *peer, channel string) (int, bool) {
+// take finds the voice p talks on in channel, or a free one, which is fresh. With r.mu held.
+func (r *Room) take(p *peer, channel string) (n int, fresh, ok bool) {
 	now := r.now()
 	vs := r.voices[channel]
 	if vs == nil {
@@ -215,17 +230,17 @@ func (r *Room) take(p *peer, channel string) (int, bool) {
 	for i := range vs {
 		if vs[i].player == p.id {
 			vs[i].heard = now
-			return i, true
+			return i, false, true
 		}
 		if free < 0 && now.Sub(vs[i].heard) > r.limits.Quiet {
 			free = i
 		}
 	}
 	if free < 0 {
-		return 0, false
+		return 0, false, false
 	}
 	vs[free] = voice{p.id, now}
-	return free, true
+	return free, true, true
 }
 
 // frame is 20 ms of Opus in its 48 kHz clock: the step left between two speakers.
@@ -286,6 +301,30 @@ func (r *Room) Remove(player string) {
 func (r *Room) cut(p *peer) {
 	r.drop(p)
 	_ = p.pc.Close()
+}
+
+// Rekey tells every player to renew: the voices' keys changed.
+func (r *Room) Rekey() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, q := range r.peers {
+		r.write(q, heard{Type: typeRenew})
+	}
+}
+
+// greet tells a player whose channel just opened who has the voices now.
+func (r *Room) greet(p *peer) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c, on := r.modes.Voice.reaches(p)
+	if !on || r.peers[p.id] != p {
+		return
+	}
+	for n, v := range r.voices[c] {
+		if v.player != "" && v.player != p.id {
+			r.write(p, heard{Type: typeSpeaker, From: v.player, Voice: p.out[n].mid})
+		}
+	}
 }
 
 // Modes are the room's now.

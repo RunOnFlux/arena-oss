@@ -49,6 +49,9 @@ func TestText(t *testing.T) {
 	want := func(t *testing.T, who string, w heard) {
 		t.Helper()
 		g := cs[who].next(soon)
+		for g.Type == typeSpeaker {
+			g = cs[who].next(soon)
+		}
 		if g.Type == "message" && time.Since(g.At) > time.Minute {
 			t.Errorf("%s got a message of %v", who, g.At)
 		}
@@ -59,7 +62,7 @@ func TestText(t *testing.T) {
 	}
 	none := func(t *testing.T, who string) {
 		t.Helper()
-		if g := cs[who].next(never); g != (heard{}) {
+		if g := cs[who].next(never); g != (heard{}) && g.Type != typeSpeaker {
 			t.Errorf("%s got %+v, want nothing", who, g)
 		}
 	}

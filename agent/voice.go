@@ -150,6 +150,10 @@ func (a *Agent) commsReply(req *natsapi.CommsRequest) *natsapi.CommsReply {
 			r.Set(modesOf(do.Modes))
 		}
 		return &natsapi.CommsReply{Modes: do.Modes}
+	case *natsapi.CommsRequest_Rekey_:
+		if r != nil {
+			r.Rekey()
+		}
 	default:
 		return refused(gameapi.BadRequest)
 	}
