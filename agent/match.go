@@ -219,7 +219,9 @@ func (a *Agent) configure(ctx context.Context, nc *nats.Conn) {
 			}
 		}
 		wait := a.cfg.RetryWait
-		if err != nil {
+		if errors.Is(err, errCleaning) {
+			a.cfg.Log.Info("slot config waits", "for", err) // every move between games passes here: nothing is wrong
+		} else if err != nil {
 			a.cfg.Log.Warn("slot config", "err", err)
 		} else {
 			version = sc.GetVersion()
