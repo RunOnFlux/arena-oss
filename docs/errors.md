@@ -189,6 +189,44 @@ A ticket that ends without a match gives its `reason`:
 | `player_left_vote` | Someone left during the vote | The others are queued again by themselves |
 | `vote_lost` | The vote could not be read | The players are queued again by themselves |
 
+### Chat and the live connection
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `chat_message_max_bytes` | The message is longer than the game allows; `message` says how long it may be | Shorten it |
+| `chat_message_refused` | The game's word filter refuses the message | Let the player write it another way |
+| `chat_messages_per_day` | The game's channels took as many messages today (UTC) as they may | Ask us for more, if that is what your game needs |
+| `chat_channel_max_members` | The channel has as many players as it may | Make another channel |
+| `chat_player_max_channels` | The player is in as many channels as they may | Leave one first |
+| `upgrade_required` | `/v1/realtime` was called as an ordinary request | Open it as a WebSocket |
+
+### Leaderboards
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `score_out_of_bounds` | The score is under the least or over the most the leaderboard takes | Send a score within its bounds, or change them |
+| `leaderboard_source` | The leaderboard takes its scores from elsewhere: from match results, from the studio's server, or from the players themselves | Send the score the way the leaderboard is set up for, or change its source |
+| `leaderboards_max_per_environment` | The environment has as many leaderboards as it may | Delete one you do not use |
+
+### Lobbies
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `lobby_full` | Every seat is taken | Join another lobby, or wait until someone leaves |
+| `lobby_closed` | The lobby has ended: it was closed, or everyone left | Open or join another |
+| `lobby_starting` | The lobby is getting its server just now, and does not change meanwhile | Try again in a moment |
+| `lobby_no_seat` | The player has no seat in the lobby, or did not confirm it in time | Join it again |
+| `lobby_empty` | Nobody has a confirmed seat, so there is no match to start | Let the players join and confirm, then start |
+| `lobby_not_invited` | The lobby is private and the player was not invited | Its owner invites them |
+| `lobby_not_private` | An invite to a lobby that anyone may join | Give the player the lobby's ID, and its password if it has one |
+| `lobby_password_wrong` | The lobby has a password, and it was missing or wrong | Ask the player for it again |
+| `lobby_password_tries` | Too many wrong passwords for this lobby | Wait, then try again |
+| `lobby_invites_max` | The lobby has invited as many players as it may; `message` says how many | Open a lobby without invites, with a password |
+| `lobby_own_hosts` | The game runs its matches on its own servers, which lobbies cannot start | Use queues for that game, or run its servers with us |
+| `lobby_start_interrupted` | The start stopped before a server was found | Start again: no match was made |
+| `lobbies_max_per_player` | The player has a seat in as many lobbies as they may | Leave one first |
+| `lobbies_max_per_project` | The game has as many lobbies open as it may; `message` says how many | Close the ones nobody uses |
+
 ### Players' saves
 
 What each means for a game, and how to use saves: [web-sdk.md](web-sdk.md#saves).

@@ -3,6 +3,13 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## v0.13.1 (2026-12-26)
+
+Images: none new. No code changed.
+
+- **[Error codes](docs/errors.md)**: the ones of lobbies, chat and leaderboards, which are on their way to the platform, each with its cause
+  and fix.
+
 ## v0.13.0 (2026-12-26)
 
 Images: none new.
