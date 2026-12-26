@@ -41,8 +41,11 @@ func TestDevFlags(t *testing.T) {
 	}
 }
 
-// The sample game with two bots, from its folder to a result, as an agent that has no browser runs it.
-func TestDevPlaysCoins(t *testing.T) {
+// The sample games with two bots, from their folder to a result, as an agent that has no browser runs them.
+func TestDevPlaysCoins(t *testing.T)  { playsWithBots(t, "../examples/coins") }
+func TestDevPlaysPlanes(t *testing.T) { playsWithBots(t, "../examples/planes") }
+
+func playsWithBots(t *testing.T, game string) {
 	builds, _, err := goCmd(t.Context(), ".", "0", "env", "GOCACHE") // what was compiled stays where it is
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +53,7 @@ func TestDevPlaysCoins(t *testing.T) {
 	t.Setenv("GOCACHE", strings.TrimSpace(string(builds)))
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	var out bytes.Buffer
-	code := run(t.Context(), []string{"dev", "../examples/coins", "--port", "0", "--json", "--exit-after", "1", "--timeout", "3m", "--bots", "2",
+	code := run(t.Context(), []string{"dev", game, "--port", "0", "--json", "--exit-after", "1", "--timeout", "3m", "--bots", "2",
 		"--bot-cmd", "go run ./bot"}, &out, t.Output())
 	if code != 0 {
 		t.Errorf("exit code %d", code)

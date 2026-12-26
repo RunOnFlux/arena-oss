@@ -48,7 +48,7 @@ gen: ## Generate from contract/openapi: JSON Schemas, the Go client and server, 
 	$(KIOTA) -d contract/openapi/control.yaml -o contract/csharp/Generated/Control -c ControlClient -n FluxArena.Contract.Control >/dev/null
 	cd sdk/web && npm ci --no-audit --no-fund --silent && npm run -s build
 	mkdir -p examples/web-game/web/sdk && cp sdk/web/dist/src/{matchmaking,auth,net}.js examples/web-game/web/sdk/
-	mkdir -p examples/coins/page/sdk && cp sdk/web/dist/src/{index,matchmaking,auth,net,netcode}.js examples/coins/page/sdk/
+	for game in coins planes; do mkdir -p examples/$$game/page/sdk && cp sdk/web/dist/src/{index,matchmaking,auth,net,netcode}.js examples/$$game/page/sdk/ || exit 1; done
 
 gen-check: gen ## Fail if make gen changes any file
 	@if [[ -n "$$(git status --porcelain)" ]]; then git status --short; echo "gen-check: make gen changed files; commit them"; exit 1; fi
@@ -72,12 +72,12 @@ test: ## Unit and conformance tests (MOD= for one component, sdk/web for the Web
 e2e: ## Nothing to do: flow tests live in arena
 	@echo "e2e: flow tests live in arena (test/e2e)"
 
-ui: ## The Web SDK and arena dev in real Chromium (arena plans P2.5 T05, P2.5-arena-dev T4): SKIPPED where Playwright's pinned Chromium is not installed
+ui: ## The Web SDK and arena dev in real Chromium (arena plans P2.5 T05, P2.5-arena-dev T4, P2.5-game-parts T4): SKIPPED where Playwright's pinned Chromium is not installed
 	@cd sdk/web && npm ci --no-audit --no-fund --silent && npm run -s build
 	@mkdir -p bin && go build -o bin/web-sdk-browser ./sdk/web/browser && go build -o bin/arena ./cli
 	@if ! node -e 'process.exit(require("fs").existsSync(require("./sdk/web/node_modules/playwright-core").chromium.executablePath()) ? 0 : 1)'; then \
 	  echo "ui: SKIPPED: no Chromium (npx playwright-core install chromium, in sdk/web)"; \
-	else SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/run.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev.mjs; fi
+	else SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/run.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/planes.mjs; fi
 
 ui-visual: ## Nothing to do: no UI in arena-oss
 	@echo "ui-visual: no UI in arena-oss"
