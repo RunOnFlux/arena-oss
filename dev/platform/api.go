@@ -62,20 +62,25 @@ type caller struct{ player string }
 // operation is one call of the API.
 type operation struct {
 	takes []credential
-	body  bool // it reads a body; the others take none
+	body  bool     // it reads a body; the others take none
+	query []string // the query parameters it reads; none for the others
 	run   func(c caller, r *http.Request, body []byte) (any, *refusal)
 }
 
 func (p *Platform) routes() {
 	p.mux = http.NewServeMux()
 	for pattern, op := range map[string]operation{
-		"POST /v1/auth/players/anonymous":               {[]credential{clientKey}, true, p.signIn},
-		"POST /v1/auth/players/refresh":                 {[]credential{clientKey}, true, p.refresh},
-		"GET /v1/matchmaking/queues/{queue}/options":    {[]credential{clientKey, player}, false, p.queueOptions},
-		"POST /v1/matchmaking/tickets":                  {[]credential{player}, true, p.createTicket},
-		"GET /v1/matchmaking/tickets/{ticketId}":        {[]credential{player}, false, p.getTicket},
-		"DELETE /v1/matchmaking/tickets/{ticketId}":     {[]credential{player}, false, p.cancelTicket},
-		"POST /v1/matchmaking/tickets/{ticketId}/votes": {[]credential{player}, true, p.vote},
+		"POST /v1/auth/players/anonymous":               {[]credential{clientKey}, true, nil, p.signIn},
+		"POST /v1/auth/players/refresh":                 {[]credential{clientKey}, true, nil, p.refresh},
+		"GET /v1/matchmaking/queues/{queue}/options":    {[]credential{clientKey, player}, false, nil, p.queueOptions},
+		"POST /v1/matchmaking/tickets":                  {[]credential{player}, true, nil, p.createTicket},
+		"GET /v1/matchmaking/tickets/{ticketId}":        {[]credential{player}, false, nil, p.getTicket},
+		"DELETE /v1/matchmaking/tickets/{ticketId}":     {[]credential{player}, false, nil, p.cancelTicket},
+		"POST /v1/matchmaking/tickets/{ticketId}/votes": {[]credential{player}, true, nil, p.vote},
+		"GET /v1/players/{playerId}/saves":              {[]credential{player}, false, nil, p.listSaves},
+		"GET /v1/players/{playerId}/saves/{slot}":       {[]credential{player}, false, nil, p.getSave},
+		"PUT /v1/players/{playerId}/saves/{slot}":       {[]credential{player}, true, nil, p.putSave},
+		"DELETE /v1/players/{playerId}/saves/{slot}":    {[]credential{player}, false, []string{"expectedVersion", "overwrite"}, p.deleteSave},
 	} {
 		p.mux.Handle(pattern, p.serve(op))
 	}
@@ -111,7 +116,7 @@ func (p *Platform) Handler() http.Handler {
 // preflight answers a browser that asks whether a page may make a call.
 func (p *Platform) preflight(w http.ResponseWriter, r *http.Request) {
 	var may []string
-	for _, m := range []string{http.MethodDelete, http.MethodGet, http.MethodPost} {
+	for _, m := range []string{http.MethodDelete, http.MethodGet, http.MethodPost, http.MethodPut} {
 		probe := r.Clone(r.Context())
 		probe.Method = m
 		if _, pattern := p.mux.Handler(probe); pattern != "" {
@@ -150,8 +155,10 @@ func (p *Platform) serve(op operation) http.Handler {
 			no = invalid("the body could not be read")
 		case !op.body && len(body) > 0:
 			no = invalid("this operation takes no body")
-		case len(query) > 0:
+		case len(query) > 0 && op.query == nil:
 			no = invalid("this operation takes no query parameters")
+		default:
+			no = one(query, op.query)
 		}
 		if no != nil {
 			answer(w, 0, nil, no)

@@ -6,7 +6,8 @@
 // What it does not play, it refuses with a message that says to use staging (D3): parties, votes, teams, ratings, server
 // keys, and every call of the API that is not a game client's. Of what the platform answers it leaves out a ticket's team
 // and vote, a queue's options (its list is always empty) and an assignment's nextCertSha256, connectToken and extra. A
-// match's config, as the game reads it, has no policy but late join and rejoin.
+// match's config, as the game reads it, has no policy but late join and rejoin. Players' saves are kept until it ends, under
+// the limits a game starts with.
 package platform
 
 import (
@@ -107,6 +108,7 @@ type Platform struct {
 	tickets  map[string]*ticket
 	order    []string // the tickets' IDs, oldest first
 	matches  map[string]*match
+	saves    saves
 	server   *Server
 }
 
@@ -138,7 +140,7 @@ func New(ctx context.Context, c Config) (*Platform, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Platform{c: c, seats: key, sessions: newSessions(c.Key), tickets: map[string]*ticket{}, matches: map[string]*match{}}
+	p := &Platform{c: c, seats: key, sessions: newSessions(c.Key), tickets: map[string]*ticket{}, matches: map[string]*match{}, saves: newSaves()}
 	if p.jwk, err = json.Marshal(public); err != nil {
 		return nil, err
 	}
