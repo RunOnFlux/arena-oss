@@ -62,7 +62,8 @@ func (m *Mover) Place(nowMs float64, at Point) {
 func (m *Mover) lag() float64 { return or(m.LagMs, defaultLagMs) }
 
 // Move takes where the client says the player is now, and answers where they are: there and true, or as far on the way
-// there as they can have come and false. Without a Place before, the first is believed.
+// there as they can have come and false. Either is accepted: tell the client, but do not Place the player there, which gives
+// the room for lag anew. Without a Place before, the first is believed.
 func (m *Mover) Move(nowMs float64, to Point) (Point, bool) {
 	if !finite(to) {
 		return m.at, false

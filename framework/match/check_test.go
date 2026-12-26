@@ -17,8 +17,12 @@ func TestRate(t *testing.T) {
 	if took != 52 { // 5 a second, and the burst's two more
 		t.Errorf("%d shots in 10 s", took)
 	}
-	if r = (Rate{PerSecond: 5}); !r.Allow(0) || !r.Allow(0) || !r.Allow(0) || !r.Allow(0) || r.Allow(0) {
-		t.Error("the default burst is not 4 of 5 a second")
+	r, took = Rate{PerSecond: 5}, 0
+	for r.Allow(0) {
+		took++
+	}
+	if took != 4 {
+		t.Errorf("the default burst is %d of 5 a second, not 4", took)
 	}
 	if r.Allow(100) || !r.Allow(200) {
 		t.Error("the next is not 200 ms later")

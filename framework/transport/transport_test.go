@@ -256,7 +256,8 @@ func TestTransportLimits(t *testing.T) {
 			}
 		}
 	})
-	// Plain UDP drops what is too much and goes on; a listener's limit can be turned off, and a client has none.
+	// Plain UDP drops what is too much and goes on; a listener's limit is on by default and can be turned off, and a
+	// client has none.
 	t.Run("flood-taken", func(t *testing.T) {
 		t.Parallel()
 		many := func(from, to *Conn, n int) (got int) {
@@ -288,6 +289,9 @@ func TestTransportLimits(t *testing.T) {
 		client, server = pair(t, l, target(l, WebSocket), Limits{})
 		if got := many(server, client, n); got != n {
 			t.Errorf("a client got %d of its server's %d messages", got, n)
+		}
+		if got := many(client, server, n); got == n || !errors.Is(context.Cause(server.ctx), ErrFlood) {
+			t.Errorf("by default all %d messages of a flood came", got)
 		}
 	})
 	t.Run("line", func(t *testing.T) {
