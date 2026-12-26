@@ -3,6 +3,21 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## Unreleased
+
+Images: none new. **One default is new:** a player who sends more than 300 messages a second is disconnected, see below.
+
+- **`framework/match`**, new: parts for the rules around a game's play. `Seats`: places that people and AI players hold in
+  turn; who comes late plays on where the AI player was, and who comes back gets their own place. `Countdown`: starts with
+  enough people, sooner when all are there or ready. `Vote`: a rematch or the next map. `Rate` and `Mover`: whether a
+  client shoots too often or moved too far; they only tell the game ([guide](docs/framework.md#parts-for-a-match), arena
+  plan P2.5-game-parts).
+- **`framework/transport`:** `Limits.PerSecond` is how many messages a player may send a second: 300 when not set, with ten
+  seconds' worth at once after a gap in the network. A flood ends its own connection (`ErrFlood`); over plain UDP the
+  messages past the limit are dropped. Set it higher if your clients send more, or below 0 for no limit. Our sample games'
+  clients send at most 43. A Go client (`Dial`) has no limit on what its server sends.
+- **`examples/planes`**, new: a small air battle that uses all of these, with a page and a bot.
+
 ## v0.11.0 (2026-12-25)
 
 Images: none new.

@@ -106,6 +106,12 @@ Play a small game in browser tabs, on your own computer ([guide](docs/arena-dev.
 bin/arena dev ./examples/coins --page ./examples/coins/page
 ```
 
+Or an air battle where the second player takes over an AI plane:
+
+```sh
+bin/arena dev ./examples/planes --page ./examples/planes/page --players 1 --late-join --max-players 6
+```
+
 Then point the suite at your own image:
 
 ```sh

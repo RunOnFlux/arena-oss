@@ -86,6 +86,7 @@ itself should read it too: else it may be open to your network, and Windows may 
 A bot is a program that plays as one player. `--bots 1 --bot-cmd "go run ./bot"` keeps one playing beside you, and
 `--bots 2` plays without you. Each copy gets `ARENA_API`, `ARENA_CLIENT_KEY`, `ARENA_QUEUE` and its number, `ARENA_BOT`, and is
 started again when it ends. [`examples/coins/bot`](../examples/coins/bot) is one to copy: the same program plays on staging.
+These bots play as people do. AI players of the game itself are its server's own ([framework.md](framework.md#places-for-people-and-ai-players)).
 
 ## For a script or an AI agent
 

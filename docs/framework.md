@@ -1,6 +1,6 @@
 # The Go server framework
 
-Write your game's rules; the framework does the rest of a FluxArena server. It is five packages, each usable without the
+Write your game's rules; the framework does the rest of a FluxArena server. It is six packages, each usable without the
 others:
 
 | Package | What it does | Instead of |
@@ -10,6 +10,7 @@ others:
 | [`framework/slotcert`](../framework/slotcert) | The slot's certificate, reloaded and rotated | The rules of [transports.md](transports.md#the-slot-certificate) |
 | [`framework/slottest`](../framework/slottest) | A test that several matches in one server stay apart | Your own |
 | [`framework/netcode`](../framework/netcode) | A fixed-step ticker, clock offset, input numbers, snapshots, rewinding | Your own |
+| [`framework/match`](../framework/match) | [Parts for a match](#parts-for-a-match): places shared by people and AI players, a countdown, a vote, checks against cheats | Your own |
 
 It is Go only. A server in another language speaks the contract itself. Either runs on your own computer with
 [`arena dev`](arena-dev.md).
@@ -145,7 +146,8 @@ func main() {
 ```
 
 [`examples/coins`](../examples/coins) is a small whole game to copy and start from: a race for coins, with a winner and
-results, five races at a time, in one file. The sample web game ([`examples/web-game/game/game.go`](../examples/web-game/game/game.go)) is a whole game on it: a
+results, five races at a time, in one file. [`examples/planes`](../examples/planes) comes next: a small air battle with AI
+planes that people take over, a countdown, a vote to fly again, and checks on what clients say. The sample web game ([`examples/web-game/game/game.go`](../examples/web-game/game/game.go)) is a whole game on it: a
 tick, a player coming back to their place, late joiners.
 
 ## Matches
@@ -257,7 +259,11 @@ as a match's result, is still to be read: call `Receive` until it returns an err
 first, then the error.
 
 `transport.Options` and `transport.Limits` bound what strangers can do: connections that never join, message size,
-silence, a slow reader. The defaults suit a small web game.
+silence, a slow reader, a flood. The defaults suit a small web game.
+
+**A player may send 300 messages a second** (`Limits.PerSecond`), and ten seconds' worth at once after a gap in the network.
+One more ends their connection, before your game reads it; over plain UDP the message is only dropped. Our sample games'
+clients send at most 43 a second. Raise it if yours send more, or set it below 0 for no limit.
 
 ## Netcode
 
@@ -296,3 +302,110 @@ func main() {
 	})
 }
 ```
+
+## Parts for a match
+
+[`framework/match`](../framework/match) has what many games need around their play. Take the parts you want: each is a plain
+value that you keep in your match, guard with its lock, and use with your own messages. None sends anything or reads a clock:
+you give the time, in milliseconds, so your tests need not wait.
+
+```go compile
+package main
+
+import (
+	"fmt"
+	"math/rand/v2"
+
+	"github.com/runonflux/arena-oss/framework/match"
+)
+
+type plane struct{ score int } // what your game keeps of a place, whoever plays it
+
+func main() {
+	seats := match.NewSeats[plane](4)
+	count := match.Countdown{Need: 1, All: 4, WaitMs: 15_000, ShortMs: 3_000}
+	seats.Enter("ann")
+
+	now := 0.0
+	for ; ; now += 1000 { // your tick, here a slow one
+		phase, left := count.Tick(now, seats.People(), 0) // 0 people said they are ready
+		if phase == match.Started {
+			break
+		}
+		fmt.Println("starts in", left)
+	}
+	for _, ai := range seats.Fill() { // AI players take the free places
+		ai.State = plane{}
+	}
+
+	bob, how := seats.Enter("bob") // comes late: plays on where the AI player was, with its score
+	fmt.Println(bob.N, how == match.TookOver)
+	seats.Leave("bob") // the AI player goes on, and bob gets the same place back
+	bob, how = seats.Enter("bob")
+	fmt.Println(bob.N, how == match.Back)
+
+	vote := match.Vote[string]{Choices: []string{"hills", "sea"}, EndMs: now + 10_000, Dice: rand.IntN}
+	vote.Cast("ann", "sea")
+	vote.Cast("bob", "sea")
+	if next, over := vote.Tick(now, seats.People()); over {
+		fmt.Println("next:", next)
+	}
+}
+```
+
+### Places for people and AI players
+
+`Seats` has a fixed number of places, each a person's, an AI player's or nobody's. The AI player is yours: FluxArena neither
+counts it nor gives it a seat, and `Seats` only says which places it plays.
+
+- **`Enter`** gives a person their own place, else a free one, else an AI player's, and says which: `New` (set its `State`),
+  `TookOver`, `Back`. `Full` means people have them all: refuse the player. The platform should not send them: give
+  `Seats` as many places as a match of your queue has players at most.
+- **`Leave`** gives the place to an AI player and keeps it for the person. Keep it for your queue's rejoin window, then
+  call `Release`. A place that is kept goes last to others, but it does go, when no other is left. Who comes back then gets
+  another AI player's.
+- **`Remove`** empties a place: for one who leaves before the start, or when your game has no AI players.
+- **End the match when `People()` is 0.** Else AI players hold a server for nobody.
+
+### A countdown
+
+`Countdown` counts once `Need` people are there, for `WaitMs`. All of them there, or all ready, shortens it to `ShortMs`.
+Too few left stops it. Show the seconds `Tick` answers. `Reset` it for another round.
+
+### A vote
+
+`Vote` is a question to the people in a match: a rematch, the next map. Each has one vote and may change it. It is over at
+`EndMs`, or as soon as those who have not voted can't change the outcome. Call `Leave` for one who leaves. `Dice` settles a
+tie; without it the first of `Choices` wins, so list first what happens when nobody cares.
+
+**To choose the map or mode of a match that has no server yet, use the queue's vote** ([player-flow.md](player-flow.md)): the
+server then starts with the answer.
+
+### Checks against cheats
+
+**First: let the server move the players.** In [`examples/coins`](../examples/coins) a client only says where it wants to go. It
+can't go faster, whatever it sends, and the game needs no check. Do that if you can.
+
+A fast game may have to believe its clients, so that a player's own moves show at once. Then check what they say:
+
+```go
+at, ok := p.moves.Move(now, match.Point{X: m.X, Y: m.Y}) // match.Mover{Speed: 26}, for a game's 25 a second
+p.x, p.y = at.X, at.Y                                     // there, or as far as they can have come
+if !ok {
+	p.placed++
+	send(p.c, placed{N: p.placed, X: at.X, Y: at.Y}) // the client goes on from here
+}
+if p.shots.Allow(now) { // match.Rate{PerSecond: 4}
+	fire(p)
+}
+```
+
+- **They tell, and you decide.** Ignore the action, or put the player back. Do not throw a player out for one: a bad network
+  looks like a cheat now and then.
+- **`Mover` counts time, not messages.** Moves that the network held back and delivers at once pass. `LagMs` is how
+  unevenly they may arrive.
+- **Give `Mover` a few percent more than your game's speed.** Clocks differ a little.
+- **`Mover.Place` is for your own moves**: a start, a respawn, a door. Not for the place `Move` answered.
+- **Number the places you set**, and have the client send the last number back with each move. Ignore moves with an older
+  number: they were sent before the client heard. [`examples/planes/sky.go`](../examples/planes/sky.go) does it.
+- `Rate`'s `Burst` lets the shots of a short gap through.

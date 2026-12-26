@@ -5,7 +5,8 @@ no Docker needed. A step that fails gives a code: look it up in [errors.md](erro
 
 - **You are the agent.** Replace what is in `<angle brackets>`. Never print a token or paste one into the conversation.
 - **Versions.** `arena check`, `arena deploy --upload-only` and bundles built on Windows need a CLI newer than v0.9.1,
-  `arena dev` and the coins game's page and bot one newer than v0.10.0.
+  `arena dev` and the coins game's page and bot one newer than v0.10.0, `examples/planes` and `framework/match` one newer than
+  v0.11.0.
 - **What was run.** Steps marked *run* were run on Linux and show their real output. Those marked *not run* are written
   from the code. On Windows, building a game and `arena dev` with bots were run; the other
   Windows commands were not.
@@ -148,12 +149,19 @@ Exit code 0: the match ended by itself. Add `--json` for one event a line.
 Leave it running: each file you save is built, and the next match plays it. [arena-dev.md](arena-dev.md) has every flag, and
 what only staging plays.
 
+**A game with AI players, late joiners, a start countdown or a vote?** Do not write those parts: the framework has them
+([parts for a match](framework.md#parts-for-a-match)). [`examples/planes`](../examples/planes), a small air battle, uses them
+all, with a page and a bot. Read it, or start from it instead of coins: put `planes` for `coins` in step 2.
+
 Now change `main.go` into your game, and `main_test.go`, `page/` and `bot/` with it. [framework.md](framework.md) explains each part. Three rules
 break games most often:
 
 - Keep a match's state in its own value. One server plays five matches at once.
 - Admit a player only after `Slot.Join` says yes.
 - Tell the players how it ended in `Ended`: `Send` the result, then `Close`. Players who still send get it too.
+
+And one for a game people compete in: **let the server move the players**, as coins does. If clients must say where they are,
+[check it](framework.md#checks-against-cheats).
 
 ## 3. Build and check it
 
