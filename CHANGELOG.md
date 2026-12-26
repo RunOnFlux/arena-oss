@@ -3,7 +3,9 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## Unreleased
+## v0.13.0 (2026-12-26)
+
+Images: none new.
 
 - **Web SDK, `Saves`**, new: a player's progress in named slots, with a version each, so two devices never overwrite one another
   unseen ([guide](docs/web-sdk.md#saves), arena plan P2.4). The game needs Player data on.
