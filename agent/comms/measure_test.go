@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -18,7 +19,8 @@ import (
 // matches of ten in two teams with two of each team talking all the time, one match and then five, 12 s each (COMMS_MEASURE=try: half a second). The
 // players run in this process and the module in another, whose CPU and memory are read. With COMMS_CPU (0.1) and
 // COMMS_IMAGE (any small image) the module runs in a container held to that share and 100 MB; build the test with
-// CGO_ENABLED=0 then.
+// CGO_ENABLED=0 then. COMMS_TALKERS (4) is how many of each match talk at once, half in each team, COMMS_FRAMES (1) how
+// many 20 ms frames a packet holds, and COMMS_MATCHES the matches.
 func TestMeasure(t *testing.T) {
 	if os.Getenv("COMMS_MEASURE") == "" {
 		t.Skip("COMMS_MEASURE=1 measures")
@@ -27,7 +29,19 @@ func TestMeasure(t *testing.T) {
 	if os.Getenv("COMMS_MEASURE") == "try" {
 		frames = 25
 	}
-	for _, matches := range []int{1, 5} {
+	num := func(name string, or int) int {
+		if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
+			return n
+		}
+		return or
+	}
+	talkers, perPacket := num("COMMS_TALKERS", 4), num("COMMS_FRAMES", 1)
+	frames /= perPacket
+	runs := []int{1, 5}
+	if n := num("COMMS_MATCHES", 0); n > 0 {
+		runs = []int{n}
+	}
+	for _, matches := range runs {
 		args := []string{os.Args[0], "-test.run", "^TestMeasureServer$"}
 		if q := os.Getenv("COMMS_CPU"); q != "" {
 			args = append([]string{"docker", "run", "--rm", "-i", "--network", "host", "--cpus", q, "--memory", "100m", "--memory-swap", "100m",
@@ -67,8 +81,8 @@ func TestMeasure(t *testing.T) {
 		joined := ask("stat")
 		var wg sync.WaitGroup
 		for i, c := range cs {
-			if i%10 < 4 {
-				wg.Go(func() { c.talk(byte(i%10+1), frames) })
+			if i%10 < talkers {
+				wg.Go(func() { c.talkIn(byte(i%10+1), frames, perPacket) })
 			}
 		}
 		wg.Wait()
@@ -76,7 +90,7 @@ func TestMeasure(t *testing.T) {
 		after := ask("stat")
 		heard, want, delay := 0, 0, time.Duration(0)
 		for i, c := range cs {
-			for w := range 4 {
+			for w := range talkers {
 				if w%2 == i%10%2 && w != i%10 {
 					want += frames
 					heard += c.got(byte(w + 1))
@@ -84,8 +98,8 @@ func TestMeasure(t *testing.T) {
 			}
 			delay = max(delay, c.delay)
 		}
-		fmt.Printf("%d matches, %d players: empty %s | joined %s | after the talk %s | heard %.2f%% | worst delay %s\n",
-			matches, len(cs), empty, joined, after, 100*float64(heard)/float64(want), delay.Round(time.Millisecond))
+		fmt.Printf("%d matches, %d players, %d of ten talk, %d ms a packet: empty %s | joined %s | after the talk %s | heard %.2f%% | worst delay %s\n",
+			matches, len(cs), talkers, perPacket*20, empty, joined, after, 100*float64(heard)/float64(want), delay.Round(time.Millisecond))
 		in.Close()
 		_ = cmd.Wait()
 	}

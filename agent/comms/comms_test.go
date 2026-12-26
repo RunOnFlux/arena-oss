@@ -133,14 +133,17 @@ func joinBy(t testing.TB, voices int, answer func(offer string) (string, error))
 }
 
 // talk sends n frames of 20 ms, 60 bytes each (24 kbps), marked with who.
-func (c *client) talk(who byte, n int) {
-	tick := time.NewTicker(20 * time.Millisecond)
+func (c *client) talk(who byte, n int) { c.talkIn(who, n, 1) }
+
+// talkIn speaks n packets of k frames (20 ms) each.
+func (c *client) talkIn(who byte, n, k int) {
+	tick := time.NewTicker(time.Duration(k) * 20 * time.Millisecond)
 	defer tick.Stop()
 	for range n {
 		<-tick.C
 		c.seq++
-		c.ts += frame
-		pay := make([]byte, 60)
+		c.ts += frame * uint32(k)
+		pay := make([]byte, 60*k)
 		pay[0] = who
 		at, _ := time.Now().MarshalBinary()
 		copy(pay[1:], at)
