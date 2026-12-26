@@ -3,7 +3,7 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## Unreleased
+## v0.12.0 (2026-12-26)
 
 Images: none new. **One default is new:** a player who sends more than 300 messages a second is disconnected, see below.
 
