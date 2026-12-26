@@ -152,13 +152,21 @@ func (p *Platform) putSave(c caller, r *http.Request, body []byte) (any, *refusa
 	return map[string]saved{"save": v.head()}, nil
 }
 
-func (s *saves) put(player, slot string, blob []byte, e expect, now time.Time) (*saved, *refusal) {
+// count counts a write of the player's data: a save, or a score they send.
+func (s *saves) count(player string, now time.Time) *refusal {
 	if now.Sub(s.since) >= writesWindow {
 		s.since = now
 		clear(s.writes)
 	}
 	if s.writes[player]++; s.writes[player] > writesPerPlayer {
-		return nil, full("writes_per_player", "a player's data is written at most %d times in %s: save less often", writesPerPlayer, writesWindow)
+		return full("writes_per_player", "a player's data is written at most %d times in %s: save less often", writesPerPlayer, writesWindow)
+	}
+	return nil
+}
+
+func (s *saves) put(player, slot string, blob []byte, e expect, now time.Time) (*saved, *refusal) {
+	if no := s.count(player, now); no != nil {
+		return nil, no
 	}
 	slots := s.players[player]
 	at, held := slots[slot], 0

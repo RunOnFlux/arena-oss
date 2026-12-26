@@ -70,17 +70,23 @@ type operation struct {
 func (p *Platform) routes() {
 	p.mux = http.NewServeMux()
 	for pattern, op := range map[string]operation{
-		"POST /v1/auth/players/anonymous":               {[]credential{clientKey}, true, nil, p.signIn},
-		"POST /v1/auth/players/refresh":                 {[]credential{clientKey}, true, nil, p.refresh},
-		"GET /v1/matchmaking/queues/{queue}/options":    {[]credential{clientKey, player}, false, nil, p.queueOptions},
-		"POST /v1/matchmaking/tickets":                  {[]credential{player}, true, nil, p.createTicket},
-		"GET /v1/matchmaking/tickets/{ticketId}":        {[]credential{player}, false, nil, p.getTicket},
-		"DELETE /v1/matchmaking/tickets/{ticketId}":     {[]credential{player}, false, nil, p.cancelTicket},
-		"POST /v1/matchmaking/tickets/{ticketId}/votes": {[]credential{player}, true, nil, p.vote},
-		"GET /v1/players/{playerId}/saves":              {[]credential{player}, false, nil, p.listSaves},
-		"GET /v1/players/{playerId}/saves/{slot}":       {[]credential{player}, false, nil, p.getSave},
-		"PUT /v1/players/{playerId}/saves/{slot}":       {[]credential{player}, true, nil, p.putSave},
-		"DELETE /v1/players/{playerId}/saves/{slot}":    {[]credential{player}, false, []string{"expectedVersion", "overwrite"}, p.deleteSave},
+		"POST /v1/auth/players/anonymous":                 {[]credential{clientKey}, true, nil, p.signIn},
+		"POST /v1/auth/players/refresh":                   {[]credential{clientKey}, true, nil, p.refresh},
+		"GET /v1/matchmaking/queues/{queue}/options":      {[]credential{clientKey, player}, false, nil, p.queueOptions},
+		"POST /v1/matchmaking/tickets":                    {[]credential{player}, true, nil, p.createTicket},
+		"GET /v1/matchmaking/tickets/{ticketId}":          {[]credential{player}, false, nil, p.getTicket},
+		"DELETE /v1/matchmaking/tickets/{ticketId}":       {[]credential{player}, false, nil, p.cancelTicket},
+		"POST /v1/matchmaking/tickets/{ticketId}/votes":   {[]credential{player}, true, nil, p.vote},
+		"GET /v1/players/{playerId}/saves":                {[]credential{player}, false, nil, p.listSaves},
+		"GET /v1/players/{playerId}/saves/{slot}":         {[]credential{player}, false, nil, p.getSave},
+		"PUT /v1/players/{playerId}/saves/{slot}":         {[]credential{player}, true, nil, p.putSave},
+		"DELETE /v1/players/{playerId}/saves/{slot}":      {[]credential{player}, false, []string{"expectedVersion", "overwrite"}, p.deleteSave},
+		"PATCH /v1/players/{playerId}":                    {[]credential{player}, true, nil, p.updatePlayer},
+		"GET /v1/players/{playerId}/matches":              {[]credential{player}, false, []string{"pageSize", "pageToken"}, p.listPlayed},
+		"GET /v1/leaderboards":                            {[]credential{player}, false, nil, p.listBoards},
+		"GET /v1/leaderboards/{board}/scores":             {[]credential{player}, false, []string{"season", "pageSize", "pageToken"}, p.boardScores},
+		"GET /v1/leaderboards/{board}/scores/{playerId}":  {[]credential{player}, false, nil, p.boardScore},
+		"POST /v1/leaderboards/{board}/scores/{playerId}": {[]credential{player}, true, nil, p.submitScore},
 	} {
 		p.mux.Handle(pattern, p.serve(op))
 	}
@@ -116,7 +122,7 @@ func (p *Platform) Handler() http.Handler {
 // preflight answers a browser that asks whether a page may make a call.
 func (p *Platform) preflight(w http.ResponseWriter, r *http.Request) {
 	var may []string
-	for _, m := range []string{http.MethodDelete, http.MethodGet, http.MethodPost, http.MethodPut} {
+	for _, m := range []string{http.MethodDelete, http.MethodGet, http.MethodPatch, http.MethodPost, http.MethodPut} {
 		probe := r.Clone(r.Context())
 		probe.Method = m
 		if _, pattern := p.mux.Handler(probe); pattern != "" {

@@ -421,6 +421,11 @@ func (m *match) end(reason string, results map[string]any, bad bool, now time.Ti
 			t.back(reasonNoServer, now)
 		}
 	}
+	if results != nil && m.confirmed {
+		if why := m.s.p.boards.apply(m.id, results, m.seats, now); why != "" {
+			m.s.p.c.On(Event{Type: Logged, Lines: []string{"arena dev: the results of match " + m.id + " count on no leaderboard: " + why + " (docs/game-server.md, Results)"}})
+		}
+	}
 	m.s.p.c.On(Event{Type: Ended, MatchID: m.id, Queue: m.queue, Reason: reason, Results: results, Bad: bad, DurationS: int(now.Sub(m.at) / time.Second)})
 }
 

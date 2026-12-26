@@ -17,16 +17,31 @@ import (
 
 const devUsage = "usage: arena dev [folder] [--cmd \"<command>\"] [--page <folder>] [--port <n>] [--players <n>] [--min-players <n> [--start-after <time>]]\n" +
 	"                 [--late-join [--max-players <n>]] [--transport <type>[:/path]]... [--match-port <protocol>[:<name>]]... [--matches <n>]\n" +
-	"                 [--max-match <time>] [--env KEY=VALUE]... [--bots <n> --bot-cmd \"<command>\"] [--no-watch] [--json] [--exit-after <n>] [--timeout <time>]"
+	"                 [--max-match <time>] [--leaderboard <name>:<order>:<source>:<reset>]... [--env KEY=VALUE]... [--bots <n> --bot-cmd \"<command>\"] [--no-watch] [--json] [--exit-after <n>] [--timeout <time>]"
 
 // devRun is dev.Run, but in tests.
 var devRun = dev.Run
 
 // wayList is the repeatable --transport of arena dev, and matchPortList its --match-port.
+// boardList is its --leaderboard.
 type (
 	wayList       []platform.Way
 	matchPortList []platform.Port
+	boardList     []platform.Board
 )
+
+func (l *boardList) String() string { return fmt.Sprint([]platform.Board(*l)) }
+
+func (l *boardList) Set(v string) error {
+	b, err := platform.ParseBoard(v)
+	if err == nil && slices.ContainsFunc(*l, func(x platform.Board) bool { return x.Name == b.Name }) {
+		err = fmt.Errorf("two leaderboards named %s", b.Name)
+	}
+	if err == nil {
+		*l = append(*l, b)
+	}
+	return err
+}
 
 func (l *wayList) String() string { return fmt.Sprint([]platform.Way(*l)) }
 
@@ -62,6 +77,7 @@ func parseDev(args []string, stdout, stderr io.Writer) (dev.Options, error) {
 	var env envList
 	var ways wayList
 	var ports matchPortList
+	var boards boardList
 	m := &o.Matchmaking
 	fs.StringVar(&o.Cmd, "cmd", "", "the command that starts the server, for one that is no Go main package; run in the folder")
 	fs.StringVar(&o.Page, "page", "", "the folder of the game's own page (index.html), which each player opens")
@@ -71,6 +87,7 @@ func parseDev(args []string, stdout, stderr io.Writer) (dev.Options, error) {
 	fs.DurationVar(&m.StartAfter, "start-after", 0, "how long the first player waits for more than --min-players")
 	fs.BoolVar(&m.LateJoin, "late-join", false, "let later players into a match that runs")
 	fs.IntVar(&m.MaxPlayers, "max-players", 0, "the most players of a match with --late-join (default: any number)")
+	fs.Var(&boards, "leaderboard", "a leaderboard of the game, <name>[:<highest|lowest|sum>[:<match_score|match_wins|player>[:<never|weekly|monthly>]]] (repeatable)")
 	fs.Var(&ways, "transport", "a way players connect: webtransport:/path, ws:/path, udp or tcp-tls, in the order they try them (repeatable); on our framework webtransport:/play and ws:/play when left out, else udp")
 	fs.Var(&ports, "match-port", "a port each match has, <udp|tcp|both|ws>[:<name>], in order (repeatable; default one, both:game)")
 	fs.IntVar(&o.Matches, "matches", 0, "matches the server runs at once (default: what the server says, up to 5)")
@@ -98,7 +115,7 @@ func parseDev(args []string, stdout, stderr io.Writer) (dev.Options, error) {
 	if len(folders) == 1 {
 		o.Dir = folders[0]
 	}
-	o.Env, o.Ways, o.MatchPorts = env, ways, ports
+	o.Env, o.Ways, o.MatchPorts, m.Boards = env, ways, ports, boards
 	switch {
 	case m.Players < 1:
 		return o, errors.New("--players is 1 or more")

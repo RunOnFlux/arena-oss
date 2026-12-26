@@ -6,8 +6,8 @@
 // What it does not play, it refuses with a message that says to use staging (D3): parties, votes, teams, ratings, server
 // keys, and every call of the API that is not a game client's. Of what the platform answers it leaves out a ticket's team
 // and vote, a queue's options (its list is always empty) and an assignment's nextCertSha256, connectToken and extra. A
-// match's config, as the game reads it, has no policy but late join and rejoin. Players' saves are kept until it ends, under
-// the limits a game starts with.
+// match's config, as the game reads it, has no policy but late join and rejoin. Players' saves, names, matches and scores are
+// kept until it ends, under the limits a game starts with; its leaderboards are those of Config.
 package platform
 
 import (
@@ -60,6 +60,8 @@ type Config struct {
 	// LateJoin lets later players into a match that runs, up to MaxPlayers in all; 0 is any number.
 	LateJoin   bool
 	MaxPlayers int
+	// Boards are the game's leaderboards, empty at each start.
+	Boards []Board
 	// TicketTTL is how long a ticket waits before it fails as expired (5 min).
 	TicketTTL time.Duration
 	// ConfirmWait is how long the server may take to confirm a match (40 s).
@@ -109,6 +111,7 @@ type Platform struct {
 	order    []string // the tickets' IDs, oldest first
 	matches  map[string]*match
 	saves    saves
+	boards   boards
 	server   *Server
 }
 
@@ -141,6 +144,9 @@ func New(ctx context.Context, c Config) (*Platform, error) {
 		return nil, err
 	}
 	p := &Platform{c: c, seats: key, sessions: newSessions(c.Key), tickets: map[string]*ticket{}, matches: map[string]*match{}, saves: newSaves()}
+	if p.boards, err = newBoards(c.Boards, time.Now()); err != nil {
+		return nil, err
+	}
 	if p.jwk, err = json.Marshal(public); err != nil {
 		return nil, err
 	}
