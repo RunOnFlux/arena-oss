@@ -9,6 +9,10 @@ await playMatch("TestArenaDevBrowser", "coins", [], async ({ page, event, ended,
   // Two tabs are two players, not one twice.
   assert.equal(new Set((await event("formed")).players).size, 2);
 
+  // Watching is playing too: a player who does nothing for longer than the server waits for a silent one stays in.
+  await ann.waitForTimeout(12_000);
+  for (const player of [ann, bob]) assert.equal(await player.locator("#status").textContent(), "Run to the coin");
+
   const field = ann.locator("#field");
   const box = await field.boundingBox();
   for (const end = Date.now() + 90_000; !(await ann.getByText(/^You (won|lost)$/).isVisible()); ) {

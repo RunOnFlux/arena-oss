@@ -23,6 +23,8 @@ async function play() {
     ({ connection } = await join(assignment, playerId));
     $("status").textContent = "Run to the coin";
     let over = false;
+    // The server takes a player it hears nothing from for 10 seconds for gone, and one may just watch.
+    const pings = setInterval(() => connection?.send(JSON.stringify({ type: "ping" })), 2000);
     connection.onmessage = (text) => {
       const m = JSON.parse(text);
       if (m.type === "state") show(m, playerId);
@@ -31,7 +33,10 @@ async function play() {
         finish(!m.winner ? `The race is over: ${m.reason}` : m.winner === playerId ? "You won" : "You lost");
       }
     };
-    connection.onclose = () => over || finish("The connection was lost");
+    connection.onclose = () => {
+      clearInterval(pings);
+      if (!over) finish("The connection was lost");
+    };
   } catch (e) {
     finish(`${e.code ?? "error"}: ${e.message}`);
   }

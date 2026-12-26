@@ -17,6 +17,8 @@ Images: none new. **One default is new:** a player who sends more than 300 messa
   messages past the limit are dropped. Set it higher if your clients send more, or below 0 for no limit. Our sample games'
   clients send at most 43. A Go client (`Dial`) has no limit on what its server sends.
 - **`examples/planes`**, new: a small air battle that uses all of these, with a page and a bot.
+- **`examples/coins`:** its page pings, so a player who only watches is not taken for gone after 10 seconds. If you copied
+  the page, copy this too, or have your client send something every few seconds.
 
 ## v0.11.0 (2026-12-25)
 
