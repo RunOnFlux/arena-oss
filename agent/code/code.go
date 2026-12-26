@@ -36,6 +36,10 @@ import (
 type Config struct {
 	// CacheDir is the cache of unpacked versions, in the agent's own volume.
 	CacheDir string
+	// Cache is what the code sides of a slot's units share over one CacheDir (arena plan P2.11 T33); nil: this one alone.
+	Cache *Cache
+	// KeepDir is where the tenancy is kept; empty: the cache folder. Each unit has a volume and a user of its own.
+	KeepDir string
 	// GameDir is the game's volume as the agent sees it: versions are copied to its .arena/code/<sha256>/.
 	GameDir string
 	// Link asks fleet for a link to a version's bytes (slot.<id>.code).
@@ -63,7 +67,21 @@ type Config struct {
 	PollHold time.Duration
 }
 
-// Manager runs the code side of one slot.
+// Cache is shared by the Managers of one CacheDir: one fetches a version at a time, so the next finds it there, and none
+// evicts what another runs.
+type Cache struct {
+	fetching sync.Mutex // held while a version is fetched into the cache
+	mu       sync.Mutex
+	users    []*Manager
+}
+
+func (c *Cache) all() []*Manager {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.users)
+}
+
+// Manager runs the code side of one unit of a slot.
 type Manager struct {
 	cfg  Config
 	wake chan struct{}
@@ -83,8 +101,6 @@ type Manager struct {
 	cleaned             time.Time // when the last tenancy ended
 	running             string    // the version the launcher runs, as it reported
 	ahead               ahead
-
-	fetching sync.Mutex // held while a version is fetched into the cache
 }
 
 // New makes the code side; Run does its work.
@@ -121,6 +137,12 @@ func New(cfg Config) (*Manager, error) {
 	if cfg.Logs == nil {
 		cfg.Logs = func([]launcherapi.LogLine) {}
 	}
+	if cfg.Cache == nil {
+		cfg.Cache = &Cache{}
+	}
+	if cfg.KeepDir == "" {
+		cfg.KeepDir = cfg.CacheDir
+	}
 	if cfg.PollHold == 0 {
 		cfg.PollHold = launcherapi.Hold
 	}
@@ -130,6 +152,9 @@ func New(cfg Config) (*Manager, error) {
 	// The generation starts past any an earlier agent gave, so a launcher that outlived it takes the new state.
 	m := &Manager{cfg: cfg, wake: make(chan struct{}, 1), ahead: ahead{wake: make(chan struct{}, 1)}, gencond: make(chan struct{}), gen: uint64(cfg.Now().UnixNano()), //nolint:gosec // after 1970
 		state: &natsapi.CodeState{}}
+	cfg.Cache.mu.Lock()
+	cfg.Cache.users = append(cfg.Cache.users, m)
+	cfg.Cache.mu.Unlock()
 	return m, nil
 }
 
@@ -407,9 +432,11 @@ func (m *Manager) part(sha string) string     { return filepath.Join(m.cfg.Cache
 // cached returns the version's manifest, fetching and unpacking it first when the cache has not it.
 func (m *Manager) cached(ctx context.Context, sc *natsapi.SlotCode) (bundle.Manifest, error) {
 	sha := sc.GetSha256()
-	m.stopAhead() // it goes on from where that download got
-	m.fetching.Lock()
-	defer m.fetching.Unlock()
+	for _, o := range m.cfg.Cache.all() {
+		o.stopAhead() // it goes on from where that download got
+	}
+	m.cfg.Cache.fetching.Lock()
+	defer m.cfg.Cache.fetching.Unlock()
 	return m.fill(ctx, sc, 0, func(st natsapi.CodeState_State, reason, detail string) { m.set(sha, st, reason, detail) })
 }
 
@@ -423,7 +450,7 @@ func (m *Manager) have(sha string) (mf bundle.Manifest, ok bool) {
 	return mf, err == nil
 }
 
-// fill is cached with m.fetching held, at most rate bytes a second (0: any), telling say how it goes.
+// fill is cached with the cache's fetching held, at most rate bytes a second (0: any), telling say how it goes.
 func (m *Manager) fill(ctx context.Context, sc *natsapi.SlotCode, rate int64, say func(natsapi.CodeState_State, string, string)) (bundle.Manifest, error) {
 	sha := sc.GetSha256()
 	mf, ok := m.have(sha)
@@ -645,10 +672,13 @@ func (m *Manager) evict(sc *natsapi.SlotCode, want string) error {
 	if limit <= 0 {
 		return nil
 	}
-	m.mu.Lock()
-	running := m.running
+	inUse := map[string]bool{want: true}
+	for _, o := range m.cfg.Cache.all() {
+		o.mu.Lock()
+		inUse[o.running] = true
+		o.mu.Unlock()
+	}
 	vs := m.cachedLocked()
-	m.mu.Unlock()
 	type entry struct {
 		sha   string
 		used  time.Time
@@ -674,7 +704,7 @@ func (m *Manager) evict(sc *natsapi.SlotCode, want string) error {
 		if total+need <= limit {
 			break
 		}
-		if e.sha == running || e.sha == want {
+		if inUse[e.sha] {
 			continue
 		}
 		_ = os.RemoveAll(m.dir(e.sha))

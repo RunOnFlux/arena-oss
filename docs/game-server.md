@@ -10,7 +10,7 @@ Related: [transports.md](transports.md) (how players reach the game, the certifi
 
 ## Where it runs
 
-Each server, a *slot*, is a Flux app with two containers on the app's own network:
+Each server, a *slot*, is a Flux app with two containers, your game's and ours, on the app's own network:
 
 | Container | What | Name on the network |
 | --- | --- | --- |
@@ -18,6 +18,12 @@ Each server, a *slot*, is a Flux app with two containers on the app's own networ
 | `agent` | FluxArena's agent: it talks to FluxArena, hands your game its matches and checks players' seats | `fluxagent_<app>` |
 
 Your game gets one environment variable that matters: `AGENT_URL`, the agent's API (`http://fluxagent_<app>:7070`).
+
+Read it, and never write the address into your code. A build may ask for **two game containers per server** (its
+*containers per server*, if your plan allows it): `game` and `game2`, each with your image, its own CPU, memory, `/data`,
+public ports, `SLOT_SECRET` and `AGENT_URL` (`http://fluxagent_<app>:7071` for the second), and up to *matches per server*
+matches of its own. Your code does nothing for it. One container's crash ends its own matches alone, but the server moves,
+updates and stops as a whole; and a container that fills the disk outside `/data` takes the other down with it.
 
 **No variable names the data folder.** Your game's volume is mounted at **`/data`** (FluxArena's slot setting
 `spec.gameData`), and nothing in the environment says so: hard-code `/data`, or take it as a flag defaulting to `/data`

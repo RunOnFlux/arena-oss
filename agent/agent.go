@@ -35,8 +35,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/runonflux/arena-oss/agent/beacon"
-	"github.com/runonflux/arena-oss/agent/code"
-	"github.com/runonflux/arena-oss/agent/gameapi"
 	"github.com/runonflux/arena-oss/agent/natsapi"
 )
 
@@ -51,7 +49,7 @@ const (
 type Agent struct {
 	cfg         Config
 	key         *identity
-	slot        *gameapi.Slot
+	units       []*unit       // the slot's game containers (unit.go)
 	changed     chan struct{} // announce now
 	reconfigure chan struct{} // ask for the slot config again
 	// secretsVersion is the version of the secrets written to .arena/ (arena plan P1.3 D14); only configure uses it.
@@ -75,8 +73,6 @@ type Agent struct {
 	// test is the test-node mode's state (testnode.go); certSHA256 the slot certificate's, as fleet sent it.
 	test       testNode
 	certSHA256 string
-	// code is the slot's server code on a runtime (coderun.go; arena plan P2.8 T10).
-	code *code.Manager
 }
 
 // ErrNoConnection ends Run when the agent has had no NATS connection for the exitAfter setting (arena plan P1.3
@@ -98,11 +94,7 @@ func New(cfg Config) (*Agent, error) {
 		reconfigure: make(chan struct{}, 1), base: cfg.Log, tun: cfg.tunables(), known: !key.created,
 		link: make(chan struct{}, 1)}
 	a.cfg.Log = slog.New(&tee{next: cfg.Log.Handler(), a: a})
-	a.startRecording() // until the slot config says whether the slot is a test node (testnode.go)
-	if a.slot, err = a.newSlot(); err != nil {
-		return nil, err
-	}
-	if a.code, err = a.newCode(); err != nil {
+	if err := a.newUnits(); err != nil {
 		return nil, err
 	}
 	return a, nil
@@ -116,7 +108,7 @@ func (a *Agent) PublicKey() string { return a.key.public }
 // accepts debug.exit. The game is served from the start: it may say hello before the agent reaches NATS. A
 // connection that closes is dialled again; after the exitAfter setting without one, Run returns ErrNoConnection.
 func (a *Agent) Run(ctx context.Context) error {
-	defer func() { _ = a.slot.Close() }()
+	defer func() { _ = a.each(func(u *unit) error { return u.slot.Close() }) }()
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	ctx, cancel := context.WithCancelCause(ctx) // stops the server and goroutines below whichever way Run returns
@@ -125,14 +117,18 @@ func (a *Agent) Run(ctx context.Context) error {
 	a.stop = cancel
 	a.mu.Unlock()
 	a.linkDown()
-	if err := a.serveAPI(ctx); err != nil {
-		return err
+	for _, u := range a.units {
+		if err := u.serveAPI(ctx); err != nil {
+			return err
+		}
 	}
 	if err := a.serveBeacon(ctx); err != nil {
 		return err
 	}
-	wg.Go(func() { _ = a.slot.Run(ctx) })
-	wg.Go(func() { a.code.Run(ctx) })
+	for _, u := range a.units {
+		wg.Go(func() { _ = u.slot.Run(ctx) })
+		wg.Go(func() { u.code.Run(ctx) })
+	}
 	wg.Go(func() { a.exitWatch(ctx) })
 	for {
 		nc, err := a.connect(ctx)
@@ -399,12 +395,21 @@ func (a *Agent) announce(ctx context.Context, nc *nats.Conn) {
 
 func (a *Agent) announcement() *natsapi.Announce {
 	m := &natsapi.Announce{SlotId: a.cfg.SlotID, AgentVersion: a.cfg.Version, NodeIp: a.cfg.NodeIP,
-		Game: a.slot.State(), SentAt: timestamppb.Now(), Code: a.code.State()}
-	for i, public := range a.cfg.PublicPorts {
-		m.Ports = append(m.Ports, &natsapi.Port{PublicPort: uint32(public), ContainerPort: uint32(a.cfg.GamePorts[i])}) //nolint:gosec // ports are checked to be 1-65535
-	}
-	for _, p := range a.slot.FreePorts() {
-		m.FreePorts = append(m.FreePorts, uint32(p)) //nolint:gosec // as above
+		SentAt: timestamppb.Now(), Code: a.codeState()}
+	for _, u := range a.units {
+		g := u.slot.State()
+		if u.n == 0 {
+			m.Game = g
+		}
+		if len(a.units) > 1 {
+			m.Units = append(m.Units, &natsapi.Unit{Game: g, Code: u.code.State()})
+		}
+		for i, public := range u.PublicPorts {
+			m.Ports = append(m.Ports, &natsapi.Port{PublicPort: uint32(public), ContainerPort: uint32(a.cfg.GamePorts[i]), Unit: uint32(u.n)}) //nolint:gosec // ports are checked to be 1-65535
+		}
+		for _, p := range u.slot.FreePorts() {
+			m.FreePorts = append(m.FreePorts, uint32(p)) //nolint:gosec // as above
+		}
 	}
 	return m
 }

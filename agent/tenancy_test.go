@@ -65,11 +65,11 @@ func TestWarmServer(t *testing.T) {
 		t.Helper()
 		for end := time.Now().Add(10 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
 			if time.Now().After(end) {
-				t.Fatalf("%s: %v", what, a.code.State())
+				t.Fatalf("%s: %v", what, a.units[0].code.State())
 			}
 		}
 	}
-	until("no first secret", func() bool { return holds(1) && a.code.State().GetTenancy() == "pol_game" })
+	until("no first secret", func() bool { return holds(1) && a.units[0].code.State().GetTenancy() == "pol_game" })
 	leftover := filepath.Join(cfg.GameDir, ".arena", "match.json")
 	if err := os.WriteFile(leftover, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
@@ -79,12 +79,12 @@ func TestWarmServer(t *testing.T) {
 	tenancy, secret = "pol_warm", 2
 	mu.Unlock()
 	a.configureAgain()
-	until("not cleaning", func() bool { return a.code.State().GetState() == natsapi.CodeState_STATE_CLEANING })
+	until("not cleaning", func() bool { return a.units[0].code.State().GetState() == natsapi.CodeState_STATE_CLEANING })
 	time.Sleep(200 * time.Millisecond)
 	if !holds(1) {
 		t.Fatal("the old game's secret changed before it was gone")
 	}
-	api := httptest.NewServer(http.HandlerFunc(a.code.Handler().ServeHTTP))
+	api := httptest.NewServer(http.HandlerFunc(a.units[0].code.Handler().ServeHTTP))
 	defer api.Close()
 	c := &launcherapi.Client{URL: api.URL, Key: hex.EncodeToString(key)}
 	d, err := c.Desired(context.Background(), 0)
@@ -95,7 +95,7 @@ func TestWarmServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	until("not a warm server", func() bool {
-		s := a.code.State()
+		s := a.units[0].code.State()
 		return holds(2) && s.GetState() == natsapi.CodeState_STATE_EMPTY && s.GetTenancy() == "pol_warm"
 	})
 	if _, err := os.Stat(leftover); err == nil {

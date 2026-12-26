@@ -5,12 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
+	"slices"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/runonflux/arena-oss/agent/code"
 	"github.com/runonflux/arena-oss/agent/natsapi"
 	launcherapi "github.com/runonflux/arena-oss/launcher/api"
 )
@@ -21,14 +20,6 @@ const codeSubject = "slot.%s.code"
 
 // codeCache is the cache of code versions in the agent's own volume.
 const codeCache = "code"
-
-// newCode makes the code side of the agent (arena plan P2.8 T10): idle until a slot config carries code.
-func (a *Agent) newCode() (*code.Manager, error) {
-	return code.New(code.Config{CacheDir: filepath.Join(a.cfg.StateDir, codeCache), GameDir: a.cfg.GameDir,
-		Link: a.codeLink, HTTP: a.cfg.CodeHTTP, Idle: a.slot.Idle, Hold: a.slot.CodeHold, Changed: a.announceNow,
-		Vacate: a.slot.Vacate, Cleaned: a.configureAgain,
-		Logs: a.launcherLogs, Ports: a.cfg.GamePorts, Log: a.cfg.Log.With("part", "code")})
-}
 
 // codeLink asks fleet for a link to the version's bytes.
 func (a *Agent) codeLink(ctx context.Context, sha string) (*natsapi.CodeLink, error) {
@@ -55,14 +46,14 @@ func (a *Agent) codeLink(ctx context.Context, sha string) (*natsapi.CodeLink, er
 	return &l, nil
 }
 
-// launcherLogs adds the game's output and the launcher's events to the slot's logs, by their source.
-func (a *Agent) launcherLogs(ls []launcherapi.LogLine) {
+// launcherLogs adds the game's output and the launcher's events to the unit's logs, by their source.
+func (u *unit) launcherLogs(ls []launcherapi.LogLine) {
 	for _, l := range ls {
 		level := "info"
 		if l.Source == launcherapi.SourceStderr {
 			level = "warn"
 		}
-		a.slot.AddLog(l.At, l.Source, level, l.Text)
+		u.slot.AddLog(l.At, l.Source, level, l.Text)
 	}
 }
 
@@ -81,27 +72,31 @@ func (a *Agent) configureAgain() {
 // tenancy's (arena plan P2.8 Q16 A) before the secrets are written.
 func (a *Agent) configureCode(sc *natsapi.SlotConfig) error {
 	c := sc.GetCode()
-	a.code.Configure(c)
-	a.code.Ahead(sc.GetCodeAhead())
+	for _, u := range a.units {
+		u.code.Configure(c)
+	}
+	a.units[0].code.Ahead(sc.GetCodeAhead()) // into the cache they share
 	if c == nil {
 		return nil
 	}
-	if !a.code.Vacated(c) {
+	if slices.ContainsFunc(a.units, func(u *unit) bool { return !u.code.Vacated(c) }) {
 		return errCleaning
 	}
 	if t := c.GetTenancy(); t != a.tenancy {
 		a.tenancy, a.secretsVersion = t, "" // whatever version it held, its files are another's or gone
 	}
-	uid, err := a.code.User(c.GetLauncher())
-	if err != nil {
-		return fmt.Errorf("slot config: %w", err)
-	}
-	return a.slot.Tenancy(uid, uid)
+	return a.each(func(u *unit) error {
+		uid, err := u.code.User(c.GetLauncher())
+		if err != nil {
+			return fmt.Errorf("slot config: %w", err)
+		}
+		return u.slot.Tenancy(uid, uid)
+	})
 }
 
 // apiHandler serves the game the agent API and, on its own path, the launcher its API with the slot's key.
-func (a *Agent) apiHandler() http.Handler {
-	game, launcher := a.recording(a.slot.Handler()), a.code.Handler()
+func (u *unit) apiHandler() http.Handler {
+	game, launcher := u.recording(u.slot.Handler()), u.code.Handler()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, launcherapi.Prefix+"/") {
 			launcher.ServeHTTP(w, r)

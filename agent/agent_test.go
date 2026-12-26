@@ -84,6 +84,22 @@ func TestFromEnv(t *testing.T) {
 			t.Errorf("%v: %q %q (%v), want %v", env, c.Game.LogDir, c.Game.DumpDir, err, want)
 		}
 	}
+	if len(c.More) != 0 {
+		t.Errorf("game containers %+v in a slot with one", c.More)
+	}
+	two := maps(maps(env, "GAME2_HOST", "fluxgame2_app"), "GAME2_PUBLIC_PORTS", "23421-23425")
+	c, err = FromEnv(func(k string) string { return two[k] })
+	c.defaults()
+	if err != nil || len(c.More) != 1 || c.More[0].GameHost != "fluxgame2_app" || c.More[0].GameDir != "/game2" || c.More[0].APIAddr != ":7071" ||
+		!slices.Equal(c.More[0].PublicPorts, []int{23421, 23422, 23423, 23424, 23425}) {
+		t.Errorf("two game containers: %+v %v", c.More, err)
+	}
+	for _, ports := range []string{"23421", "23415-23419"} { // too few, and one of the first container's
+		bad := maps(two, "GAME2_PUBLIC_PORTS", ports)
+		if _, err := FromEnv(func(k string) string { return bad[k] }); err == nil {
+			t.Errorf("GAME2_PUBLIC_PORTS=%s accepted", ports)
+		}
+	}
 	for k, v := range map[string]string{"SLOT_ID": "a.b", "NATS_URLS": "", "FLUX_NODE_HOST_IP": "node", "PUBLIC_PORTS": "23411-23414",
 		"GAME_PORTS": "70000", "GAME_LOG_DIR": "/etc", "GAME_DUMP_DIR": "/data/../etc", "NATS_CA_SHA256": "abc"} {
 		bad := maps(env, k, v)

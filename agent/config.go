@@ -29,6 +29,9 @@ type Config struct {
 	// P1.2 D33): every connection is then TLS, verified against that CA alone. Without it a tls:// URL is verified
 	// against the system's roots.
 	CAPin []byte
+	// More are the slot's game containers after the first (arena plan P2.11 D12), from GAME2_HOST and GAME2_PUBLIC_PORTS,
+	// GAME3_HOST and so on; none in a slot with one.
+	More []UnitConfig
 	// NodeIP is the node's IP (FLUX_NODE_HOST_IP, set by FluxOS).
 	NodeIP string
 	// GamePorts are the game's container ports and PublicPorts the public ports they map to, in the same order
@@ -114,8 +117,18 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	if c.Game.DumpDir, err = VolumePath(getenv("GAME_DUMP_DIR"), "crash"); err != nil {
 		return c, fmt.Errorf("GAME_DUMP_DIR: %w", err)
 	}
+	for n := 1; getenv(unitVar(n, "HOST")) != ""; n++ {
+		u := UnitConfig{GameHost: getenv(unitVar(n, "HOST"))}
+		if u.PublicPorts, err = ParsePorts(getenv(unitVar(n, "PUBLIC_PORTS"))); err != nil {
+			return c, fmt.Errorf("%s: %w", unitVar(n, "PUBLIC_PORTS"), err)
+		}
+		c.More = append(c.More, u)
+	}
 	return c, c.check()
 }
+
+// unitVar names a variable of the slot's game container n, from 1: GAME2_HOST.
+func unitVar(n int, name string) string { return "GAME" + strconv.Itoa(n+1) + "_" + name }
 
 // VolumePath turns a folder of the game's volume, as the game sees it (/data/logs) or as the agent does
 // (/game/logs), into a path relative to the volume; empty gives def.
@@ -191,11 +204,29 @@ func (c Config) check() error {
 	if len(c.GamePorts) == 0 || len(c.GamePorts) != len(c.PublicPorts) {
 		errs = append(errs, fmt.Errorf("GAME_PORTS has %d ports and PUBLIC_PORTS %d: they pair up one to one", len(c.GamePorts), len(c.PublicPorts)))
 	}
+	seen := map[int]bool{}
+	for _, p := range c.PublicPorts {
+		seen[p] = true
+	}
+	for i, u := range c.More {
+		if len(u.PublicPorts) != len(c.GamePorts) {
+			errs = append(errs, fmt.Errorf("%s has %d ports and GAME_PORTS %d", unitVar(i+1, "PUBLIC_PORTS"), len(u.PublicPorts), len(c.GamePorts)))
+		}
+		for _, p := range u.PublicPorts {
+			if seen[p] {
+				errs = append(errs, fmt.Errorf("%s: port %d is another container's", unitVar(i+1, "PUBLIC_PORTS"), p))
+			}
+			seen[p] = true
+		}
+	}
 	if c.StateDir == "" {
 		errs = append(errs, errors.New("no state folder"))
 	}
 	return errors.Join(errs...)
 }
+
+// apiPort is the agent API's port for the first game container; each one after it has the next (arena plan P2.11 D30).
+const apiPort = 7070
 
 func (c *Config) defaults() {
 	if c.AnnounceEvery == 0 {
@@ -223,7 +254,16 @@ func (c *Config) defaults() {
 		c.GameDir = "/game"
 	}
 	if c.APIAddr == "" {
-		c.APIAddr = ":7070"
+		c.APIAddr = ":" + strconv.Itoa(apiPort)
+	}
+	for i := range c.More { // game2's volume is /game2 and its agent API the port after the first's
+		u := &c.More[i]
+		if u.GameDir == "" {
+			u.GameDir = c.GameDir + strconv.Itoa(i+2)
+		}
+		if u.APIAddr == "" {
+			u.APIAddr = ":" + strconv.Itoa(apiPort+i+1)
+		}
 	}
 	if c.BeaconAddr == "" {
 		c.BeaconAddr = ":7080"

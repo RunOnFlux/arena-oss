@@ -5,7 +5,8 @@ Earlier versions are described by their tags' commits.
 
 ## v0.14.0
 
-Leaderboards, faster releases, and servers that go from one game to another (arena plans P2.4 and P2.8, quick start).
+Leaderboards, browser games on a link, faster releases, several game containers on a server, and servers that go from one
+game to another (arena plans P2.4, P2.8 quick start, P2.9 and P2.11).
 
 Images: the agent 0.12.0 and the Go runtime 0.2.0. An older agent or runtime runs its game as before; it does not fetch code
 ahead, and it is not lent.
@@ -14,6 +15,10 @@ ahead, and it is not lent.
   download.
 - **Agent and launcher:** a server that no game uses can be lent to one that needs a server now. Between two games the launcher
   ends every process of the last one and deletes its files and secrets, and the next runs as another user with new secrets.
+- **Agent:** a server may have several game containers (arena plan P2.11, stage 3): `game`, `game2`, each with its matches,
+  health, secrets, logs, code and agent API port (7070, 7071). With one container nothing changes: the same environment, the
+  same files in the agent's volume, the same announce. A build's check runs on every container at once.
+- **`agent` package:** `Config.More` and `Agent.Slots` for the containers after the first; `code.Config` has `Cache` and `KeepDir`.
 - **Conformance, `Options.Quick`:** the check of a new version without playing matches to their end: the game says hello, its
   ports answer, it confirms a match and its control API is closed.
 - **Web SDK, `Leaderboards`**, new: the best players and one's own rank, a name to show, and the matches a player finished

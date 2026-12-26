@@ -242,7 +242,7 @@ type tee struct {
 func (t *tee) Enabled(ctx context.Context, l slog.Level) bool { return t.next.Enabled(ctx, l) }
 
 func (t *tee) Handle(ctx context.Context, r slog.Record) error {
-	if slot := t.a.slot; slot != nil && r.Level >= slog.LevelInfo {
+	if us := t.a.units; len(us) > 0 && r.Level >= slog.LevelInfo {
 		var sb strings.Builder
 		sb.WriteString(r.Message)
 		sb.WriteString(t.attrs)
@@ -250,7 +250,7 @@ func (t *tee) Handle(ctx context.Context, r slog.Record) error {
 			sb.WriteString(" " + t.group + at.String())
 			return true
 		})
-		slot.AddLog(r.Time, gameapi.SourceAgent, strings.ToLower(r.Level.String()), sb.String())
+		us[0].slot.AddLog(r.Time, gameapi.SourceAgent, strings.ToLower(r.Level.String()), sb.String())
 	}
 	return t.next.Handle(ctx, r)
 }

@@ -32,7 +32,7 @@ type tenancy struct {
 func (m *Manager) kept() tenancy {
 	if !m.tenancyRead {
 		m.tenancyRead = true
-		if b, err := os.ReadFile(filepath.Join(m.cfg.CacheDir, tenancyFile)); err == nil {
+		if b, err := os.ReadFile(filepath.Join(m.cfg.KeepDir, tenancyFile)); err == nil {
 			_ = json.Unmarshal(b, &m.tenant)
 		}
 	}
@@ -45,7 +45,7 @@ func (m *Manager) keep(t tenancy) error {
 	if err != nil {
 		return err
 	}
-	p := filepath.Join(m.cfg.CacheDir, tenancyFile)
+	p := filepath.Join(m.cfg.KeepDir, tenancyFile)
 	if err := os.WriteFile(p+".tmp", b, 0o600); err != nil {
 		return err
 	}

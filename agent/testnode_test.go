@@ -72,7 +72,7 @@ func TestAgentTestNode(t *testing.T) {
 			t.Fatalf("report %v, want level 1", prototext.Format(r))
 		}
 		n.waitReady(t, true)
-		if held := n.a.slot.State().GetMatches(); len(held) != 0 {
+		if held := n.a.units[0].slot.State().GetMatches(); len(held) != 0 {
 			t.Errorf("the slot still holds %v", held)
 		}
 	})
@@ -123,7 +123,7 @@ func TestAgentTestNode(t *testing.T) {
 			t.Fatal(e)
 		}
 		time.Sleep(5 * time.Second) //nolint:mnd // ports_within is 20 s: a running suite reports only later, so look at the hold
-		if n.a.slot.IsTesting() || n.reports() != 0 {
+		if n.a.units[0].slot.IsTesting() || n.reports() != 0 {
 			t.Fatal("a draining slot started its check")
 		}
 		// Undrained (the redeployed agent kept its drain, or fleet gave the move up), it is held at once and runs
@@ -131,7 +131,7 @@ func TestAgentTestNode(t *testing.T) {
 		if e := control(t, n.nc, &natsapi.Control{Command: &natsapi.Control_Drain{Drain: false}}); e != "" {
 			t.Fatal(e)
 		}
-		if !n.a.slot.IsTesting() {
+		if !n.a.units[0].slot.IsTesting() {
 			t.Fatal("undrained with a check due, the slot is not held from Ready")
 		}
 		if r := n.report(t, 3*time.Minute); r.GetCheckId() != "chk_2" || r.Level == nil || r.GetLevel() != 1 {
@@ -198,12 +198,12 @@ func TestAgentTestNode(t *testing.T) {
 	t.Run("level-capped/hello-after-config", func(t *testing.T) {
 		t.Parallel()
 		n := newTestNode(t, mockgame.Misbehaviour{}, 0, capped, func(n *node) { n.gameGate = make(chan struct{}) })
-		for n.a.slot.State().GetConfigVersion() == "" {
+		for n.a.units[0].slot.State().GetConfigVersion() == "" {
 			time.Sleep(10 * time.Millisecond)
 		}
 		close(n.gameGate)
 		n.waitReady(t, true)
-		if l := n.a.slot.State().GetLevel(); l != 0 {
+		if l := n.a.units[0].slot.State().GetLevel(); l != 0 {
 			t.Fatalf("level %d, want 0: the build's check certified level 0", l)
 		}
 	})
@@ -211,15 +211,15 @@ func TestAgentTestNode(t *testing.T) {
 	t.Run("level-capped/hello-before-config", func(t *testing.T) {
 		t.Parallel()
 		n := newTestNode(t, mockgame.Misbehaviour{}, 0, capped, func(n *node) { n.configGate = make(chan struct{}) })
-		for !n.a.slot.Helloed() {
+		for !n.a.units[0].slot.Helloed() {
 			time.Sleep(10 * time.Millisecond)
 		}
-		if l := n.a.slot.State().GetLevel(); l != 1 {
+		if l := n.a.units[0].slot.State().GetLevel(); l != 1 {
 			t.Fatalf("level %d before the config, want the game's 1", l)
 		}
 		close(n.configGate)
 		n.waitReady(t, true)
-		if l := n.a.slot.State().GetLevel(); l != 0 {
+		if l := n.a.units[0].slot.State().GetLevel(); l != 0 {
 			t.Fatalf("level %d, want 0: the build's check certified level 0", l)
 		}
 	})
@@ -243,7 +243,8 @@ type node struct {
 	// configGate, when set, holds slot.s1.config unanswered until closed; gameGate holds the game's start.
 	configGate, gameGate chan struct{}
 	apiAddr              string
-	matches              int // the game's, when several
+	matches              int                    // the game's, when several
+	second               *mockgame.Misbehaviour // of the game in the slot's second container; nil for one container
 }
 
 func withoutCheck(n *node) { n.sc.Check = nil }
@@ -279,6 +280,15 @@ func newTestNode(t *testing.T, mis mockgame.Misbehaviour, drop int, opts ...func
 	for _, o := range opts {
 		o(n)
 	}
+	secrets := &natsapi.SlotSecrets{Version: "sec1", SlotSecret: []byte("0123456789abcdef0123456789abcdef")}
+	var second net.Listener
+	if n.second != nil {
+		if second, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
+			t.Fatal(err)
+		}
+		n.cfg.More = []UnitConfig{{GameHost: "127.0.0.3", GameDir: t.TempDir(), PublicPorts: []int{23421, 23422}, APIListener: second}}
+		secrets.MoreUnits = []*natsapi.UnitSecrets{{SlotSecret: []byte("fedcba9876543210fedcba9876543210")}}
+	}
 	respond := func(subject string, reply func(*nats.Msg) []byte) {
 		if _, err := nc.Subscribe(subject, func(m *nats.Msg) {
 			if b := reply(m); b != nil {
@@ -307,8 +317,8 @@ func newTestNode(t *testing.T, mis mockgame.Misbehaviour, drop int, opts ...func
 		t.Fatal(err)
 	}
 	respond("slot.s1.secrets", func(*nats.Msg) []byte {
-		b, _ := proto.Marshal(&natsapi.SlotSecrets{Version: "sec1", SlotSecret: []byte("0123456789abcdef0123456789abcdef"),
-			CertPem: string(cert), KeyPem: string(key), CertSha256: sum})
+		secrets.CertPem, secrets.KeyPem, secrets.CertSha256 = string(cert), string(key), sum
+		b, _ := proto.Marshal(secrets)
 		return b
 	})
 	respond("slot.s1.check", func(m *nats.Msg) []byte {
@@ -359,6 +369,15 @@ func newTestNode(t *testing.T, mis mockgame.Misbehaviour, drop int, opts ...func
 	gameCfg := mockgame.Config{Level: 1, AllocationWait: 1, Ports: cfg.GamePorts, DataDir: cfg.GameDir, AgentURL: "http://" + addr,
 		ControlPort: testkit.FreePort(t), Misbehave: mis, Matches: n.matches, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	ctx, cancel := context.WithCancel(context.Background())
+	if n.second != nil { // on another address, since both containers listen on the same ports
+		gameCfg.Host = testGameHost
+		other := gameCfg
+		other.Host, other.DataDir, other.AgentURL = n.cfg.More[0].GameHost, n.cfg.More[0].GameDir, "http://"+second.Addr().String()
+		other.ControlPort, other.Misbehave = testkit.FreePort(t), *n.second
+		var wg sync.WaitGroup
+		wg.Go(func() { supervise(ctx, t, other) })
+		t.Cleanup(func() { cancel(); wg.Wait() })
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -470,7 +489,7 @@ func (n *node) waitReady(t *testing.T, want bool) {
 				reports = append(reports, prototext.Format(r))
 			}
 			t.Fatalf("the slot never announced itself Ready: held for its check %v, state %v, reports %v",
-				n.a.slot.IsTesting(), n.a.slot.State(), reports)
+				n.a.units[0].slot.IsTesting(), n.a.units[0].slot.State(), reports)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

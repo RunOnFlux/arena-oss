@@ -98,8 +98,8 @@ func (m *Manager) runAhead(ctx context.Context) {
 }
 
 func (m *Manager) fetchAhead(ctx context.Context, a *natsapi.CodeAhead) error {
-	m.fetching.Lock()
-	defer m.fetching.Unlock()
+	m.cfg.Cache.fetching.Lock()
+	defer m.cfg.Cache.fetching.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}

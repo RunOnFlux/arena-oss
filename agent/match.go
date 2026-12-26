@@ -5,8 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net"
-	"net/http"
+	"slices"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -26,27 +25,12 @@ const (
 	seatsSubject    = "slot.%s.seats"
 )
 
-// newSlot makes the game side of the agent.
-func (a *Agent) newSlot() (*gameapi.Slot, error) {
-	gc := a.cfg.Game
-	gc.SlotID, gc.DataDir, gc.GameHost, gc.Log = a.cfg.SlotID, a.cfg.GameDir, a.cfg.GameHost, a.cfg.Log
-	gc.StateDir = a.cfg.StateDir // the matches it holds, re-adopted after a restart (arena plan P2.3 T30)
-	for i, p := range a.cfg.PublicPorts {
-		gc.Ports = append(gc.Ports, gameapi.Port{Public: p, Container: a.cfg.GamePorts[i]})
-	}
-	gc.Keys, gc.Events, gc.Changed, gc.Logs = a.Key, a.publishEvent, a.poke, a.publishLogs
-	return gameapi.New(gc)
-}
-
-// Slot is the agent's game side.
-func (a *Agent) Slot() *gameapi.Slot { return a.slot }
-
 // poke makes the agent announce now: what it announces changed. The code side looks again too: a match may have
 // ended, which a new version waits for.
 func (a *Agent) poke() {
 	a.announceNow()
-	if a.code != nil {
-		a.code.Poke()
+	for _, u := range a.units {
+		u.code.Poke()
 	}
 }
 
@@ -57,32 +41,6 @@ func (a *Agent) announceNow() {
 	case a.changed <- struct{}{}:
 	default:
 	}
-}
-
-// serveAPI serves the agent API to the game until ctx ends.
-func (a *Agent) serveAPI(ctx context.Context) error {
-	l := a.cfg.APIListener
-	if l == nil {
-		var err error
-		if l, err = net.Listen("tcp", a.cfg.APIAddr); err != nil {
-			return fmt.Errorf("agent API: %w", err)
-		}
-	}
-	h := a.apiHandler()
-	if a.cfg.WrapAPI != nil {
-		h = a.cfg.WrapAPI(h)
-	}
-	srv := &http.Server{Handler: h, ReadHeaderTimeout: a.cfg.RequestTimeout}
-	go func() {
-		<-ctx.Done()
-		_ = srv.Close()
-	}()
-	go func() {
-		if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			a.cfg.Log.Error("agent API", "err", err)
-		}
-	}()
-	return nil
 }
 
 // publishEvent sends a match event on slot.<id>.match.
@@ -118,7 +76,7 @@ func (a *Agent) seats(msg *nats.Msg) {
 	rep := &natsapi.AddSeatsReply{}
 	if err := proto.Unmarshal(msg.Data, &req); err != nil {
 		rep.Reason = gameapi.BadRequest
-	} else if reason := a.slot.AddSeats(req.GetMatchId(), req.GetPlayers(), req.GetRejoin()); reason != "" {
+	} else if reason := a.addSeats(req.GetMatchId(), req.GetPlayers(), req.GetRejoin()); reason != "" {
 		rep.Reason = reason
 	} else {
 		rep.Accepted = true
@@ -134,9 +92,11 @@ func (a *Agent) allocate(msg *nats.Msg) {
 	rep := &natsapi.AllocateReply{}
 	if err := proto.Unmarshal(msg.Data, &req); err != nil || req.GetMatch() == nil {
 		rep.Reason = gameapi.BadRequest
-	} else if a.slot.IsTesting() {
+	} else if u := a.unitAt(req.GetMatch().GetPort()); u == nil {
+		rep.Reason = gameapi.BadRequest
+	} else if u.slot.IsTesting() {
 		rep.Reason = gameapi.NotReady // its check runs, or failed (testnode.go)
-	} else if _, reason := a.slot.Allocate(req.GetMatch()); reason != "" {
+	} else if _, reason := u.slot.Allocate(req.GetMatch()); reason != "" {
 		rep.Reason = reason
 	} else {
 		rep.Accepted = true
@@ -153,18 +113,18 @@ func (a *Agent) control(msg *nats.Msg) {
 	if err = proto.Unmarshal(msg.Data, &c); err == nil {
 		switch cmd := c.Command.(type) {
 		case *natsapi.Control_Drain:
-			undrain := !cmd.Drain && a.slot.Draining()
-			if undrain && a.checkDue(a.slot.Config()) {
-				a.slot.Testing(true) // a check it did not run while draining holds it from Ready (testnode.go)
+			undrain := !cmd.Drain && a.draining()
+			if undrain && a.checkDue(a.units[0].slot.Config()) {
+				a.testing(true) // a check it did not run while draining holds it from Ready (testnode.go)
 			}
-			if err = a.slot.SetDrain(cmd.Drain); err == nil && undrain {
+			if err = a.drain(cmd.Drain); err == nil && undrain {
 				select { // the config again, so a check skipped while draining runs now
 				case a.reconfigure <- struct{}{}:
 				default:
 				}
 			}
 		case *natsapi.Control_Restart_:
-			err = a.slot.RequestRestart(cmd.Restart.GetNow())
+			err = a.restart(cmd.Restart.GetNow())
 		case *natsapi.Control_ConfigChanged_:
 			select {
 			case a.reconfigure <- struct{}{}:
@@ -173,7 +133,7 @@ func (a *Agent) control(msg *nats.Msg) {
 		case *natsapi.Control_DebugExit_:
 			err = a.debugExit()
 		case *natsapi.Control_Inspect_:
-			rep.MatchJson, err = a.slot.MatchJSON()
+			rep.MatchJson, err = a.matchJSON()
 		case *natsapi.Control_Lookup_:
 			rep.Resolved, err = a.lookup(cmd.Lookup.GetNames())
 		default:
@@ -204,10 +164,10 @@ func (a *Agent) configure(ctx context.Context, nc *nats.Conn) {
 	for {
 		sc, err := a.fetchConfig(ctx, nc, version)
 		if err == nil && a.holdForCheck(sc) {
-			a.slot.Testing(true) // before the config lets the slot announce Ready (testnode.go)
+			a.testing(true) // before the config lets the slot announce Ready (testnode.go)
 		}
 		if err == nil {
-			err = a.slot.Apply(sc)
+			err = a.each(func(u *unit) error { return u.slot.Apply(sc) })
 		}
 		if err == nil {
 			err = a.configureCode(sc)
@@ -215,7 +175,9 @@ func (a *Agent) configure(ctx context.Context, nc *nats.Conn) {
 		if err == nil {
 			a.applySettings(sc.GetSettings())
 			if err = a.syncSecrets(ctx, nc, sc.GetSecretsVersion()); err == nil {
-				a.code.Settled()
+				for _, u := range a.units {
+					u.code.Settled()
+				}
 			}
 		}
 		wait := a.cfg.RetryWait
@@ -263,20 +225,28 @@ func (a *Agent) syncSecrets(ctx context.Context, nc *nats.Conn, version string) 
 	if err := proto.Unmarshal(msg.Data, &s); err != nil {
 		return fmt.Errorf("slot secrets: %w", err)
 	}
-	if len(s.GetSlotSecret()) == 0 || s.GetCertPem() == "" || s.GetKeyPem() == "" {
+	own := append([]*natsapi.UnitSecrets{{SlotSecret: s.GetSlotSecret(), LauncherKey: s.GetLauncherKey()}}, s.GetMoreUnits()...)
+	if len(own) != len(a.units) || slices.ContainsFunc(own, func(o *natsapi.UnitSecrets) bool { return len(o.GetSlotSecret()) == 0 }) ||
+		s.GetCertPem() == "" || s.GetKeyPem() == "" {
 		return errors.New("slot secrets: fleet sent an incomplete bundle")
 	}
-	if err := a.slot.WriteSecrets(hex.EncodeToString(s.GetSlotSecret()), []byte(s.GetCertPem()), []byte(s.GetKeyPem())); err != nil {
+	if err := a.each(func(u *unit) error {
+		secret := hex.EncodeToString(own[u.n].GetSlotSecret())
+		if err := u.slot.WriteSecrets(secret, []byte(s.GetCertPem()), []byte(s.GetKeyPem())); err != nil {
+			return err
+		}
+		if err := u.slot.WriteNextTLS([]byte(s.GetNextCertPem()), []byte(s.GetNextKeyPem())); err != nil {
+			return err
+		}
+		u.code.SetKey(own[u.n].GetLauncherKey())
+		a.test.mu.Lock()
+		u.secret = secret
+		a.test.mu.Unlock()
+		return nil
+	}); err != nil {
 		return fmt.Errorf("slot secrets: %w", err)
 	}
-	if err := a.slot.WriteNextTLS([]byte(s.GetNextCertPem()), []byte(s.GetNextKeyPem())); err != nil {
-		return fmt.Errorf("slot secrets: %w", err)
-	}
-	a.code.SetKey(s.GetLauncherKey())
 	a.secretsVersion, a.certSHA256 = s.GetVersion(), s.GetCertSha256()
-	a.test.mu.Lock()
-	a.test.secret = hex.EncodeToString(s.GetSlotSecret())
-	a.test.mu.Unlock()
 	a.cfg.Log.Info("slot secrets written", "version", s.GetVersion(), "cert", s.GetCertSha256(), "next", s.GetNextCertSha256())
 	return nil
 }
