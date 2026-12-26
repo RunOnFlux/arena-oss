@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -174,7 +175,7 @@ type Game struct {
 	draining     bool
 	restartAfter bool
 	restartNow   chan struct{}
-	agentLost    chan struct{} // closed when a heartbeat did not reach the agent (ExitOnAgentError)
+	agentLost    chan struct{} // closed when the agent was out of reach (ExitOnAgentError)
 	lostOnce     sync.Once
 	stopped      bool
 	broadcasts   []string
@@ -364,6 +365,9 @@ func (g *Game) runIntegrated(ctx context.Context) (int, error) {
 		case <-ctx.Done():
 		}
 	}()
+	if g.cfg.Misbehave.ExitOnAgentError {
+		go g.watchAgent(ctx)
+	}
 	reply, err := g.hello(ctx)
 	if err != nil {
 		return 1, err
@@ -493,6 +497,30 @@ func (g *Game) heartbeats(ctx context.Context, every time.Duration) {
 			g.restartAfter = true
 		}
 		g.mu.Unlock()
+	}
+}
+
+// watchAgent is ExitOnAgentError between heartbeats, one of which need not fall in a quick restart: it holds a connection
+// to the agent, which ends with the agent's process.
+func (g *Game) watchAgent(ctx context.Context) {
+	u, err := url.Parse(g.cfg.AgentURL)
+	if err != nil {
+		return
+	}
+	const renew = 10 * time.Second // before a server drops a connection that says nothing
+	for ctx.Err() == nil {
+		c, err := (&net.Dialer{}).DialContext(ctx, "tcp", u.Host)
+		if err == nil {
+			stop := context.AfterFunc(ctx, func() { _ = c.Close() })
+			_ = c.SetReadDeadline(time.Now().Add(renew))
+			_, err = c.Read(make([]byte, 1))
+			stop()
+			_ = c.Close()
+		}
+		if err != nil && !errors.Is(err, os.ErrDeadlineExceeded) && ctx.Err() == nil {
+			g.lostOnce.Do(func() { close(g.agentLost) })
+			return
+		}
 	}
 }
 
