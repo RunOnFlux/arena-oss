@@ -15,13 +15,17 @@ import (
 )
 
 // TestMeasure (arena plan P2.4 voice T01) prints what the module takes of the agent's share: COMMS_MEASURE=1 runs
-// matches of ten in two teams with two of each team talking all the time, one match and then five, 12 s each. The
+// matches of ten in two teams with two of each team talking all the time, one match and then five, 12 s each (COMMS_MEASURE=try: half a second). The
 // players run in this process and the module in another, whose CPU and memory are read. With COMMS_CPU (0.1) and
 // COMMS_IMAGE (any small image) the module runs in a container held to that share and 100 MB; build the test with
 // CGO_ENABLED=0 then.
 func TestMeasure(t *testing.T) {
 	if os.Getenv("COMMS_MEASURE") == "" {
 		t.Skip("COMMS_MEASURE=1 measures")
+	}
+	frames := 600
+	if os.Getenv("COMMS_MEASURE") == "try" {
+		frames = 25
 	}
 	for _, matches := range []int{1, 5} {
 		args := []string{os.Args[0], "-test.run", "^TestMeasureServer$"}
@@ -46,7 +50,7 @@ func TestMeasure(t *testing.T) {
 					t.Fatal(err)
 				}
 				if a, ok := strings.CutPrefix(l, "> "); ok {
-					return strings.TrimSpace(strings.ReplaceAll(a, "~", "\n"))
+					return strings.ReplaceAll(strings.TrimSuffix(a, "\n"), "~", "\n") // an SDP ends with a line break of its own
 				}
 			}
 		}
@@ -64,7 +68,7 @@ func TestMeasure(t *testing.T) {
 		var wg sync.WaitGroup
 		for i, c := range cs {
 			if i%10 < 4 {
-				wg.Go(func() { c.talk(byte(i%10+1), 600) })
+				wg.Go(func() { c.talk(byte(i%10+1), frames) })
 			}
 		}
 		wg.Wait()
@@ -74,13 +78,13 @@ func TestMeasure(t *testing.T) {
 		for i, c := range cs {
 			for w := range 4 {
 				if w%2 == i%10%2 && w != i%10 {
-					want += 600
+					want += frames
 					heard += c.got(byte(w + 1))
 				}
 			}
 			delay = max(delay, c.delay)
 		}
-		fmt.Printf("%d matches, %d players: empty %s | joined %s | after 12 s of talk %s | heard %.2f%% | worst delay %s\n",
+		fmt.Printf("%d matches, %d players: empty %s | joined %s | after the talk %s | heard %.2f%% | worst delay %s\n",
 			matches, len(cs), empty, joined, after, 100*float64(heard)/float64(want), delay.Round(time.Millisecond))
 		in.Close()
 		_ = cmd.Wait()
@@ -100,7 +104,7 @@ func TestMeasureServer(t *testing.T) {
 		if err == io.EOF {
 			return
 		}
-		f := strings.SplitN(strings.TrimSpace(l), " ", 5)
+		f := strings.SplitN(strings.TrimSuffix(l, "\n"), " ", 5)
 		if f[0] == "stat" {
 			var ru syscall.Rusage
 			_ = syscall.Getrusage(syscall.RUSAGE_SELF, &ru)
