@@ -169,6 +169,14 @@ func TestTwoUnits(t *testing.T) {
 	w := newTwoUnits(t, &natsapi.SlotConfig{Version: "v1", Recycle: natsapi.SlotConfig_RECYCLE_RESET, SecretsVersion: "s1", GameUid: uid, GameGid: gid},
 		&natsapi.SlotSecrets{Version: "s1", SlotSecret: bytes.Repeat([]byte{1}, 32), CertPem: "CERT", KeyPem: "KEY",
 			MoreUnits: []*natsapi.UnitSecrets{{SlotSecret: bytes.Repeat([]byte{2}, 32)}}})
+	// Its config and secrets are in: a match before them is refused for that.
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(w.cfg.More[0].GameDir, ".arena", "secret")); err == nil {
+			break
+		} else if time.Now().After(end) {
+			t.Fatal(err)
+		}
+	}
 	w.game(0)
 	a := w.until("the first container alone Ready", func(a *natsapi.Announce) bool { return a.GetGame().GetReady() })
 	if len(a.GetUnits()) != 2 || a.GetUnits()[1].GetGame().GetReady() || !proto.Equal(a.GetGame(), a.GetUnits()[0].GetGame()) {

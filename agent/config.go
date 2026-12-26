@@ -212,6 +212,9 @@ func (c Config) check() error {
 		if len(u.PublicPorts) != len(c.GamePorts) {
 			errs = append(errs, fmt.Errorf("%s has %d ports and GAME_PORTS %d", unitVar(i+1, "PUBLIC_PORTS"), len(u.PublicPorts), len(c.GamePorts)))
 		}
+		if n := len(u.GamePorts); n != 0 && n != len(c.GamePorts) {
+			errs = append(errs, fmt.Errorf("container %s has %d container ports and GAME_PORTS %d", unitName(i+1), n, len(c.GamePorts)))
+		}
 		for _, p := range u.PublicPorts {
 			if seen[p] {
 				errs = append(errs, fmt.Errorf("%s: port %d is another container's", unitVar(i+1, "PUBLIC_PORTS"), p))

@@ -405,7 +405,7 @@ func (a *Agent) announcement() *natsapi.Announce {
 			m.Units = append(m.Units, &natsapi.Unit{Game: g, Code: u.code.State()})
 		}
 		for i, public := range u.PublicPorts {
-			m.Ports = append(m.Ports, &natsapi.Port{PublicPort: uint32(public), ContainerPort: uint32(a.cfg.GamePorts[i]), Unit: uint32(u.n)}) //nolint:gosec // ports are checked to be 1-65535
+			m.Ports = append(m.Ports, &natsapi.Port{PublicPort: uint32(public), ContainerPort: uint32(u.GamePorts[i]), Unit: uint32(u.n)}) //nolint:gosec // ports are checked to be 1-65535
 		}
 		for _, p := range u.slot.FreePorts() {
 			m.FreePorts = append(m.FreePorts, uint32(p)) //nolint:gosec // as above

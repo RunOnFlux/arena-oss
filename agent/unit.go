@@ -30,6 +30,9 @@ type UnitConfig struct {
 	// container ports (Config.GamePorts, the same in every container) map to.
 	GameHost, GameDir string
 	PublicPorts       []int
+	// GamePorts are its container ports when they are not Config.GamePorts: containers that share one host, as in tests and
+	// arena's simulated fleet. On Flux each container has the same ones, on a name of its own.
+	GamePorts []int
 	// APIAddr is where the agent API listens for it; APIListener, when set, is used instead (tests).
 	APIAddr     string
 	APIListener net.Listener
@@ -59,11 +62,14 @@ func unitName(n int) string {
 
 // newUnits makes the slot's units.
 func (a *Agent) newUnits() error {
-	first := UnitConfig{GameHost: a.cfg.GameHost, GameDir: a.cfg.GameDir, PublicPorts: a.cfg.PublicPorts,
+	first := UnitConfig{GameHost: a.cfg.GameHost, GameDir: a.cfg.GameDir, PublicPorts: a.cfg.PublicPorts, GamePorts: a.cfg.GamePorts,
 		APIAddr: a.cfg.APIAddr, APIListener: a.cfg.APIListener}
 	var units []*unit
 	cache := &code.Cache{}
 	for n, uc := range append([]UnitConfig{first}, a.cfg.More...) {
+		if len(uc.GamePorts) == 0 {
+			uc.GamePorts = a.cfg.GamePorts
+		}
 		u := &unit{UnitConfig: uc, a: a, n: n, log: a.cfg.Log, rec: &mockagent.Recorder{}}
 		state := a.cfg.StateDir
 		if n > 0 {
@@ -79,7 +85,7 @@ func (a *Agent) newUnits() error {
 		gc.SlotID, gc.DataDir, gc.GameHost, gc.Log = a.cfg.SlotID, uc.GameDir, uc.GameHost, u.log
 		gc.StateDir = state // the matches it holds, re-adopted after a restart (arena plan P2.3 T30)
 		for i, p := range uc.PublicPorts {
-			gc.Ports = append(gc.Ports, gameapi.Port{Public: p, Container: a.cfg.GamePorts[i]})
+			gc.Ports = append(gc.Ports, gameapi.Port{Public: p, Container: uc.GamePorts[i]})
 		}
 		gc.Keys, gc.Events, gc.Changed, gc.Logs = a.Key, a.publishEvent, a.poke, u.publishLogs
 		var err error
@@ -89,7 +95,7 @@ func (a *Agent) newUnits() error {
 		if u.code, err = code.New(code.Config{CacheDir: filepath.Join(a.cfg.StateDir, codeCache), KeepDir: u.keepDir(state),
 			Cache: cache, GameDir: uc.GameDir, Link: a.codeLink, HTTP: a.cfg.CodeHTTP, Idle: a.idle, Hold: u.slot.CodeHold,
 			Changed: a.announceNow, Vacate: u.slot.Vacate, Cleaned: a.configureAgain,
-			Logs: u.launcherLogs, Ports: a.cfg.GamePorts, Log: u.log.With("part", "code")}); err != nil {
+			Logs: u.launcherLogs, Ports: uc.GamePorts, Log: u.log.With("part", "code")}); err != nil {
 			return err
 		}
 		units = append(units, u)

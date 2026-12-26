@@ -444,7 +444,7 @@ func (d *checkDriven) Allocate(m agentapi.MatchContext) (agentapi.MatchContext, 
 		return m, err
 	}
 	// The suite names the game's port; the slot's matches go by the public port FluxOS maps to it.
-	for i, c := range d.u.a.cfg.GamePorts {
+	for i, c := range d.u.GamePorts {
 		public := uint32(d.u.PublicPorts[i]) //nolint:gosec // ports are checked to be 1-65535
 		if c == m.ContainerPort {
 			nm.Port = public
