@@ -378,6 +378,18 @@ func TestTwoUnitsCode(t *testing.T) {
 	}
 }
 
+// TestTwoUnitsCheckNotRun: a suite that can't run says so for both containers. buildcheck takes a report of one container
+// for an older agent's, and its reason would hide this one's.
+func TestTwoUnitsCheckNotRun(t *testing.T) {
+	n := newTestNode(t, mockgame.Misbehaviour{}, 0, func(n *node) {
+		n.second, n.sc.PortsPerMatch = &mockgame.Misbehaviour{}, 3 // two ports are no group of three: the suite refuses
+	})
+	r := n.report(t, time.Minute)
+	if r.GetContainers() != 2 || r.GetPortsPerMatch() != 3 || r.Level != nil || r.GetItems()[0].GetStatus() != natsapi.CheckReport_CheckItem_STATUS_NOT_RUN {
+		t.Fatalf("report %s, want a suite of two containers that did not run", prototext.Format(r))
+	}
+}
+
 // TestTwoUnitsCheck (arena plan P2.11 D33, U-04): a build's check runs on both containers at once and sends one report. The
 // build passes only when both do, and the report says which one failed.
 func TestTwoUnitsCheck(t *testing.T) {

@@ -175,6 +175,7 @@ func (a *Agent) maybeCheck(ctx context.Context, nc *nats.Conn, sc *natsapi.SlotC
 				// buildcheck waiting for its deadline.
 				a.cfg.Log.Error("the build's check did not run", "check", id, "err", err)
 				report = &natsapi.CheckReport{CheckId: id, SlotId: a.cfg.SlotID, AgentVersion: a.cfg.Version, At: timestamppb.Now(),
+					Containers: uint32(len(a.units)), PortsPerMatch: max(sc.GetPortsPerMatch(), 1), //nolint:gosec // a few; as the suite's own report
 					Items: []*natsapi.CheckReport_CheckItem{{Name: "suite", Status: natsapi.CheckReport_CheckItem_STATUS_NOT_RUN,
 						Detail: "the suite did not run: " + err.Error()}}}
 			}
