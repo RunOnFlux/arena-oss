@@ -70,6 +70,7 @@ func (a *Agent) launcherLogs(ls []launcherapi.LogLine) {
 func (a *Agent) configureCode(sc *natsapi.SlotConfig) error {
 	c := sc.GetCode()
 	a.code.Configure(c)
+	a.code.Ahead(sc.GetCodeAhead())
 	if c == nil {
 		return nil
 	}

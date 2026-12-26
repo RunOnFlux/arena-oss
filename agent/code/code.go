@@ -76,6 +76,9 @@ type Manager struct {
 	seen    time.Time // when the launcher last called
 	uid     int
 	running string // the version the launcher runs, as it reported
+	ahead   ahead
+
+	fetching sync.Mutex // held while a version is fetched into the cache
 }
 
 // tenancyFile keeps the tenancy's user in the cache folder, so a restarted agent gives the game the same one.
@@ -116,7 +119,7 @@ func New(cfg Config) (*Manager, error) {
 		return nil, err
 	}
 	// The generation starts past any an earlier agent gave, so a launcher that outlived it takes the new state.
-	m := &Manager{cfg: cfg, wake: make(chan struct{}, 1), gencond: make(chan struct{}), gen: uint64(cfg.Now().UnixNano()), //nolint:gosec // after 1970
+	m := &Manager{cfg: cfg, wake: make(chan struct{}, 1), ahead: ahead{wake: make(chan struct{}, 1)}, gencond: make(chan struct{}), gen: uint64(cfg.Now().UnixNano()), //nolint:gosec // after 1970
 		state: &natsapi.CodeState{}}
 	return m, nil
 }
@@ -197,6 +200,9 @@ func (m *Manager) set(sha string, st natsapi.CodeState_State, reason, detail str
 
 // Run brings the wanted version up and keeps it, until ctx ends.
 func (m *Manager) Run(ctx context.Context) {
+	done := make(chan struct{})
+	go func() { defer close(done); m.runAhead(ctx) }()
+	defer func() { <-done }()
 	failed := map[string]bool{} // versions that failed for good, until the config changes
 	var lastWant string
 	for {
@@ -399,13 +405,30 @@ func (m *Manager) part(sha string) string     { return filepath.Join(m.cfg.Cache
 // cached returns the version's manifest, fetching and unpacking it first when the cache has not it.
 func (m *Manager) cached(ctx context.Context, sc *natsapi.SlotCode) (bundle.Manifest, error) {
 	sha := sc.GetSha256()
-	var mf bundle.Manifest
-	if b, err := os.ReadFile(m.manifest(sha)); err == nil && json.Unmarshal(b, &mf) == nil {
-		if _, err := os.Stat(m.dir(sha)); err == nil {
-			now := m.cfg.Now()
-			_ = os.Chtimes(m.manifest(sha), now, now) // recently used
-			return mf, nil
-		}
+	m.stopAhead() // it goes on from where that download got
+	m.fetching.Lock()
+	defer m.fetching.Unlock()
+	return m.fill(ctx, sc, 0, func(st natsapi.CodeState_State, reason, detail string) { m.set(sha, st, reason, detail) })
+}
+
+// have is a cached version's manifest.
+func (m *Manager) have(sha string) (mf bundle.Manifest, ok bool) {
+	b, err := os.ReadFile(m.manifest(sha))
+	if err != nil || json.Unmarshal(b, &mf) != nil {
+		return mf, false
+	}
+	_, err = os.Stat(m.dir(sha))
+	return mf, err == nil
+}
+
+// fill is cached with m.fetching held, at most rate bytes a second (0: any), telling say how it goes.
+func (m *Manager) fill(ctx context.Context, sc *natsapi.SlotCode, rate int64, say func(natsapi.CodeState_State, string, string)) (bundle.Manifest, error) {
+	sha := sc.GetSha256()
+	mf, ok := m.have(sha)
+	if ok {
+		now := m.cfg.Now()
+		_ = os.Chtimes(m.manifest(sha), now, now) // recently used
+		return mf, nil
 	}
 	if int64(sc.GetBytes()) > int64(sc.GetCacheBytes()) && sc.GetCacheBytes() > 0 { //nolint:gosec // sizes
 		return mf, fail(reasonCacheFull, true, fmt.Errorf("the version's %d bytes exceed the cache's %d", sc.GetBytes(), sc.GetCacheBytes()))
@@ -413,10 +436,10 @@ func (m *Manager) cached(ctx context.Context, sc *natsapi.SlotCode) (bundle.Mani
 	if err := m.evict(sc, sha); err != nil {
 		return mf, err
 	}
-	m.set(sha, natsapi.CodeState_STATE_FETCHING, "", "")
+	say(natsapi.CodeState_STATE_FETCHING, "", "")
 	var err error
 	for attempt := 0; ; attempt++ {
-		if err = m.download(ctx, sc); err == nil {
+		if err = m.download(ctx, sc, rate, say); err == nil {
 			break
 		}
 		var fe *failure
@@ -425,13 +448,13 @@ func (m *Manager) cached(ctx context.Context, sc *natsapi.SlotCode) (bundle.Mani
 		}
 		m.cfg.Log.Warn("code: the download's SHA-256 is not the version's; fetching it once more", "sha256", sha)
 	}
-	m.set(sha, natsapi.CodeState_STATE_UNPACKING, "", "")
+	say(natsapi.CodeState_STATE_UNPACKING, "", "")
 	return m.unpack(sc)
 }
 
 // download fetches the version into its .part file, resuming what is there, asking for a fresh link whenever one is
 // refused or expires, and checks the whole file's SHA-256. A mismatch deletes it.
-func (m *Manager) download(ctx context.Context, sc *natsapi.SlotCode) error {
+func (m *Manager) download(ctx context.Context, sc *natsapi.SlotCode, rate int64, say func(natsapi.CodeState_State, string, string)) error {
 	sha, size := sc.GetSha256(), int64(sc.GetBytes()) //nolint:gosec // a size
 	p := m.part(sha)
 	stalled := 0
@@ -457,14 +480,14 @@ func (m *Manager) download(ctx context.Context, sc *natsapi.SlotCode) error {
 		switch link.GetError() {
 		case "":
 		case "rate_limited", "unavailable":
-			m.set(sha, natsapi.CodeState_STATE_FETCHING, reasonNoLink, link.GetError())
+			say(natsapi.CodeState_STATE_FETCHING, reasonNoLink, link.GetError())
 			return errWait
 		default:
 			return fail(reasonNoLink, false, errors.New(link.GetError()))
 		}
 		// A link refused or expired, or a transfer cut, asks for another link and goes on from where it stopped; a
 		// few in a row with no byte gained wait for the slot's retry.
-		if _, err := m.fetch(ctx, link.GetUrl(), p, have, size); err != nil {
+		if _, err := m.fetch(ctx, link.GetUrl(), p, have, size, rate); err != nil {
 			return err
 		}
 		if fi, err := os.Stat(p); err == nil && fi.Size() > have {
@@ -480,7 +503,7 @@ const maxStalls = 3
 
 // fetch appends the bytes from have to the .part file. It returns false when the link no longer serves (expired,
 // refused), so a fresh one is asked for; a failure of the transfer itself is an error.
-func (m *Manager) fetch(ctx context.Context, url, p string, have, size int64) (bool, error) {
+func (m *Manager) fetch(ctx context.Context, url, p string, have, size, rate int64) (bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return false, fail(reasonNoLink, false, err)
@@ -511,7 +534,7 @@ func (m *Manager) fetch(ctx context.Context, url, p string, have, size int64) (b
 	if err != nil {
 		return false, fail(reasonCacheFull, false, err)
 	}
-	n, err := io.Copy(f, io.LimitReader(resp.Body, size-have+1))
+	n, err := io.Copy(f, io.LimitReader(paced(ctx, resp.Body, rate), size-have+1))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
