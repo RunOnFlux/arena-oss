@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/runonflux/arena-oss/agent/comms"
 	"github.com/runonflux/arena-oss/agent/jointoken"
 )
 
@@ -62,6 +63,9 @@ type Config struct {
 	MaxPlayers int
 	// Boards are the game's leaderboards, empty at each start.
 	Boards []Board
+	// Voice and Text are whom a match's voice and text reach until its game says otherwise, as a queue's config says it;
+	// off by default.
+	Voice, Text comms.Mode
 	// TicketTTL is how long a ticket waits before it fails as expired (5 min).
 	TicketTTL time.Duration
 	// ConfirmWait is how long the server may take to confirm a match (40 s).
@@ -113,6 +117,7 @@ type Platform struct {
 	saves    saves
 	boards   boards
 	server   *Server
+	voice    voice
 }
 
 // New makes a stand-in, which works until ctx ends.
@@ -125,6 +130,12 @@ func New(ctx context.Context, c Config) (*Platform, error) {
 	}
 	if c.ConfirmWait == 0 {
 		c.ConfirmWait = DefaultConfirmWait
+	}
+	if c.Voice == "" {
+		c.Voice = comms.Off
+	}
+	if c.Text == "" {
+		c.Text = comms.Off
 	}
 	if c.On == nil {
 		c.On = func(Event) {}
@@ -157,6 +168,9 @@ func New(ctx context.Context, c Config) (*Platform, error) {
 		for {
 			select {
 			case <-ctx.Done():
+				p.mu.Lock()
+				p.voice.close()
+				p.mu.Unlock()
 				return
 			case now := <-t.C:
 				p.tick(now)

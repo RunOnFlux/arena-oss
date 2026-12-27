@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
@@ -21,6 +20,7 @@ import (
 	"time"
 
 	"github.com/runonflux/arena-oss/contract/agentapi"
+	"github.com/runonflux/arena-oss/contract/testkit"
 	"github.com/runonflux/arena-oss/contract/testkit/mockagent"
 	"github.com/runonflux/arena-oss/framework/slot"
 	"github.com/runonflux/arena-oss/framework/transport"
@@ -175,13 +175,13 @@ func (r *run) play(ctx context.Context, dir string) error {
 	}
 	srv := httptest.NewServer(r.agent.Handler())
 	defer srv.Close()
-	ports, err := freePorts(r.g.Matches * len(r.g.Ports))
-	if err != nil {
-		return err
-	}
+	ports := make([]int, r.g.Matches*len(r.g.Ports))
 	list := make([]string, len(ports))
-	for i, p := range ports {
-		list[i] = strconv.Itoa(p)
+	for i := range ports {
+		if ports[i], err = testkit.TryFreePort(); err != nil {
+			return err
+		}
+		list[i] = strconv.Itoa(ports[i])
 	}
 	env := map[string]string{"AGENT_URL": srv.URL, "ARENA_PORTS": strings.Join(list, ","), "ARENA_DATA_DIR": filepath.Join(dir, "home")}
 
@@ -425,22 +425,4 @@ func (r *run) told() {
 			r.report("%s was reported to have left match %s", l.Body.PlayerId, l.Body.MatchId)
 		}
 	}
-}
-
-// freePorts are n ports free on TCP and UDP.
-func freePorts(n int) ([]int, error) {
-	var ports []int
-	for len(ports) < n {
-		l, err := net.Listen("tcp", ":0")
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = l.Close() }() // held until all are chosen
-		port := l.Addr().(*net.TCPAddr).Port
-		if u, err := net.ListenPacket("udp", ":"+strconv.Itoa(port)); err == nil {
-			_ = u.Close()
-			ports = append(ports, port)
-		}
-	}
-	return ports, nil
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/runonflux/arena-oss/agent/jointoken"
 	"github.com/runonflux/arena-oss/agent/natsapi"
 	"github.com/runonflux/arena-oss/contract/agentapi"
+	"github.com/runonflux/arena-oss/contract/testkit"
 	"github.com/runonflux/arena-oss/contract/testkit/mockgame"
 )
 
@@ -157,6 +158,7 @@ func TestComms(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Game.HeartbeatEvery, cfg.Game.Watchdog = 100*time.Millisecond, 2*time.Second
+	cfg.GamePorts[0] = testkit.FreePort(t) // 7001 may be another package's, whose tests run beside these
 	a := run(t, cfg)
 	game, err := mockgame.New(mockgame.Config{Level: 1, Ports: []int{cfg.GamePorts[0]}, Host: "127.0.0.1", DataDir: cfg.GameDir,
 		AgentURL: "http://" + cfg.APIListener.Addr().String(), MatchDuration: time.Minute, AllocationWait: 1, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
@@ -165,8 +167,11 @@ func TestComms(t *testing.T) {
 	}
 	ctx, stopGame := context.WithCancel(t.Context())
 	defer stopGame()
-	go func() { _, _ = game.Run(ctx) }()
-	for !nextAnnounce(t, announces).GetGame().GetReady() {
+	go play(ctx, t, game)
+	for late := time.Now().Add(20 * time.Second); !nextAnnounce(t, announces).GetGame().GetReady(); {
+		if time.Now().After(late) {
+			t.Fatal("the game is not ready")
+		}
 	}
 
 	seat := func(player, match string) string {
@@ -177,7 +182,7 @@ func TestComms(t *testing.T) {
 	for i, id := range []string{"red1", "red2", "blue1"} {
 		players = append(players, &natsapi.Player{PlayerId: id, Seat: seat(id, "m1"), Team: proto.Int32(int32(i / 2))}) //nolint:gosec // 0 or 1
 	}
-	b, _ := proto.Marshal(&natsapi.AllocateRequest{Match: &natsapi.Match{MatchId: "m1", Port: 23411, ContainerPort: 7001, MaxDurationS: 60,
+	b, _ := proto.Marshal(&natsapi.AllocateRequest{Match: &natsapi.Match{MatchId: "m1", Port: 23411, ContainerPort: uint32(cfg.GamePorts[0]), MaxDurationS: 60,
 		AllocatedAt: timestamppb.Now(), Players: players}})
 	if m, err := nc.Request("slot.s1.allocate", b, 5*time.Second); err != nil || !strings.Contains(string(m.Data), "\x08\x01") {
 		t.Fatalf("m1 not taken: %v", err)

@@ -61,9 +61,9 @@ type caller struct{ player string }
 
 // operation is one call of the API.
 type operation struct {
-	takes []credential
-	body  bool     // it reads a body; the others take none
-	query []string // the query parameters it reads; none for the others
+	takes []credential // none: the call proves its caller itself
+	body  bool         // it reads a body; the others take none
+	query []string     // the query parameters it reads; none for the others
 	run   func(c caller, r *http.Request, body []byte) (any, *refusal)
 }
 
@@ -86,6 +86,8 @@ func (p *Platform) routes() {
 		"GET /v1/leaderboards":                            {[]credential{player}, false, nil, p.listBoards},
 		"GET /v1/leaderboards/{board}/scores":             {[]credential{player}, false, []string{"season", "pageSize", "pageToken"}, p.boardScores},
 		"GET /v1/leaderboards/{board}/scores/{playerId}":  {[]credential{player}, false, nil, p.boardScore},
+		"POST /v1/matches/{matchId}/voice":                {nil, true, nil, p.joinVoice},
+		"POST /v1/matches/{matchId}/voice/renew":          {nil, true, nil, p.renewVoice},
 		"POST /v1/leaderboards/{board}/scores/{playerId}": {[]credential{player}, true, nil, p.submitScore},
 	} {
 		p.mux.Handle(pattern, p.serve(op))
@@ -195,6 +197,9 @@ func answer(w http.ResponseWriter, status int, out any, no *refusal) {
 
 // authenticate reads the call's credential, of a kind the operation takes.
 func (p *Platform) authenticate(r *http.Request, op operation) (caller, *refusal) {
+	if len(op.takes) == 0 {
+		return caller{}, nil
+	}
 	sent := r.Header.Values("Authorization")
 	switch {
 	case len(sent) == 0:

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/runonflux/arena-oss/agent/comms"
 	"github.com/runonflux/arena-oss/dev"
 	"github.com/runonflux/arena-oss/dev/platform"
 )
@@ -41,6 +42,19 @@ func (l *boardList) Set(v string) error {
 		*l = append(*l, b)
 	}
 	return err
+}
+
+// reach is --voice's and --text's value.
+type reach comms.Mode
+
+func (r *reach) String() string { return string(*r) }
+
+func (r *reach) Set(v string) error {
+	if m := comms.Mode(v); m != comms.Off && m != comms.Team && m != comms.All {
+		return fmt.Errorf("%q: write off, team or all", v)
+	}
+	*r = reach(v)
+	return nil
 }
 
 func (l *wayList) String() string { return fmt.Sprint([]platform.Way(*l)) }
@@ -88,6 +102,8 @@ func parseDev(args []string, stdout, stderr io.Writer) (dev.Options, error) {
 	fs.BoolVar(&m.LateJoin, "late-join", false, "let later players into a match that runs")
 	fs.IntVar(&m.MaxPlayers, "max-players", 0, "the most players of a match with --late-join (default: any number)")
 	fs.Var(&boards, "leaderboard", "a leaderboard of the game, <name>[:<highest|lowest|sum>[:<match_score|match_wins|player>[:<never|weekly|monthly>]]] (repeatable)")
+	fs.Var((*reach)(&m.Voice), "voice", "whom a match's voice reaches: off, team or all; a match has no teams here, so team is everyone")
+	fs.Var((*reach)(&m.Text), "text", "whom a match's text reaches, as --voice")
 	fs.Var(&ways, "transport", "a way players connect: webtransport:/path, ws:/path, udp or tcp-tls, in the order they try them (repeatable); on our framework webtransport:/play and ws:/play when left out, else udp")
 	fs.Var(&ports, "match-port", "a port each match has, <udp|tcp|both|ws>[:<name>], in order (repeatable; default one, both:game)")
 	fs.IntVar(&o.Matches, "matches", 0, "matches the server runs at once (default: what the server says, up to 5)")

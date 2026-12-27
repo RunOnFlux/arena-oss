@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/runonflux/arena-oss/agent/comms"
 	"github.com/runonflux/arena-oss/agent/jointoken"
 	"github.com/runonflux/arena-oss/contract/agentapi"
 	"github.com/runonflux/arena-oss/contract/testkit/mockagent"
@@ -56,6 +57,7 @@ type match struct {
 	options   map[string]string
 	seats     map[string]*seat
 	confirmed bool
+	voice     matchVoice
 }
 
 type seat struct {
@@ -217,8 +219,14 @@ func (s *Server) on(o mockagent.Observations) {
 	for _, l := range o.Lefts {
 		if m := s.holds(l.Body.MatchId); m != nil && m.seats[l.Body.PlayerId] != nil {
 			m.seats[l.Body.PlayerId].leftAt = now
+			m.voiceLeft(l.Body.PlayerId, value(l.Body.Reason))
 		}
 		p.c.On(Event{Type: Left, MatchID: l.Body.MatchId, Players: []string{l.Body.PlayerId}, Reason: value(l.Body.Reason)})
+	}
+	for _, c := range o.Comms {
+		if m := s.holds(c.Body.MatchId); m != nil {
+			m.voiceTold(comms.Modes{Voice: comms.Mode(c.Body.Voice), Text: comms.Mode(c.Body.Text)}) // the same words
+		}
 	}
 	for _, e := range o.Ended {
 		if m := s.holds(e.Body.MatchId); m != nil {
@@ -272,7 +280,7 @@ func (s *Server) verify(matchID, playerID, token string) agentapi.JoinVerdict {
 
 // place gives the server a match of the tickets.
 func (s *Server) place(queue string, ts []*ticket, group int, now time.Time) {
-	m := &match{s: s, id: newID("m"), queue: queue, group: group, at: now, expires: now.Add(s.c.MaxMatch), options: map[string]string{},
+	m := &match{s: s, voice: matchVoice{modes: comms.Modes{Voice: s.p.c.Voice, Text: s.p.c.Text}}, id: newID("m"), queue: queue, group: group, at: now, expires: now.Add(s.c.MaxMatch), options: map[string]string{},
 		seats: map[string]*seat{}}
 	s.groups[group], s.p.matches[m.id] = m, m
 	ports := m.ports()
@@ -434,6 +442,7 @@ func (m *match) drop(now time.Time) { m.end(reasonNoServer, nil, true, now) }
 
 func (m *match) forget() {
 	delete(m.s.p.matches, m.id)
+	m.voiceEnds()
 	m.s.groups[m.group] = nil
 }
 

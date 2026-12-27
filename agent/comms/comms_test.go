@@ -271,7 +271,7 @@ func TestRoom(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer c.Close()
+		defer func() { _ = c.Close() }()
 		nonce := []byte("0123456789abcdef")
 		_, _ = c.Write(nonce)
 		_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))

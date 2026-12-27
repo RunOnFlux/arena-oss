@@ -47,7 +47,7 @@ const ticket = await matchmaking.createTicket(game.queue, [{ playerId }]);
 `arena dev` answers `/arena.json` itself. On your own site, put a file of that name there with your game's API address and
 client key, and the page needs no change.
 
-**The SDK's files** are in your page's folder: copy [`examples/coins/page/sdk`](../examples/coins/page/sdk), seven files with no
+**The SDK's files** are in your page's folder: copy [`examples/coins/page/sdk`](../examples/coins/page/sdk), eight files with no
 dependency. The SDK is not on npm yet. A page made with a bundler works too: give `--page` the folder it builds, or let it run
 on its own port and read `http://localhost:8787/arena.json`, which every page on `localhost` may.
 
@@ -72,6 +72,10 @@ starts at `expectedVersion` 0 again.
 `monthly`). Only the name is needed: the rest is `highest`, `match_score` and `never`. Repeat it for several. A match's
 [results](game-server.md#results) count on them as on staging; when they are not in the form that counts, the server's log
 says why. On staging a leaderboard is made once, in the console or by your AI agent.
+
+**Voice and text:** `--voice team --text all` lets the players of a match talk and write ([Web SDK](web-sdk.md#voice)), as `comms` in
+a queue's config does on staging. Both are off when not given, and your server may change them
+([framework](framework.md#voice-and-text)). A match has no teams here, so `team` reaches everyone; there is no word filter.
 
 **What only staging plays:** parties, votes, teams, ratings and rules, a queue's own options, webhooks, your backend's calls
 with a server key, and servers of level 0. A call for one of them is refused, with a message that says so.

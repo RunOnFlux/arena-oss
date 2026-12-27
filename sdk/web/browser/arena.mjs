@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
-/** Plays one match of a game with `arena dev` in Chromium and prints the test's result; test gets what it needs. */
-export async function playMatch(name, game, flags, test) {
+/** Plays one match of a game with `arena dev` in Chromium (started with args) and prints the test's result; test gets what it needs. */
+export async function playMatch(name, game, flags, test, args = []) {
   const dir = fileURLToPath(new URL(`../../../examples/${game}`, import.meta.url));
   const dev = spawn(process.env.ARENA, ["dev", dir, "--page", join(dir, "page"), "--port", "0", "--json", "--exit-after", "1", "--timeout", "3m", ...flags],
     { stdio: ["ignore", "pipe", "inherit"] });
@@ -21,7 +21,7 @@ export async function playMatch(name, game, flags, test) {
   const event = (kind) => (seen.has(kind) ? seen.get(kind) : new Promise((resolve) => waiting.set(kind, resolve)));
 
   const start = Date.now();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, args });
   let error;
   try {
     const { url } = await event("page");

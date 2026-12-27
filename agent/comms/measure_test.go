@@ -57,7 +57,7 @@ func TestMeasure(t *testing.T) {
 		}
 		rd := bufio.NewReader(out)
 		ask := func(q string) string {
-			fmt.Fprintln(in, strings.ReplaceAll(q, "\n", "~"))
+			_, _ = fmt.Fprintln(in, strings.ReplaceAll(q, "\n", "~"))
 			for {
 				l, err := rd.ReadString('\n')
 				if err != nil {
@@ -100,7 +100,7 @@ func TestMeasure(t *testing.T) {
 		}
 		fmt.Printf("%d matches, %d players, %d of ten talk, %d ms a packet: empty %s | joined %s | after the talk %s | heard %.2f%% | worst delay %s\n",
 			matches, len(cs), talkers, perPacket*20, empty, joined, after, 100*float64(heard)/float64(want), delay.Round(time.Millisecond))
-		in.Close()
+		_ = in.Close()
 		_ = cmd.Wait()
 	}
 }

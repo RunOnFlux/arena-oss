@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/runonflux/arena-oss/agent/natsapi"
+	"github.com/runonflux/arena-oss/contract/testkit"
 	"github.com/runonflux/arena-oss/contract/testkit/mockgame"
 )
 
@@ -66,6 +67,7 @@ func readopt(t *testing.T, restartGame bool, duration time.Duration, endReason s
 	}
 	addr := l.Addr().String()
 	cfg.APIListener = l
+	cfg.GamePorts[0] = testkit.FreePort(t) // 7001 may be another package's, whose tests run beside these
 	stop := start(t, cfg)
 
 	game := func() (stop func()) {
@@ -77,7 +79,7 @@ func readopt(t *testing.T, restartGame bool, duration time.Duration, endReason s
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
-		go func() { _, _ = g.Run(ctx); close(done) }()
+		go func() { play(ctx, t, g); close(done) }()
 		stop = func() { cancel(); <-done }
 		t.Cleanup(stop)
 		return stop
@@ -93,7 +95,7 @@ func readopt(t *testing.T, restartGame bool, duration time.Duration, endReason s
 			t.Fatal("never ready")
 		}
 	}
-	b, _ := proto.Marshal(&natsapi.AllocateRequest{Match: &natsapi.Match{MatchId: "m1", Port: 23411, ContainerPort: 7001,
+	b, _ := proto.Marshal(&natsapi.AllocateRequest{Match: &natsapi.Match{MatchId: "m1", Port: 23411, ContainerPort: uint32(cfg.GamePorts[0]),
 		MaxDurationS: 600, AllocatedAt: timestamppb.Now(), Players: []*natsapi.Player{}}})
 	m, err := nc.Request("slot.s1.allocate", b, 5*time.Second)
 	if err != nil {

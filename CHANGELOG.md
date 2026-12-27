@@ -10,6 +10,7 @@ Voice and text in a match, through the match's own server (arena plan P2.4 voice
 
 - **Agent:** carries the players' voices and text on the port of its beacon, when the match's queue, lobby or allocation says so.
   Voices are encrypted between the players, and the agent never has the key. It opens nothing for a match without them.
+- **`arena dev`** carries them too: `--voice team --text all` ([guide](docs/arena-dev.md)).
 - **Arena Contract 1.5:** `PUT /v1/match/comms`, optional: a game server changes whom voice and text reach. In the Go framework,
   `match.Comms` ([guide](docs/framework.md#voice-and-text)).
 - **Web SDK, `@fluxarena/sdk/voice`**, new ([guide](docs/web-sdk.md#voice)): `joinVoice`, push to talk, messages, who is talking, mute

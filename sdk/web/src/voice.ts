@@ -62,7 +62,7 @@ export class Voice {
   private readonly crypt: Crypt;
   private readonly audio = new Map<string, HTMLAudioElement>(); // by line
   private readonly speaker = new Map<string, string>(); // who has each line
-  private readonly heardAt = new Map<string, number>();
+  private readonly heardAt = new Map<string, { sound: number; at: number }>(); // by line: its last packet, and when that was new here
   private readonly muted = new Set<string>();
   private readonly volumes = new Map<string, number>();
   private readonly waiting = new Map<string, { resolve: () => void; reject: (e: ArenaError) => void }>();
@@ -284,14 +284,14 @@ export class Voice {
     }
   }
 
-  /** Works out who is heard now, from when each line last had sound. */
+  /** Works out who is heard now, from when each line last had sound. Browsers give that on different clocks, so only a change counts. */
   private signs(): void {
     const now = performance.now();
     for (const t of this.pc?.getTransceivers() ?? []) {
-      const at = t.receiver.getSynchronizationSources()[0]?.timestamp;
-      if (t.mid && at) this.heardAt.set(t.mid, at);
+      const sound = t.receiver.getSynchronizationSources()[0]?.timestamp;
+      if (t.mid && sound && this.heardAt.get(t.mid)?.sound !== sound) this.heardAt.set(t.mid, { sound, at: now });
     }
-    const who = [...this.speaker].filter(([mid]) => now - (this.heardAt.get(mid) ?? -quietMs) < quietMs).map(([, p]) => p);
+    const who = [...this.speaker].filter(([mid]) => now - (this.heardAt.get(mid)?.at ?? -quietMs) < quietMs).map(([, p]) => p);
     const all = [...new Set(who)].filter((p) => !this.muted.has(p)).sort();
     if (all.join("\n") === this.speaking) return;
     this.speaking = all.join("\n");

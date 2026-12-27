@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/runonflux/arena-oss/agent/natsapi"
+	"github.com/runonflux/arena-oss/contract/testkit/mockgame"
 )
 
 // The agent's own behaviour against a NATS server without auth. How agentgw admits it is tested in arena
@@ -43,6 +44,13 @@ func testConfig(t *testing.T, url string) Config {
 		GamePorts: []int{7001, 7002}, PublicPorts: []int{23411, 23412}, StateDir: t.TempDir(), Version: "test",
 		AnnounceEvery: 50 * time.Millisecond, JWKSRefresh: time.Hour, RequestTimeout: time.Second, RetryWait: 100 * time.Millisecond,
 		GameDir: t.TempDir(), APIAddr: "127.0.0.1:0", BeaconAddr: "127.0.0.1:0", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+}
+
+// play runs a test's game until ctx ends. It is an error of the test when the game stops before.
+func play(ctx context.Context, t *testing.T, g *mockgame.Game) {
+	if code, err := g.Run(ctx); err != nil && ctx.Err() == nil {
+		t.Errorf("the game stopped with %d: %v", code, err)
+	}
 }
 
 func run(t *testing.T, cfg Config) *Agent {

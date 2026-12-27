@@ -17,6 +17,11 @@
   <p><strong id="status" role="status">…</strong> <button id="again" type="button" hidden>Play again</button></p>
   <canvas id="field" width="600" height="600" aria-label="The field: click where to run"></canvas>
   <p>Click where to run. The first to five coins wins. <span id="wins"></span></p>
+  <form id="talk" hidden>
+    <button id="mic" type="button">Hold to talk</button> <span id="speaking"></span>
+    <input id="say" maxlength="200" aria-label="Write to the others" placeholder="Write to the others">
+    <ul id="said" aria-live="polite"></ul>
+  </form>
   <label id="named" hidden>Your name <input id="name" maxlength="32" autocomplete="nickname"></label>
   <ul id="best" aria-label="Most wins"></ul>
 </main>

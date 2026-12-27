@@ -79,6 +79,10 @@ const tests = {
     const perSecond = ((await a1.sent()) - n) / ((Date.now() - t) / 1000);
     console.log(`    ${perSecond.toFixed(1)} packets a second`);
     if (kind === "chromium") assert.ok(perSecond < 25, "packets of 60 ms");
+    await a1.talk(false);
+    await until("the sign goes out by itself", async () => (await a2.got("speaking")).length === 0);
+    await a1.talk(true);
+    await until("and comes back", async () => (await a2.got("speaking")).join() === "a1");
     await a2.page.evaluate(() => v.mute("a1"));
     assert.equal(await a2.page.evaluate(() => [...v.audio.values()].some((a) => a.muted)), true);
     await a1.talk(false);

@@ -118,7 +118,7 @@ func (w *twoUnits) game(i int) (stop func()) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { _, _ = g.Run(ctx); close(done) }()
+	go func() { play(ctx, w.t, g); close(done) }()
 	stop = func() { cancel(); <-done }
 	w.t.Cleanup(stop)
 	return stop

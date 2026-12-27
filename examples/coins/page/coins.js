@@ -6,6 +6,7 @@ const field = $("field");
 const draw = field.getContext("2d");
 const scale = field.width / 100;
 let connection;
+let voice;
 
 // Where the API is, the client key and the queue. `arena dev` answers this address itself; on your own site put a file
 // arena.json beside this page: {"api": "https://…", "clientKey": "ck_…", "queue": "default"}.
@@ -23,6 +24,7 @@ async function play() {
     const { assignment } = await matchmaking.wait(ticket.ticketId);
     ({ connection } = await join(assignment, playerId));
     $("status").textContent = "Run to the coin";
+    void talk(assignment, playerId);
     let over = false;
     // The server takes a player it hears nothing from for 10 seconds for gone, and one may just watch.
     const pings = setInterval(() => connection?.send(JSON.stringify({ type: "ping" })), 2000);
@@ -84,8 +86,43 @@ async function showBest(playerId) {
   }
 }
 
+// The players talk and write to each other, where the queue says so (docs/web-sdk.md, Voice): try it with
+// `arena dev --voice all --text all`.
+async function talk(assignment, playerId) {
+  const { joinVoice } = await import("./sdk/voice.js");
+  try {
+    voice = await joinVoice({
+      api: game.api,
+      assignment,
+      playerId,
+      onmessage: (m) => $("said").append(Object.assign(document.createElement("li"), { textContent: `${m.from === playerId ? "You" : "Other"}: ${m.text}` })),
+      onspeaking: (who) => ($("speaking").textContent = who.length ? "They are talking" : ""),
+      onclose: () => ($("talk").hidden = true),
+    });
+    $("mic").hidden = voice.reach.voice === "off";
+    $("say").hidden = voice.reach.text === "off";
+    $("said").replaceChildren();
+    $("talk").hidden = false;
+  } catch (e) {
+    if (e.code !== "comms_off") console.warn("no voice:", e.code ?? e.message); // the game goes on without
+  }
+}
+
+const hold = (on) => voice?.talk(on).catch((e) => console.warn("no microphone:", e.message)); // the player may refuse it
+$("mic").addEventListener("pointerdown", () => hold(true));
+for (const end of ["pointerup", "pointerleave", "pointercancel"]) $("mic").addEventListener(end, () => hold(false));
+$("talk").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("say").value;
+  $("say").value = "";
+  voice?.say(text).catch((e) => ($("speaking").textContent = e.message));
+});
+
 function finish(text) {
   connection = undefined;
+  voice?.close();
+  voice = undefined;
+  $("talk").hidden = true;
   $("status").textContent = text;
   $("again").hidden = false;
 }

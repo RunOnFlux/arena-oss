@@ -63,7 +63,7 @@ func TestPortsPerMatch(t *testing.T) {
 	}
 	want := []agentapi.MatchPort{{Name: "game", Port: ports[2], ContainerPort: ports[2], Protocol: agentapi.Both},
 		{Name: "query", Port: ports[3], ContainerPort: ports[3], Protocol: agentapi.Udp}}
-	if ctx.Contract != "1.4" || ctx.Port != ports[2] || ctx.Ports == nil || !slices.Equal(*ctx.Ports, want) {
+	if ctx.Contract != "1.5" || ctx.Port != ports[2] || ctx.Ports == nil || !slices.Equal(*ctx.Ports, want) {
 		t.Errorf("the match context %+v", ctx)
 	}
 	var file agentapi.MatchContext

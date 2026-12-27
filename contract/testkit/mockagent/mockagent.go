@@ -90,6 +90,8 @@ type Observations struct {
 	Logs       []agentapi.LogLine
 	Events     []agentapi.Event
 	Capacity   []Timed[agentapi.Capacity]
+	// Comms are whom the game said a held match's voice and text reach (contract 1.5).
+	Comms []Timed[agentapi.MatchComms]
 	// SeatReads are the game's GET /v1/match/seats calls that answered seats (contract 1.2).
 	SeatReads []Timed[SeatRead]
 }
@@ -248,7 +250,7 @@ func (a *Agent) Observed() Observations {
 	o.HelloRaw, o.Taken = slices.Clone(o.HelloRaw), slices.Clone(o.Taken)
 	o.Joins, o.Lefts, o.Ended = slices.Clone(o.Joins), slices.Clone(o.Lefts), slices.Clone(o.Ended)
 	o.Logs, o.Events, o.Capacity = slices.Clone(o.Logs), slices.Clone(o.Events), slices.Clone(o.Capacity)
-	o.SeatReads = slices.Clone(o.SeatReads)
+	o.SeatReads, o.Comms = slices.Clone(o.SeatReads), slices.Clone(o.Comms)
 	return o
 }
 
@@ -537,10 +539,12 @@ func (s *server) MatchEnded(_ context.Context, req agentapi.MatchEndedRequestObj
 // SetMatchComms takes whom a held match's voice and text reach (contract 1.5); the stand-in carries neither.
 func (s *server) SetMatchComms(_ context.Context, req agentapi.SetMatchCommsRequestObject) (agentapi.SetMatchCommsResponseObject, error) {
 	s.a.mu.Lock()
-	defer s.a.mu.Unlock()
-	if !s.a.held[req.Body.MatchId] {
+	held := s.a.held[req.Body.MatchId]
+	s.a.mu.Unlock()
+	if !held {
 		return agentapi.SetMatchComms404JSONResponse(errorBody("no_match", "the slot does not hold match "+req.Body.MatchId)), nil
 	}
+	s.a.note(func(o *Observations) { o.Comms = append(o.Comms, Timed[agentapi.MatchComms]{time.Now(), *req.Body}) })
 	return agentapi.SetMatchComms204Response{}, nil
 }
 

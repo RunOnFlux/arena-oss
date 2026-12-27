@@ -3,6 +3,7 @@ package comms
 import (
 	"encoding/binary"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"sync"
@@ -122,7 +123,7 @@ func (p *Port) ReadFrom(b []byte) (int, net.Addr, error) {
 		p.pool.Put(d.b)
 		return n, net.UDPAddrFromAddrPort(d.from), nil
 	case <-p.closed:
-		return 0, nil, net.ErrClosed
+		return 0, nil, io.EOF // the end, which WebRTC does not log as a fault
 	}
 }
 

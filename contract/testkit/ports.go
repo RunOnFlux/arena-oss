@@ -1,9 +1,11 @@
 package testkit
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"net"
 	"strconv"
+	"sync"
 	"testing"
 )
 
@@ -16,11 +18,26 @@ const (
 	portTries     = 100
 )
 
+// given are the ports this process has: a test beside another never gets the other's, though it is not listened on yet.
+var given sync.Map
+
 // FreePort returns a port that is free for both TCP and UDP on every interface, as a game binds its ports.
 func FreePort(tb testing.TB) int {
 	tb.Helper()
+	p, err := TryFreePort()
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return p
+}
+
+// TryFreePort is FreePort for code that has no test at hand.
+func TryFreePort() (int, error) {
 	for range portTries {
 		p := firstTestPort + rand.IntN(lastTestPort-firstTestPort+1)
+		if _, taken := given.LoadOrStore(p, true); taken {
+			continue
+		}
 		addr := net.JoinHostPort("", strconv.Itoa(p))
 		tl, err := net.Listen("tcp", addr)
 		if err != nil {
@@ -32,8 +49,7 @@ func FreePort(tb testing.TB) int {
 			continue
 		}
 		_ = ul.Close()
-		return p
+		return p, nil
 	}
-	tb.Fatalf("testkit: no free port in %d–%d after %d tries", firstTestPort, lastTestPort, portTries)
-	return 0
+	return 0, fmt.Errorf("testkit: no free port in %d–%d after %d tries", firstTestPort, lastTestPort, portTries)
 }

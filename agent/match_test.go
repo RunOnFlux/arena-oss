@@ -19,6 +19,7 @@ import (
 
 	"github.com/runonflux/arena-oss/agent/jointoken"
 	"github.com/runonflux/arena-oss/agent/natsapi"
+	"github.com/runonflux/arena-oss/contract/testkit"
 	"github.com/runonflux/arena-oss/contract/testkit/mockgame"
 )
 
@@ -61,6 +62,7 @@ func TestMatchOverNATS(t *testing.T) {
 	}
 	cfg.APIListener = l
 	cfg.Game.HeartbeatEvery = 100 * time.Millisecond
+	cfg.GamePorts[0] = testkit.FreePort(t) // 7001 may be another package's, whose tests run beside these
 	run(t, cfg)
 	game, err := mockgame.New(mockgame.Config{Level: 1, Ports: []int{cfg.GamePorts[0]}, Host: "127.0.0.1", DataDir: cfg.GameDir,
 		AgentURL: "http://" + l.Addr().String(), MatchDuration: 300 * time.Millisecond, AllocationWait: 1,
@@ -70,7 +72,7 @@ func TestMatchOverNATS(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go func() { _, _ = game.Run(ctx) }()
+	go play(ctx, t, game)
 
 	ready := func(want bool) *natsapi.Announce {
 		t.Helper()
@@ -92,7 +94,7 @@ func TestMatchOverNATS(t *testing.T) {
 		t.Helper()
 		seat, _ := jointoken.Sign(key, "k1", jointoken.Claims{Issuer: jointoken.Issuer, Slot: "s1", Player: "p1", Match: id,
 			Expires: time.Now().Add(time.Hour).Unix()})
-		b, _ := proto.Marshal(&natsapi.AllocateRequest{Match: &natsapi.Match{MatchId: id, Port: 23411, ContainerPort: 7001,
+		b, _ := proto.Marshal(&natsapi.AllocateRequest{Match: &natsapi.Match{MatchId: id, Port: 23411, ContainerPort: uint32(cfg.GamePorts[0]),
 			MaxDurationS: 30, AllocatedAt: timestamppb.Now(), Players: []*natsapi.Player{{PlayerId: "p1", Seat: seat}}}})
 		m, err := nc.Request("slot.s1.allocate", b, 5*time.Second)
 		if err != nil {
