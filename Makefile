@@ -15,7 +15,7 @@ export KIOTA_TUTORIAL_ENABLED := false
 # MOD=<path> limits tests to one component, e.g. MOD=agent or MOD=contract/testkit.
 PKGS := $(if $(MOD),./$(MOD)/...,./...)
 
-.PHONY: help bootstrap doctor sources sources-check gen gen-check lint test e2e ui ui-visual ui-a11y build image-probe image-mockagent image-agent image-runtime-go image-sample image-webgame check check-reset
+.PHONY: help bootstrap doctor sources sources-check gen gen-check lint test e2e ui ui-visual ui-a11y build image-probe image-mockagent image-agent image-runtime image-runtime-go image-sample image-webgame check check-reset
 
 # A step of `make check` with nothing to test yet prints SKIPPED and is listed again when check ends, so a pass
 # never hides an empty layer (arena plan P1.0 D27).
@@ -116,6 +116,11 @@ RUNTIME_GO_VERSION = $(shell tr -d '[:space:]' < images/runtime-go/VERSION)
 
 image-runtime-go: ## Build the Go runtime locally as arena:runtime-go-<version>, for arena check (arena plan P2.8 T05, P2.10 T33); CI publishes it
 	docker build -q --platform linux/amd64 --build-arg GO_VERSION=$(GO_VERSION) --build-arg VERSION=$(RUNTIME_GO_VERSION) -f images/runtime-go/Dockerfile -t arena:runtime-go-$(RUNTIME_GO_VERSION) .
+
+RUNTIME_VERSION = $(shell tr -d '[:space:]' < images/runtime/VERSION)
+
+image-runtime: ## Build the fleet's runtime, for Go and native servers, locally as arena:runtime-<version> (arena plan P2.8 container lending T10); CI publishes it
+	docker build -q --platform linux/amd64 --build-arg GO_VERSION=$(GO_VERSION) --build-arg VERSION=$(RUNTIME_VERSION) -f images/runtime/Dockerfile -t arena:runtime-$(RUNTIME_VERSION) .
 
 SAMPLE_VERSION = $(shell tr -d '[:space:]' < images/sample/VERSION)
 

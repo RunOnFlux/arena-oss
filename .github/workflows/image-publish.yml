@@ -2,7 +2,8 @@
 # as <repository>:<name>-<VERSION file>, unless that tag already exists: tags are pushed once and never moved, since
 # FluxOS redeploys an app whose image digest changes (arena plan P1.1 F27) and users pin the version they run. A
 # change to an image therefore needs a new VERSION. Called by agent-image.yml, sample-image.yml (arena plan P1.2
-# T08), webgame-image.yml (P2.G T14) and runtime-go-image.yml (P2.8 T05, amd64 only); probe-image.yml and
+# T08), webgame-image.yml (P2.G T14), runtime-go-image.yml (P2.8 T05, amd64 only) and
+# runtime-image.yml (P2.8 container lending T10, amd64 only); probe-image.yml and
 # mockagent-image.yml predate it.
 #
 # Set in the repository's settings: the secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN (a Docker Hub access token
