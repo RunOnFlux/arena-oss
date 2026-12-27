@@ -21,7 +21,10 @@ It exits 0 when all went well, 1 when the work failed, and 2 when it was called 
 | *it did not confirm match …* | The server took a match and never answered `ready` with its `matchId` | Send it as soon as the match can be joined |
 | *port … is taken: the page is on …* | Another program, often another `arena dev`, has the port | Use the printed one, or `--port <n>` |
 | *arena dev plays no …*, *no such operation in arena dev* | The stand-in plays simple matches only | [What only staging plays](arena-dev.md#matches) |
-| *it needs cgo* | A package in the server uses C code | Use pure Go packages, or send an image ([deploy.md](deploy.md#the-image)) |
+| *it needs cgo* | A package in the server uses C code | Use pure Go packages, compile it yourself and send it with [`--runtime native`](deploy.md#a-native-linux-server), or send an image ([deploy.md](deploy.md#the-image)) |
+| *not a Linux program (ELF)*, *not a linux/amd64 executable* | `arena build --runtime native` takes a linux/amd64 program | Build the server for linux/amd64, and point `--entry` at the program itself |
+| *needs GLIBC_…, and the runtime has …* | The server was built on a newer system than the runtime | Build it on Debian 13, Ubuntu 24.04 or an older system |
+| *…, which is not in the runtime: put it in the bundle* | It needs a library the runtime does not have | Copy the library beside the server's program |
 | *current directory is contained in a module that is not one of the workspace modules* | A `go.work` in a parent folder | Set `GOWORK=off`, or `go work use .` |
 | *its server is not executable* | A bundle made on Windows by a CLI of v0.9.1 or before | Update the CLI and build again |
 | *is not a bundle arena build would write: bad bundle: …* | The file is damaged, or something else wrote it | Build again. The [rules](#a-bundles-rules) say which one it broke |
@@ -29,7 +32,7 @@ It exits 0 when all went well, 1 when the work failed, and 2 when it was called 
 | *--upload-only adds no build* | It was given `--wait` or a build's setting | Leave them out, and give them when you add the build |
 | *there is no docker command*, *Docker … does not answer* | `arena check` runs your server in Docker | Install or start Docker, or skip the check: FluxArena runs it before a release |
 | *Docker runs Windows ones here* | Docker Desktop is in Windows container mode | Switch it to Linux containers |
-| *the image … is not on this machine, and this arena is no release* | An `arena` built from a commit between releases | `make image-agent image-runtime-go` in that checkout, or install a release |
+| *the image … is not on this machine, and this arena is no release* | An `arena` built from a commit between releases | `make image-agent image-runtime-go` (`image-runtime` for a native server) in that checkout, or install a release |
 
 ### A bundle's rules
 
@@ -148,7 +151,7 @@ The codes above, and these for what is in the ZIP. `message` names the file.
 | `mutable_tag` | The image's tag moves, such as `latest` | Push a tag of its own for every version |
 | `not_amd64` | The image has no `linux/amd64` | `docker buildx build --platform linux/amd64 … --push` |
 | `image_unreadable` | The registry gives no such image without a login | Check the name and tag, and make the image public, or have a member give the game its registry's login |
-| `unknown_runtime` | The bundle's runtime is not offered | Only `go` is today. Send an image for anything else |
+| `unknown_runtime` | The bundle's runtime is not offered | The message lists those that are. Send an image for another |
 | `too_large_for_size` | The bundle needs more room than this server size has | `--size m` or `l`, or a smaller bundle |
 
 ### Releasing

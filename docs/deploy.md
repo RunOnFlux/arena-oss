@@ -13,7 +13,8 @@ Related: [game-server.md](game-server.md), [transports.md](transports.md), [play
 | Your server | Send | You need |
 | --- | --- | --- |
 | Go, without cgo | **Code**: `arena build` compiles it and packs it into one `.arenabundle` file | Go and the `arena` CLI (`make build` in this repository writes `bin/arena`) |
-| Anything else, or Go with cgo | **An image** you push to a registry | Docker |
+| A Linux server in C, C++, .NET, Godot or another engine | **Code** too: `arena build --runtime native` checks the folder you built and packs it ([below](#a-native-linux-server)) | Your own build tools and the CLI |
+| Anything else: a script, a server that needs programs or libraries of a whole system | **An image** you push to a registry | Docker |
 
 With [our framework](framework.md) or without it, a Go server can go as code. Code needs no Docker and no registry: we
 run it on our own runtime image.
@@ -30,6 +31,42 @@ bin/arena deploy --upload ./my-server --project <prj_...>
 
 `--upload-only` uploads the code, prints its code version's ID (`cv_...`) and adds no build, for one you or your agent add
 with settings of their own. `--wait` follows the build's check, which starts with its first release.
+
+## A native Linux server
+
+A server that your own tools compile for Linux goes as code as well: no Docker, no registry, and the same servers as every
+other game. Put everything it needs in one folder, then:
+
+```sh
+bin/arena build ./out --runtime native --entry server          # writes server.arenabundle
+bin/arena check server.arenabundle                             # needs Docker
+bin/arena deploy --upload server.arenabundle --project <prj_...> --framework none --port udp:play --transport udp
+```
+
+`--entry` is the server's program inside the folder. Give it arguments with `--arg`, once for each: `--arg=--headless`.
+If adding the build answers `unknown_runtime`, native servers are not switched on yet: send an image.
+
+| Your server must | Because |
+| --- | --- |
+| Be a **linux/amd64 program**, not a script | The runtime has no shell. Make what the script did part of the program, or `--arg`s |
+| Need **glibc 2.41 or older**, and libstdc++ of GCC 14 or older | That is what the runtime has. Build on Debian 13, Ubuntu 24.04 or older. `arena build` names the file and the version when it is newer |
+| **Bring its other libraries**, beside the program | The runtime has the C and C++ libraries, zlib, zstd and OpenSSL 3, and nothing else. Libraries in the program's own folder are found by themselves; `arena build` names one that is missing |
+| Listen on the ports in **`ARENA_PORTS`**, on every interface | The first is 7001 |
+| Write only in `/data/home` (its working folder), `/data/tmp`, `/data/logs` and `/data/crash` | Everything else is read-only |
+| Speak the [Arena Contract](game-server.md#the-arena-contract) at level 1 | It runs beside our agent, at `AGENT_URL` |
+
+By toolchain:
+
+- **C and C++:** `gcc` or `clang` on one of the systems above. Copy a library that is not in the list next to the program.
+- **.NET:** publish self-contained, for `linux-x64`, with `InvariantGlobalization` on, as
+  [`examples/dotnet-server`](../examples/dotnet-server) does. The runtime has no ICU: without that setting .NET does not start.
+  A copy of ICU in the folder works too.
+- **Godot 4:** export with the *Linux* preset as a dedicated server, x86_64, and run it with `--arg=--headless`. Keep the
+  `.pck` beside the program, or embed it. Turn on *Project Settings › Application › Run › Flush stdout on print*, or an exported
+  server's `print` stays in its buffer and never reaches your logs.
+
+What the server finds when it runs is in
+[the process contract](../launcher/README.md#what-your-server-finds-on-a-runtime-the-process-contract).
 
 ## Your browser game
 
@@ -106,7 +143,7 @@ bin/arena check ./my-server        # or my-server.arenabundle
 ```
 
 - It needs Docker. The first time, a release of the CLI builds FluxArena's two images from this repository, which takes some
-  minutes; in a checkout, run `make image-agent image-runtime-go` first. `--images <repository>` or `ARENA_IMAGES` takes them
+  minutes; in a checkout, run `make image-agent image-runtime-go` first, or `image-runtime` for a native server. `--images <repository>` or `ARENA_IMAGES` takes them
   from a registry instead.
 - A folder on our framework is checked as its build would run: five matches at once on five ports. For a bundle say
   `--framework go/x.y.z`, as `arena build` prints it. `--ports`, `--matches` and `--ports-per-match` are as above.

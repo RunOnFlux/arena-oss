@@ -79,6 +79,7 @@ tells you which level it passes. With `--matches <n>` it also checks that severa
 | Conformance suite and `arena contract test` | [`contract/conformance/`](contract/conformance), [`cli/`](cli) | Available |
 | The agent that runs beside every game server | [`agent/`](agent) | Available |
 | Echo game: a level 1 example in one readable file | [`examples/echo-game/`](examples/echo-game) | Available |
+| The same game in C#, on the contract's C# client, sent as native code | [`examples/dotnet-server/`](examples/dotnet-server) | Available |
 | Web game: a browser game over WebTransport and WebSocket, with its page | [`examples/web-game/`](examples/web-game) | Available |
 | `arena dev`: your game on your own computer, with players in browser tabs, no account and no Docker | [`dev/`](dev), [guide](docs/arena-dev.md) | Available, not yet run on Windows or macOS |
 | Guides for game developers: [your game server](docs/game-server.md), [transports](docs/transports.md), [the player flow](docs/player-flow.md), [deploying](docs/deploy.md), [every error code](docs/errors.md); for AI agents, [from an empty folder to a live match](docs/ai-agents.md) | [`docs/`](docs) | Available |
@@ -86,8 +87,8 @@ tells you which level it passes. With `--matches <n>` it also checks that severa
 | Arena Server, an open-source Go game-server framework | [`framework/`](framework) | Coming |
 | Web SDK, first part: matchmaking calls for a game client (options, tickets, votes, late join and rejoin) | [`sdk/web/`](sdk/web) | Available (unpublished) |
 | Engine SDKs: Unity, the rest of web, TypeScript server, Go | [`sdk/`](sdk) | Coming |
-| Code bundles and `arena build` for Go servers: one static linux/amd64 binary in a bundle named by its SHA-256 | [`launcher/bundle/`](launcher/bundle), [`cli/`](cli) | Available, with `arena deploy --upload` (a member's or AI agent's token in `ARENA_TOKEN`) |
-| Launcher for running your code on our runtime images: the sandbox and the process's life | [`launcher/`](launcher) | In development: `runtime-go` 0.2.0 built, `runtime-ts` and `runtime-native` coming |
+| Code bundles and `arena build` for Go servers: one static linux/amd64 binary in a bundle named by its SHA-256 | [`launcher/bundle/`](launcher/bundle), [`cli/`](cli) | Available, with `arena deploy --upload` (a member's or AI agent's token in `ARENA_TOKEN`). `--runtime native` checks and packs a Linux server that other tools built |
+| Launcher for running your code on our runtime images: the sandbox and the process's life | [`launcher/`](launcher) | In development: `runtime-go` 0.2.0; `runtime` 0.1.0, one image for Go and native Linux servers (C, C++, .NET, Godot), built and not released yet |
 | Schema compiler and MCP tools for AI agents | [`schema/`](schema), [`mcp/`](mcp) | Coming |
 
 ## Try it

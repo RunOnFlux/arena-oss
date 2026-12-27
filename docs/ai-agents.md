@@ -163,6 +163,11 @@ break games most often:
 And one for a game people compete in: **let the server move the players**, as coins does. If clients must say where they are,
 [check it](framework.md#checks-against-cheats).
 
+**A game whose server is not in Go** skips the framework. Copy [`examples/dotnet-server`](../examples/dotnet-server) for C#, or make the
+[contract's calls](game-server.md#the-arena-contract) from C++ or your engine; build it with your own tools for linux/amd64, then pack it
+with `bin/arena build <folder> --runtime native --entry <program>` in the next step. The rules it must keep, and how to deploy it, are in
+[deploy.md](deploy.md#a-native-linux-server).
+
 ## 3. Build and check it
 
 With the CLI of [step 2](#play-it-here-first), build (*run*):

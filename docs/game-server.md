@@ -159,7 +159,8 @@ named user must be in the image's `/etc/passwd`; a numeric one needs nothing.
 
 ## Server code on a runtime (no image of your own)
 
-A build may instead be a **code bundle** run on FluxArena's runtime image (`runtime-go`; arena plan P2.8): the `game`
+A build may instead be a **code bundle** run on FluxArena's runtime image, a Go server or any
+Linux program (`runtime`, before it `runtime-go`; arena plan P2.8): the `game`
 container is then the runtime, whose launcher runs your server as an unprivileged user drawn for the slot, under a
 sandbox. What your code may rely on there is the launcher's process contract
 ([`launcher/README.md`](../launcher/README.md#what-your-server-finds-on-a-runtime-the-process-contract)). Two
@@ -167,6 +168,9 @@ differences from an image of your own: your code is at `/data/.arena/code/<sha25
 `/data/.arena/` and its folders stay root's, with only the files the agent writes given to your user; so your server
 speaks the agent API (level 1 or higher) and does not write `ready` or `ended`. A new version is fetched, checked and
 started by the agent only between matches; until it runs, the slot takes no match.
+
+A server in another language than Go does the same calls: [`examples/dotnet-server`](../examples/dotnet-server) is a whole one in
+C#. What it must be to run, and how to pack it: [deploy.md](deploy.md#a-native-linux-server).
 
 ## Test it on your machine
 

@@ -3,6 +3,20 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## Unreleased
+
+Servers in C, C++, .NET, Godot and other engines, sent as code like a Go one (arena plan P2.8 container lending, stage 1).
+
+Images: `runtime` 0.1.0, new. It runs Go bundles as `runtime-go` does, and native Linux servers. `runtime-go` 0.2.0 is unchanged.
+
+- **CLI, `arena build <folder> --runtime native --entry <program>`:** checks that the runtime can start a server your own tools
+  built, and packs its folder ([guide](docs/deploy.md#a-native-linux-server)). It says what is wrong at once: a script, another
+  processor, a library that is missing, a system newer than the runtime's.
+- **CLI, `arena check`** runs a native bundle on the new image. In a checkout: `make image-runtime`.
+- **Launcher:** it checks a native server the same way before it starts it, without running it, and reports `bad_entry` with the
+  reason. Libraries beside the program are found without a run path. Go servers see no change.
+- **`examples/dotnet-server`:** the echo game in C#, on the contract's client, at level 1.
+
 ## v0.14.0 (2026-12-27)
 
 Voice and text in a match, leaderboards, browser games on a link, faster releases, several game containers on a server, and
