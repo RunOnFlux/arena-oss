@@ -386,3 +386,20 @@ production in your game. The build passed its check already, so no test server r
 
 A new version is steps 3, 4, 5 and 7 again. Test it in staging first: a new build that keeps the server's size and ports changes
 the servers' code in place.
+
+## 8. What else a game may want
+
+Each is a module of the game: turn it on with `enable_module` when it is needed, then follow its guide. `arena dev` plays them all
+without an account.
+
+| The game wants | Module | How |
+| --- | --- | --- |
+| Rooms that players open, find and start | `matchmaking` | [Lobbies](web-sdk.md#lobbies) |
+| Friends to play and write together | `chat` | [Chat](web-sdk.md#chat) |
+| Voice and text in a match | `voice`, `chat` | `comms` under `arena` in the queue's config, with `save_queue`; then [Voice](web-sdk.md#voice) |
+| Progress on every device | `playerdata` | [Saves](web-sdk.md#saves) |
+| Best players, weekly seasons | `playerdata` | `create_leaderboard`, then [Leaderboards](web-sdk.md#leaderboards) and the [form of results](game-server.md#results) |
+| A link that opens the game | none | [Your browser game](deploy.md#your-browser-game) |
+
+The SDK is for browsers. A client in another language makes the same calls, which each guide names or
+[player-flow.md](player-flow.md) shows.
