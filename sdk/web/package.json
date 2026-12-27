@@ -9,6 +9,8 @@
   "types": "dist/src/index.d.ts",
   "exports": {
     ".": "./dist/src/index.js",
+    "./chat": "./dist/src/chat.js",
+    "./lobbies": "./dist/src/lobbies.js",
     "./voice": "./dist/src/voice.js"
   },
   "scripts": {

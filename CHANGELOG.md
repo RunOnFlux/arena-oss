@@ -19,6 +19,9 @@ ahead, and it is not lent.
   `match.Comms` ([guide](docs/framework.md#voice-and-text)).
 - **Web SDK, `@fluxarena/sdk/voice`**, new ([guide](docs/web-sdk.md#voice)): `joinVoice`, push to talk, messages, who is talking, mute
   and volume.
+- **Web SDK, `@fluxarena/sdk/lobbies`** ([guide](docs/web-sdk.md#lobbies)) and **`@fluxarena/sdk/chat`**
+  ([guide](docs/web-sdk.md#chat)), new: rooms players open, find and start; parties, direct messages and your backend's channels, with
+  messages at once. `arena dev` answers both.
 - **Agent:** a release's code is fetched before the server's turn to switch, at a limited rate, so the switch waits for no
   download.
 - **Agent and launcher:** a server that no game uses can be lent to one that needs a server now. Between two games the launcher
@@ -39,7 +42,7 @@ ahead, and it is not lent.
 - **The examples** send their results in that form. If something of yours reads `winner`, `coins` or `scores` of a match's
   results, it finds them under `players` now, and those of `examples/planes` under `data`.
 - **`examples/coins`:** its page shows the leaderboard `wins`, and players talk and write where voice is on. Its `sdk`
-  folder has two more files, `leaderboards.js` and `voice.js`: copy them with the others.
+  folder has more files: copy it whole.
 
 ## v0.13.1 (2026-12-26)
 

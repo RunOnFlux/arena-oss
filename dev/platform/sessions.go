@@ -124,9 +124,15 @@ func (s *sessions) refresh(token string, now time.Time) (tokens, bool) {
 
 // player is who an access token is, or "".
 func (s *sessions) player(token string, now time.Time) string {
+	id, _ := s.playerUntil(token, now)
+	return id
+}
+
+// playerUntil is player, and when the token ends.
+func (s *sessions) playerUntil(token string, now time.Time) (string, time.Time) {
 	var c accessClaims
 	if !s.read(token, jwtHeader, &c) || c.Project != s.project || now.Unix() >= c.Expires {
-		return ""
+		return "", time.Time{}
 	}
-	return c.Player
+	return c.Player, time.Unix(c.Expires, 0).UTC()
 }

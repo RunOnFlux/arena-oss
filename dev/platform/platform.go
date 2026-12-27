@@ -3,11 +3,11 @@
 // server through the agent's stand-in, contract/testkit/mockagent. It answers with the platform's own fields, states,
 // status codes and error codes; arena's tests compare the two (D2).
 //
-// What it does not play, it refuses with a message that says to use staging (D3): parties, votes, teams, ratings, server
+// What it does not play, it refuses with a message that says to use staging (D3): tickets of several players, votes, teams, ratings, server
 // keys, and every call of the API that is not a game client's. Of what the platform answers it leaves out a ticket's team
 // and vote, a queue's options (its list is always empty) and an assignment's nextCertSha256, connectToken and extra. A
-// match's config, as the game reads it, has no policy but late join and rejoin. Players' saves, names, matches and scores are
-// kept until it ends, under the limits a game starts with; its leaderboards are those of Config.
+// match's config, as the game reads it, has no policy but late join and rejoin. Players' saves, names, matches, scores, lobbies
+// and chat are kept until it ends, under the limits a game starts with; its leaderboards are those of Config.
 package platform
 
 import (
@@ -118,6 +118,9 @@ type Platform struct {
 	boards   boards
 	server   *Server
 	voice    voice
+	lobbies  lobbies
+	chat     chat
+	done     <-chan struct{}
 }
 
 // New makes a stand-in, which works until ctx ends.
@@ -154,7 +157,8 @@ func New(ctx context.Context, c Config) (*Platform, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Platform{c: c, seats: key, sessions: newSessions(c.Key), tickets: map[string]*ticket{}, matches: map[string]*match{}, saves: newSaves()}
+	p := &Platform{c: c, seats: key, sessions: newSessions(c.Key), tickets: map[string]*ticket{}, matches: map[string]*match{}, saves: newSaves(),
+		lobbies: lobbies{}, chat: newChat(), done: ctx.Done()}
 	if p.boards, err = newBoards(c.Boards, time.Now()); err != nil {
 		return nil, err
 	}

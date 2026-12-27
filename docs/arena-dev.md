@@ -18,7 +18,7 @@ bin/arena dev . --page page
    `ARENA_PORTS`, `ARENA_DATA_DIR` and a data folder, which is deleted at the end. Anything that is not Go starts with
    `--cmd "<command>"`, run in the folder.
 2. **Answers the calls of [player-flow.md](player-flow.md)** at `http://localhost:8787`: sign in, queue, wait, cancel, a player's
-   [saves](web-sdk.md#saves), and [leaderboards](web-sdk.md#leaderboards). It gives the server its matches and checks each player's seat, as the agent does.
+   [saves](web-sdk.md#saves), [leaderboards](web-sdk.md#leaderboards), [lobbies](web-sdk.md#lobbies) and [chat](web-sdk.md#chat). It gives the server its matches and checks each player's seat, as the agent does.
 3. **Shows a page** at the same address: what the server does, its log, the matches and their results, and *Add a player*.
 4. **Builds again** when a file changes. A match in play ends with *replaced by the new version*. When the build fails, the
    server before goes on and the page shows why. `--no-watch` turns it off.
@@ -47,8 +47,8 @@ const ticket = await matchmaking.createTicket(game.queue, [{ playerId }]);
 `arena dev` answers `/arena.json` itself. On your own site, put a file of that name there with your game's API address and
 client key, and the page needs no change.
 
-**The SDK's files** are in your page's folder: copy [`examples/coins/page/sdk`](../examples/coins/page/sdk), eight files with no
-dependency. The SDK is not on npm yet. A page made with a bundler works too: give `--page` the folder it builds, or let it run
+**The SDK's files** are in your page's folder: copy [`examples/coins/page/sdk`](../examples/coins/page/sdk), twelve files with no
+dependency (a page that uses no voice, lobbies or chat needs only `index.js` and the six it names). The SDK is not on npm yet. A page made with a bundler works too: give `--page` the folder it builds, or let it run
 on its own port and read `http://localhost:8787/arena.json`, which every page on `localhost` may.
 
 A native game needs no `--page`: it reads the same `/arena.json`, or the first line of `--json`.
@@ -77,8 +77,13 @@ says why. On staging a leaderboard is made once, in the console or by your AI ag
 a queue's config does on staging. Both are off when not given, and your server may change them
 ([framework](framework.md#voice-and-text)). A match has no teams here, so `team` reaches everyone; there is no word filter.
 
-**What only staging plays:** parties, votes, teams, ratings and rules, a queue's own options, webhooks, your backend's calls
-with a server key, and servers of level 0. A call for one of them is refused, with a message that says so.
+**Lobbies** ([Web SDK](web-sdk.md#lobbies)) start on the same server, whatever `--players` says. **Chat**
+([Web SDK](web-sdk.md#chat)) has parties, direct messages and the live connection, without a word filter; messages are kept until
+`arena dev` ends, and a report is checked and thrown away.
+
+**What only staging plays:** tickets of several players, votes, teams, ratings and rules, a queue's own options, webhooks, your
+backend's calls with a server key (and so guild and world channels), and servers of level 0. A call for one of them is refused,
+with a message that says so.
 
 ## Your server
 

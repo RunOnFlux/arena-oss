@@ -48,6 +48,9 @@ const (
 	requestID   = "X-Request-Id"
 )
 
+// many ends the name of a query parameter that may come more than once.
+const many = "[]"
+
 // credential is a kind of Bearer value.
 type credential string
 
@@ -70,28 +73,47 @@ type operation struct {
 func (p *Platform) routes() {
 	p.mux = http.NewServeMux()
 	for pattern, op := range map[string]operation{
-		"POST /v1/auth/players/anonymous":                 {[]credential{clientKey}, true, nil, p.signIn},
-		"POST /v1/auth/players/refresh":                   {[]credential{clientKey}, true, nil, p.refresh},
-		"GET /v1/matchmaking/queues/{queue}/options":      {[]credential{clientKey, player}, false, nil, p.queueOptions},
-		"POST /v1/matchmaking/tickets":                    {[]credential{player}, true, nil, p.createTicket},
-		"GET /v1/matchmaking/tickets/{ticketId}":          {[]credential{player}, false, nil, p.getTicket},
-		"DELETE /v1/matchmaking/tickets/{ticketId}":       {[]credential{player}, false, nil, p.cancelTicket},
-		"POST /v1/matchmaking/tickets/{ticketId}/votes":   {[]credential{player}, true, nil, p.vote},
-		"GET /v1/players/{playerId}/saves":                {[]credential{player}, false, nil, p.listSaves},
-		"GET /v1/players/{playerId}/saves/{slot}":         {[]credential{player}, false, nil, p.getSave},
-		"PUT /v1/players/{playerId}/saves/{slot}":         {[]credential{player}, true, nil, p.putSave},
-		"DELETE /v1/players/{playerId}/saves/{slot}":      {[]credential{player}, false, []string{"expectedVersion", "overwrite"}, p.deleteSave},
-		"PATCH /v1/players/{playerId}":                    {[]credential{player}, true, nil, p.updatePlayer},
-		"GET /v1/players/{playerId}/matches":              {[]credential{player}, false, []string{"pageSize", "pageToken"}, p.listPlayed},
-		"GET /v1/leaderboards":                            {[]credential{player}, false, nil, p.listBoards},
-		"GET /v1/leaderboards/{board}/scores":             {[]credential{player}, false, []string{"season", "pageSize", "pageToken"}, p.boardScores},
-		"GET /v1/leaderboards/{board}/scores/{playerId}":  {[]credential{player}, false, nil, p.boardScore},
-		"POST /v1/matches/{matchId}/voice":                {nil, true, nil, p.joinVoice},
-		"POST /v1/matches/{matchId}/voice/renew":          {nil, true, nil, p.renewVoice},
-		"POST /v1/leaderboards/{board}/scores/{playerId}": {[]credential{player}, true, nil, p.submitScore},
+		"POST /v1/auth/players/anonymous":                         {[]credential{clientKey}, true, nil, p.signIn},
+		"POST /v1/auth/players/refresh":                           {[]credential{clientKey}, true, nil, p.refresh},
+		"GET /v1/matchmaking/queues/{queue}/options":              {[]credential{clientKey, player}, false, nil, p.queueOptions},
+		"POST /v1/matchmaking/tickets":                            {[]credential{player}, true, nil, p.createTicket},
+		"GET /v1/matchmaking/tickets/{ticketId}":                  {[]credential{player}, false, nil, p.getTicket},
+		"DELETE /v1/matchmaking/tickets/{ticketId}":               {[]credential{player}, false, nil, p.cancelTicket},
+		"POST /v1/matchmaking/tickets/{ticketId}/votes":           {[]credential{player}, true, nil, p.vote},
+		"GET /v1/players/{playerId}/saves":                        {[]credential{player}, false, nil, p.listSaves},
+		"GET /v1/players/{playerId}/saves/{slot}":                 {[]credential{player}, false, nil, p.getSave},
+		"PUT /v1/players/{playerId}/saves/{slot}":                 {[]credential{player}, true, nil, p.putSave},
+		"DELETE /v1/players/{playerId}/saves/{slot}":              {[]credential{player}, false, []string{"expectedVersion", "overwrite"}, p.deleteSave},
+		"PATCH /v1/players/{playerId}":                            {[]credential{player}, true, nil, p.updatePlayer},
+		"GET /v1/players/{playerId}/matches":                      {[]credential{player}, false, []string{"pageSize", "pageToken"}, p.listPlayed},
+		"GET /v1/leaderboards":                                    {[]credential{player}, false, nil, p.listBoards},
+		"GET /v1/leaderboards/{board}/scores":                     {[]credential{player}, false, []string{"season", "pageSize", "pageToken"}, p.boardScores},
+		"GET /v1/leaderboards/{board}/scores/{playerId}":          {[]credential{player}, false, nil, p.boardScore},
+		"POST /v1/matches/{matchId}/voice":                        {nil, true, nil, p.joinVoice},
+		"POST /v1/matches/{matchId}/voice/renew":                  {nil, true, nil, p.renewVoice},
+		"POST /v1/leaderboards/{board}/scores/{playerId}":         {[]credential{player}, true, nil, p.submitScore},
+		"GET /v1/lobbies":                                         {[]credential{player}, false, []string{"mode", "region", "filter" + many, "pageSize", "pageToken"}, p.listLobbies},
+		"POST /v1/lobbies":                                        {[]credential{player}, true, nil, p.createLobby},
+		"GET /v1/lobbies/{lobbyId}":                               {[]credential{player}, false, nil, p.getLobby},
+		"POST /v1/lobbies/{lobbyId}/join":                         {[]credential{player}, true, nil, p.joinLobby},
+		"POST /v1/lobbies/{lobbyId}/confirm":                      {[]credential{player}, true, nil, p.confirmLobbySeat},
+		"POST /v1/lobbies/{lobbyId}/leave":                        {[]credential{player}, true, nil, p.leaveLobby},
+		"POST /v1/lobbies/{lobbyId}/invites":                      {[]credential{player}, true, nil, p.inviteToLobby},
+		"POST /v1/lobbies/{lobbyId}/heartbeat":                    {[]credential{player}, true, nil, p.heartbeatLobby},
+		"POST /v1/lobbies/{lobbyId}/start":                        {[]credential{player}, true, nil, p.startLobby},
+		"GET /v1/chat/channels":                                   {[]credential{player}, false, []string{"pageSize", "pageToken"}, p.listChannels},
+		"POST /v1/chat/channels":                                  {[]credential{player}, true, nil, p.createChannel},
+		"GET /v1/chat/channels/{channelId}":                       {[]credential{player}, false, nil, p.getChannel},
+		"GET /v1/chat/channels/{channelId}/members":               {[]credential{player}, false, []string{"pageSize", "pageToken"}, p.listMembers},
+		"POST /v1/chat/channels/{channelId}/members":              {[]credential{player}, true, nil, p.addMembers},
+		"DELETE /v1/chat/channels/{channelId}/members/{playerId}": {[]credential{player}, false, nil, p.removeMember},
+		"GET /v1/chat/channels/{channelId}/messages":              {[]credential{player}, false, []string{"afterSeq", "beforeSeq", "limit"}, p.listMessages},
+		"POST /v1/chat/channels/{channelId}/messages":             {[]credential{player}, true, nil, p.sendMessage},
+		"POST /v1/chat/reports":                                   {[]credential{player}, true, nil, p.reportMessage},
 	} {
 		p.mux.Handle(pattern, p.serve(op))
 	}
+	p.mux.HandleFunc("GET /v1/realtime", p.realtime)
 }
 
 // Handler answers the API's calls, under /v1/.

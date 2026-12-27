@@ -244,6 +244,9 @@ func (p *Platform) deleteSave(c caller, r *http.Request, _ []byte) (any, *refusa
 // one refuses a query with a parameter the operation does not have, or one given twice.
 func one(q map[string][]string, takes []string) *refusal {
 	for name, vals := range q {
+		if slices.Contains(takes, name+many) {
+			continue
+		}
 		if !slices.Contains(takes, name) {
 			return invalid("unknown query parameter %s", name)
 		}

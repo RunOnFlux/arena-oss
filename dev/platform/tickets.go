@@ -230,6 +230,7 @@ func (p *Platform) tick(now time.Time) {
 	p.expire(now)
 	p.overdue(now)
 	p.late(now)
+	p.lobbies.tick(now)
 	var queues []string
 	for _, t := range p.searching("") {
 		if !slices.Contains(queues, t.Queue) {

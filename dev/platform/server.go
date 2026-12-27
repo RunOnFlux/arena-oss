@@ -2,6 +2,7 @@ package platform
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"net"
@@ -58,6 +59,7 @@ type match struct {
 	seats     map[string]*seat
 	confirmed bool
 	voice     matchVoice
+	lobby     *lobby // that started it, or nil: a queue's
 }
 
 type seat struct {
@@ -280,32 +282,22 @@ func (s *Server) verify(matchID, playerID, token string) agentapi.JoinVerdict {
 
 // place gives the server a match of the tickets.
 func (s *Server) place(queue string, ts []*ticket, group int, now time.Time) {
-	m := &match{s: s, voice: matchVoice{modes: comms.Modes{Voice: s.p.c.Voice, Text: s.p.c.Text}}, id: newID("m"), queue: queue, group: group, at: now, expires: now.Add(s.c.MaxMatch), options: map[string]string{},
-		seats: map[string]*seat{}}
-	s.groups[group], s.p.matches[m.id] = m, m
-	ports := m.ports()
-	names := make([]agentapi.MatchPort, len(ports))
-	for i, n := range ports {
-		names[i] = agentapi.MatchPort{Name: s.c.MatchPorts[i].Name, Port: n, ContainerPort: n, Protocol: agentapi.MatchPortProtocol(s.c.MatchPorts[i].Protocol)}
-	}
-	region := Region
-	mc := agentapi.MatchContext{MatchId: m.id, MatchToken: newID("dev"), Region: &region, Port: ports[0], ContainerPort: ports[0], Ports: &names,
-		AllocatedAt: now.UTC(), MaxDurationS: int(s.c.MaxMatch / time.Second)}
-	players := make([]string, len(ts))
-	for i, t := range ts {
+	m := s.match(queue, group, comms.Modes{Voice: s.p.c.Voice, Text: s.p.c.Text}, now)
+	var players []agentapi.Player
+	for _, t := range ts {
 		// An option is what the first player who chose it takes first.
 		for name, choice := range t.Players[0].Options {
 			if _, decided := m.options[name]; !decided {
 				m.options[name] = choice.Values[0]
 			}
 		}
-		mc.Players = append(mc.Players, m.seat(t))
-		players[i] = t.player()
+		players = append(players, m.seat(t.player(), t.Players[0].Attrs, nil))
 	}
 	for _, t := range ts {
 		t.turn(matchFound, t.Reason, now)
 		t.MatchID, t.Options = m.id, m.options
 	}
+	mc := agentapi.MatchContext{Players: players}
 	if v, ok := m.options["mode"]; ok {
 		mc.Mode = &v
 	}
@@ -318,7 +310,33 @@ func (s *Server) place(queue string, ts []*ticket, group int, now time.Time) {
 	}
 	mc.Config = &map[string]any{"arena": map[string]any{"queue": queue, "version": 0, "options": m.options,
 		"policy": map[string]any{"late_join": late, "rejoin": map[string]any{"window_s": rejoinWindow.Seconds()}}}}
-	s.p.c.On(Event{Type: Formed, MatchID: m.id, Queue: queue, Players: players})
+	m.give(mc)
+}
+
+// match is a new match on a group of the server's ports.
+func (s *Server) match(queue string, group int, modes comms.Modes, now time.Time) *match {
+	m := &match{s: s, voice: matchVoice{modes: modes}, id: newID("m"), queue: queue, group: group, at: now, expires: now.Add(s.c.MaxMatch),
+		options: map[string]string{}, seats: map[string]*seat{}}
+	s.groups[group], s.p.matches[m.id] = m, m
+	return m
+}
+
+// give hands the match to the game's server, with who plays and what in mc.
+func (m *match) give(mc agentapi.MatchContext) {
+	s := m.s
+	ports := m.ports()
+	names := make([]agentapi.MatchPort, len(ports))
+	for i, n := range ports {
+		names[i] = agentapi.MatchPort{Name: s.c.MatchPorts[i].Name, Port: n, ContainerPort: n, Protocol: agentapi.MatchPortProtocol(s.c.MatchPorts[i].Protocol)}
+	}
+	region := Region
+	mc.MatchId, mc.MatchToken, mc.Region, mc.Port, mc.ContainerPort, mc.Ports = m.id, newID("dev"), &region, ports[0], ports[0], &names
+	mc.AllocatedAt, mc.MaxDurationS = m.at.UTC(), int(s.c.MaxMatch/time.Second)
+	players := make([]string, len(mc.Players))
+	for i, pl := range mc.Players {
+		players[i] = pl.PlayerId
+	}
+	s.p.c.On(Event{Type: Formed, MatchID: m.id, Queue: m.queue, Players: players})
 	if _, err := s.agent.Allocate(mc); err != nil {
 		// The server has the match all the same, through GET /v1/allocation: only match.json was not written.
 		s.p.c.On(Event{Type: Logged, Lines: []string{"arena dev: match.json was not written: " + err.Error()}})
@@ -330,9 +348,8 @@ func (m *match) ports() []int {
 	return m.s.c.Ports[m.group*n : (m.group+1)*n]
 }
 
-// seat gives a ticket's player a seat, or a new token for the one they have.
-func (m *match) seat(t *ticket) agentapi.Player {
-	id := t.player()
+// seat gives a player a seat, or a new token for the one they have.
+func (m *match) seat(id string, a map[string]jsontext.Value, team *int) agentapi.Player {
 	if m.seats[id] == nil {
 		m.seats[id] = &seat{}
 	}
@@ -342,8 +359,8 @@ func (m *match) seat(t *ticket) agentapi.Player {
 		panic(err) // a good key signs
 	}
 	m.seats[id].token = token
-	pl := agentapi.Player{PlayerId: id, Seat: token}
-	if a := t.Players[0].Attrs; len(a) > 0 {
+	pl := agentapi.Player{PlayerId: id, Seat: token, Team: team}
+	if len(a) > 0 {
 		attrs := make(map[string]any, len(a))
 		for k, v := range a {
 			attrs[k] = json.RawMessage(v)
@@ -355,13 +372,20 @@ func (m *match) seat(t *ticket) agentapi.Player {
 
 // add seats a ticket's player in the match while it runs.
 func (m *match) add(t *ticket, how string, now time.Time) {
-	pl := m.seat(t)
-	if err := m.s.agent.AddSeats(m.id, []agentapi.Player{pl}, how == rejoin); err != nil {
+	if !m.let(m.seat(t.player(), t.Players[0].Attrs, nil), how) {
 		return // it is ending
 	}
 	t.MatchID, t.Options, t.Joined = m.id, m.options, how
 	m.assign(t, now)
-	m.s.p.c.On(Event{Type: Formed, MatchID: m.id, Queue: m.queue, Players: []string{t.player()}, How: how})
+}
+
+// let tells the match's server of a player who comes while it runs, or back; false when the match is ending.
+func (m *match) let(pl agentapi.Player, how string) bool {
+	if err := m.s.agent.AddSeats(m.id, []agentapi.Player{pl}, how == rejoin); err != nil {
+		return false
+	}
+	m.s.p.c.On(Event{Type: Formed, MatchID: m.id, Queue: m.queue, Players: []string{pl.PlayerId}, How: how})
+	return true
 }
 
 // confirm is the server's word that it has the match.
@@ -369,6 +393,9 @@ func (m *match) confirm(now time.Time) {
 	m.confirmed = true
 	for _, t := range m.tickets() {
 		m.assign(t, now)
+	}
+	if m.lobby != nil {
+		m.lobby.State = lobbyStarted
 	}
 }
 
@@ -385,8 +412,14 @@ func (m *match) tickets() []*ticket {
 
 // assign tells a ticket where its match is.
 func (m *match) assign(t *ticket, now time.Time) {
+	t.turn(hostAssigned, t.Reason, now) // why it was requeued stays, as on the platform
+	t.Assignment = m.assignment(t.player())
+}
+
+// assignment is where the match is, with one player's seat.
+func (m *match) assignment(player string) *assignment {
 	a := &assignment{MatchID: m.id, Region: Region, SlotID: m.s.id, ExpiresAt: m.expires.UTC(),
-		Seats: []assignedSeat{{PlayerID: t.player(), JoinToken: m.seats[t.player()].token}}}
+		Seats: []assignedSeat{{PlayerID: player, JoinToken: m.seats[player].token}}}
 	for i, n := range m.ports() {
 		port := m.s.c.MatchPorts[i]
 		p := assignedPort{Name: port.Name, Host: loopback, Port: n, ContainerPort: n}
@@ -401,8 +434,7 @@ func (m *match) assign(t *ticket, now time.Time) {
 		a.Ports = append(a.Ports, p)
 	}
 	a.Transports = a.Ports[0].Transports
-	t.turn(hostAssigned, t.Reason, now) // why it was requeued stays, as on the platform
-	t.Assignment = a
+	return a
 }
 
 // loopback is where the server's players connect. It is an address, as a node's is, and not a name.
@@ -428,6 +460,9 @@ func (m *match) end(reason string, results map[string]any, bad bool, now time.Ti
 		for _, t := range m.tickets() {
 			t.back(reasonNoServer, now)
 		}
+	}
+	if m.lobby != nil {
+		m.lobby.over(m.confirmed, now)
 	}
 	if results != nil && m.confirmed {
 		if why := m.s.p.boards.apply(m.id, results, m.seats, now); why != "" {

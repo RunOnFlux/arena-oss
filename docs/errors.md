@@ -212,6 +212,8 @@ A ticket that ends without a match gives its `reason`:
 | `chat_messages_per_day` | The game's channels took as many messages today (UTC) as they may | Ask us for more, if that is what your game needs |
 | `chat_channel_max_members` | The channel has as many players as it may | Make another channel |
 | `chat_player_max_channels` | The player is in as many channels as they may | Leave one first |
+| `replaced` | The live connection ended because the player opened too many: another tab or device took its place | Tell the player where they are playing now; `start` a new `Chat` when they come back to this one |
+| `bad_message` | The live connection did not understand its client | Use a newer SDK, or in your own client send only `auth` |
 | `upgrade_required` | `/v1/realtime` was called as an ordinary request | Open it as a WebSocket |
 
 ### Voice and text in a match

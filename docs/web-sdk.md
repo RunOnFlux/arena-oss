@@ -174,6 +174,91 @@ The calls, for a client in another language: `GET <api>/v1/leaderboards`, `GET` 
 `/v1/leaderboards/<board>/scores/<playerId>`, `POST` to the last with `{"score": 61.5}`, `PATCH <api>/v1/players/<playerId>` with
 `{"displayName": "Ann"}`, and `GET <api>/v1/players/<playerId>/matches`. A field that is 0 or empty is left out of an answer.
 
+## Lobbies
+
+A lobby is a room a player opens for others to find or be invited to, and starts when they like: a server browser, or a match with
+friends. Queues need none of it. Enable **Matchmaking** in the console.
+
+```ts compile
+import { join } from "@fluxarena/sdk";
+import { Lobbies } from "@fluxarena/sdk/lobbies";
+
+declare const playerId: string; // of Auth.signIn()
+declare const token: () => Promise<string>; // () => auth.token()
+
+const lobbies = new Lobbies({ api: "https://api.example.com", playerId, token });
+
+// One player opens a lobby, or anyone finds one and joins it.
+const { lobbies: open } = await lobbies.list({ mode: "duel", filter: { map: "docks" } });
+const lobby = open[0]
+  ? await lobbies.join(open[0].lobbyId)
+  : await lobbies.create({ name: "Ann's game", maxPlayers: 4, mode: "duel", metadata: { map: "docks" } });
+
+// The owner's button: gets a server for everyone in it. What it throws, startError shows to the others.
+const startButton = () => lobbies.start(lobby.lobbyId, { rounds: 3 });
+
+// Everyone waits here, the owner too: it draws the room, keeps the lobby open, and ends when the match runs.
+const started = await lobbies.wait(lobby.lobbyId, {
+  onchange: (l) => console.log(l.members.map((m) => m.playerId), l.startError ?? ""),
+});
+const { connection } = await join(started.assignment!, playerId);
+```
+
+- **Who may join:** `access` is `public`, `password` (with a `password`; `join` takes it too) or `private`: not listed, joined by
+  who the owner invited with `invite(lobbyId, playerIds)`.
+- **The owner's page must stay open** and in `wait`: a lobby whose owner is not heard of for a minute closes, and so does one whose
+  owner leaves. A browser slows a page the player does not look at, which can be enough to close it.
+- **`join` takes the seat at once.** `join(id, { reserve: true })` only holds it for 30 s, until `confirm(id)`: a start takes
+  confirmed players only.
+- **A match that runs already** takes more players while the lobby has room: `join` then answers `started` with the assignment.
+- **`start` throws `no_ready_server`** (or shows it as `startError`) when no server was free: the lobby stays open, start again.
+- **Names and metadata** are what players wrote: show them as text, never as HTML.
+
+What a start sends as `config`, your server reads as the match's config; a lobby's `mode` is the match's. Every code is in
+[errors.md](errors.md#lobbies).
+
+## Chat
+
+Text between players outside a match: parties, direct messages, and the channels your backend puts players in (guilds, a world
+channel). Enable **Chat** in the console. Text inside a match is [Voice](#voice)'s.
+
+```ts compile
+import { Chat } from "@fluxarena/sdk/chat";
+
+declare const playerId: string; // of Auth.signIn()
+declare const token: () => Promise<string>; // () => auth.token()
+
+const chat = new Chat({
+  api: "https://api.example.com",
+  playerId,
+  token,
+  onmessage: (m) => console.log(m.channelId, m.senderId, m.text),
+  onjoined: (c) => console.log("now in", c.kind, c.channelId),
+  onleft: (channelId) => console.log("out of", channelId),
+  onclose: (e) => console.log("no more messages:", e.code), // `replaced`: another tab took over
+});
+const channels = await chat.start();
+for (const c of channels) console.log((await chat.history(c.channelId)).messages);
+
+const party = await chat.createParty(["p_ben"]);
+await chat.send(party.channelId, "ready?");
+const ben = await chat.direct("p_ben");
+await chat.send(ben.channelId, "just us");
+```
+
+- **`onmessage` gets each new message once and in order**, the player's own too, through a dropped connection as well. What was
+  written before `start`, or before the player joined, is `history`'s; so is the older part of a long absence.
+- **`send` throws** `rate_limited` when the player writes too fast (5 messages in 10 s by default) and `chat_message_refused` when
+  your game's word filter refuses the message. The answered `text` is as the filter left it.
+- **A party's owner** adds and removes players with `add` and `remove`; everyone may `leave`. When the owner leaves, the next one
+  owns it.
+- **`report(channelId, seq, reason)`** keeps the message for you to look at.
+- Show text as text, never as HTML.
+
+The live connection behind it, for a client in another language: a WebSocket on `GET <api>/v1/realtime`, whose first message is
+`{"type":"auth","token":"<access token>"}`. It answers `ready`, then sends `{"type":"event","event":"chat.message","data":{…}}`.
+After each `ready` and `resync`, read what you missed with the API.
+
 ## Voice
 
 Players of a match talk and write to each other through the match's own server, whatever your game is written in. Enable **Voice**
