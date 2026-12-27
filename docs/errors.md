@@ -84,6 +84,7 @@ as `bad_bundle` from a server. The fix is always to build again with `arena buil
 | --- | --- | --- |
 | `invalid_argument` | A field is missing, unknown or wrong; `message` names it | Correct it. Field names are lowerCamel in the API and snake_case in the tools |
 | `not_found` | No such thing, or it is in a game your token does not see | Check the ID, then `list_games` |
+| `not_available` | This kind of alert has no figures yet, so its rule cannot be set | Use a kind `list_alerts` shows with `available` true |
 | `already_exists` | It is there already | Read the one that exists |
 | `failed_precondition` | The state does not allow it now; `message` says why | Do what it says first |
 | `out_of_range` | A value past what is allowed | Give one inside the range |
