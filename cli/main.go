@@ -4,6 +4,11 @@
 //
 // builds a Go server package for Flux (linux/amd64, no cgo) and packs it into a code bundle (arena plan P2.8 T12; build.go).
 //
+//	arena build <dir> --runtime native --entry <file> [--arg <argument>]... [-o file]
+//
+// checks a Linux server built by other tools (C, C++, .NET, Godot and other engines) against the runtime image, and packs its
+// folder into a code bundle (arena plan P2.8 container lending T13; native.go).
+//
 //	arena deploy --upload <bundle or folder> --project <prj_...> [--api <url>] [build settings] [--wait] [--json]
 //	arena deploy --web <folder or .zip> --project <prj_...> [--api <url>] [--web-env staging|production|none] [--json]
 //
@@ -28,7 +33,7 @@
 // ARENA_MOCKAGENT_IMAGE sets it too. With the agent's own image (images/agent) and --agent-binary /agent, the suite
 // runs the real agent in its driver mode instead (arena plan P1.2 T04). --client-image is the build's test client, which joins the game as a player
 // (plan P1.2 D14): without it, a game that only admits players who connect cannot pass level 1. --bundle checks a
-// code bundle (`arena build`'s .arenabundle) on a runtime image given as --image (images/runtime-go): the agent's own
+// code bundle (`arena build`'s .arenabundle) on a runtime image given as --image (images/runtime, images/runtime-go): the agent's own
 // image serves it to the image's launcher as on a runtime slot (arena plan P2.8 D39). --matches is the build's matches per server:
 // above 1, the suite gives the game that many at once, one on each port (item 12; arena plan P2.11). It exits 0 when the
 // game passes, 1 when a check fails or could not run, and 2 when the suite itself cannot run.

@@ -15,13 +15,14 @@ import (
 
 	"github.com/runonflux/arena-oss/contract/conformance"
 	"github.com/runonflux/arena-oss/images"
+	"github.com/runonflux/arena-oss/launcher/bundle"
 	"github.com/runonflux/arena-oss/tools"
 )
 
 // `arena check` (arena plan P2.10 T33): the suite `arena contract test --bundle` runs, on server code, with this
 // release's runtime and agent images, so one command answers whether a server would pass its check.
 //
-// The images are <repository>:runtime-go-<version> and <repository>:agent-<version>. The repository is --images,
+// The images are <repository>:runtime-go-<version>, or runtime-<version> for a native server, and <repository>:agent-<version>. The repository is --images,
 // ARENA_IMAGES, or the one a release was built with. Without one they are this machine's own, as `make image-agent` and
 // `make image-runtime-go` name them, built here from the release's public source when they are missing.
 
@@ -118,7 +119,11 @@ func runCheck(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	s := &o.suite
 	s.Bundle, s.AgentBinary, s.Log = src.path, "/agent", stderr
-	if s.Image, err = image(ctx, o.images, "runtime-go", images.RuntimeGo(), stderr); err != nil {
+	name, version := "runtime-go", images.RuntimeGo()
+	if src.m.Runtime == bundle.RuntimeNative {
+		name, version = "runtime", images.Runtime()
+	}
+	if s.Image, err = image(ctx, o.images, name, version, stderr); err != nil {
 		return fail(err)
 	}
 	if s.AgentImage, err = image(ctx, o.images, "agent", images.Agent(), stderr); err != nil {

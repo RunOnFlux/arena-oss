@@ -19,12 +19,14 @@ import (
 
 // `arena build` for Go (arena plan P2.8 T12, D23, D26): the studio's server package is cross-compiled for Flux
 // (linux/amd64, no cgo) with the Go toolchain on this machine, with no Docker, and packed into a bundle whose
-// SHA-256 names the version `artifacts` stores. TypeScript and engine builds are 2.5's (P2.8 Q7).
+// SHA-256 names the version `artifacts` stores. A native server (C, C++, .NET, Godot and other engines) is built by the
+// studio's own tools: `arena build --runtime native` checks its folder and packs it (native.go). TypeScript is 2.5's (P2.8 Q7).
 
-const buildUsage = "usage: arena build [dir] [--runtime go] [-o file]"
+const buildUsage = "usage: arena build [dir] [--runtime go] [-o file]\n" +
+	"       arena build <dir> --runtime native --entry <file> [--arg <argument>]... [-o file]"
 
 // What a Go bundle is built for. These are the runtime's terms, not tunables: Flux runs linux/amd64 (P1.1 F46),
-// runtime-go's API is version 1 (D8), and its launcher starts the entry named here (D26).
+// The Go runtime's API is version 1 (D8), and its launcher starts the entry named here (D26).
 const (
 	goEntry      = "server"
 	goRuntimeAPI = 1
@@ -37,7 +39,10 @@ var version = "0.0.0-dev"
 func runBuild(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("arena build", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	runtime := fs.String("runtime", bundle.RuntimeGo, "the runtime the server runs on: go (ts and engines come with arena plan P2.5)")
+	runtime := fs.String("runtime", bundle.RuntimeGo, "what the server is: go, a Go package to compile, or native, a folder with a Linux server already built")
+	entry := fs.String("entry", "", "with --runtime native: the server's program, as a path inside the folder")
+	var entryArgs argList
+	fs.Var(&entryArgs, "arg", "with --runtime native: an argument the server is started with, such as --arg=--headless (repeatable, in order)")
 	out := fs.String("o", "", "the bundle to write (default <package>"+bundle.Extension+" in the current folder)")
 	// Flags may come before or after the folder.
 	var dirs []string
@@ -58,17 +63,29 @@ func runBuild(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if len(dirs) == 1 {
 		dir = dirs[0]
 	}
-	if *runtime != bundle.RuntimeGo {
-		_, _ = fmt.Fprintf(stderr, "arena build: the runtime %q cannot be built yet; only go can (TypeScript and engines come later)\n", *runtime)
+	var res buildResult
+	var err error
+	switch {
+	case *runtime == bundle.RuntimeNative && *entry != "" && len(dirs) == 1:
+		res, err = buildNative(dir, *entry, entryArgs, *out, stderr)
+	case *runtime == bundle.RuntimeNative:
+		_, _ = fmt.Fprintf(stderr, "arena build: a native server needs its folder and, with --entry, its program in it\n%s\n", buildUsage)
 		return 2
+	case *runtime != bundle.RuntimeGo:
+		_, _ = fmt.Fprintf(stderr, "arena build: the runtime %q cannot be built yet; go and native can (TypeScript comes later)\n", *runtime)
+		return 2
+	case *entry != "" || len(entryArgs) > 0:
+		_, _ = fmt.Fprintf(stderr, "arena build: --entry and --arg are for --runtime native: a Go package has one program\n%s\n", buildUsage)
+		return 2
+	default:
+		res, err = buildGo(ctx, dir, *out, stderr)
 	}
-	res, err := buildGo(ctx, dir, *out, stderr)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "arena build:", err)
 		return 1
 	}
-	_, _ = fmt.Fprintf(stdout, "%s\n  runtime  go (runtimeApi %d)\n  size     %d bytes (%d unpacked)\n  sha256   %s\n",
-		res.path, goRuntimeAPI, res.size, res.manifest.UnpackedBytes, res.sha256)
+	_, _ = fmt.Fprintf(stdout, "%s\n  runtime  %s (runtimeApi %d)\n  size     %d bytes (%d unpacked)\n  sha256   %s\n",
+		res.path, res.manifest.Runtime, res.manifest.RuntimeAPI, res.size, res.manifest.UnpackedBytes, res.sha256)
 	if res.framework != "" {
 		_, _ = fmt.Fprintf(stdout, "  on FluxArena's framework, %s: deploy this file with --framework %s\n", res.framework, res.framework)
 	}
@@ -129,7 +146,7 @@ func buildGo(ctx context.Context, dir, out string, stderr io.Writer) (buildResul
 	bin := filepath.Join(work, goEntry)
 	if _, se, err := goCmd(ctx, dir, "0", "build", "-trimpath", "-o", bin, "."); err != nil {
 		if pkgs := cgoPackages(ctx, dir); len(pkgs) > 0 {
-			return res, fmt.Errorf("it needs cgo, which a bundle cannot carry: servers run on runtime-go as one static linux/amd64 binary.\n"+
+			return res, fmt.Errorf("it needs cgo, which a Go bundle cannot carry: servers run on runtime-go as one static linux/amd64 binary.\n"+
 				"These packages use cgo: %s\nUse pure-Go packages, or ship your own image instead of code", strings.Join(pkgs, ", "))
 		}
 		_, _ = stderr.Write(se)
@@ -139,6 +156,14 @@ func buildGo(ctx context.Context, dir, out string, stderr io.Writer) (buildResul
 	if out == "" {
 		out = base + bundle.Extension
 	}
+	res, err = pack(work, out, bundle.Manifest{Runtime: bundle.RuntimeGo, RuntimeAPI: goRuntimeAPI, Entry: goEntry})
+	res.framework = framework
+	return res, err
+}
+
+// pack writes the bundle of a folder to out, whole or not at all.
+func pack(dir, out string, m bundle.Manifest) (buildResult, error) {
+	var res buildResult
 	tmp, err := os.CreateTemp(filepath.Dir(out), "."+filepath.Base(out)+".*")
 	if err != nil {
 		return res, err
@@ -146,8 +171,8 @@ func buildGo(ctx context.Context, dir, out string, stderr io.Writer) (buildResul
 	defer func() { _ = os.Remove(tmp.Name()) }()
 	h := sha256.New()
 	cw := &counter{}
-	m, err := bundle.Write(io.MultiWriter(tmp, h, cw), bundle.Manifest{Runtime: bundle.RuntimeGo, RuntimeAPI: goRuntimeAPI,
-		Entry: goEntry, Tool: bundle.Tool{Name: toolName, Version: version}}, os.DirFS(work))
+	m.Tool = bundle.Tool{Name: toolName, Version: version}
+	m, err = bundle.Write(io.MultiWriter(tmp, h, cw), m, os.DirFS(dir))
 	if err == nil {
 		err = tmp.Close()
 	} else {
@@ -159,7 +184,7 @@ func buildGo(ctx context.Context, dir, out string, stderr io.Writer) (buildResul
 	if err := os.Rename(tmp.Name(), out); err != nil {
 		return res, err
 	}
-	return buildResult{path: out, size: cw.n, sha256: hex.EncodeToString(h.Sum(nil)), manifest: m, framework: framework}, nil
+	return buildResult{path: out, size: cw.n, sha256: hex.EncodeToString(h.Sum(nil)), manifest: m}, nil
 }
 
 // cgoPackages names the packages outside the standard library that the server imports and that use cgo.
