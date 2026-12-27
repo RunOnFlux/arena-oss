@@ -23,7 +23,8 @@ var (
 
 // notCodes are snake case strings that are no code a studio sees.
 var notCodes = []string{
-	"late_join",               // how a ticket joined
+	"late_join",                 // how a ticket joined
+	"match_score", "match_wins", // where a leaderboard's scores come from
 	"window_s", "max_players", // of a match's policy
 	"not_clean", // a server given back between two games was not empty: it gets no other, and FluxArena sees to it
 }
