@@ -91,6 +91,8 @@ type savedMatch struct {
 	Players   int                   `json:"players"`
 	// Seats are the seats given after its allocation (contract 1.2); an older reader ignores them.
 	Seats []agentapi.SeatNotice `json:"seats,omitempty"`
+	// Comms are whom its voice and text reach, once the game said so (contract 1.5); an older reader ignores them.
+	Comms *agentapi.MatchComms `json:"comms,omitempty"`
 }
 
 // saver orders the writes of stateFile: each save takes a generation under s.mu, and a write older than the last
@@ -150,7 +152,7 @@ func (s *Slot) snapshot() savedState {
 	}
 	for _, m := range s.matches {
 		st.Matches = append(st.Matches, savedMatch{Context: m.ctx, Confirmed: m.confirmed, Taken: m.taken, Players: m.players,
-			Seats: slices.Clone(m.seats)})
+			Seats: slices.Clone(m.seats), Comms: m.comms})
 	}
 	slices.SortFunc(st.Matches, func(a, b savedMatch) int { return cmp.Compare(a.Context.Seq, b.Context.Seq) })
 	return st
@@ -242,7 +244,7 @@ func (s *Slot) restore() {
 		}
 		id := sm.Context.MatchId
 		m := &match{ctx: sm.Context, confirmed: sm.Confirmed, taken: sm.Taken, players: sm.Players, restored: verify,
-			seats: sm.Seats}
+			seats: sm.Seats, comms: sm.Comms}
 		if !m.confirmed { // its confirmation time starts again: the game may have taken it just before the restart
 			m.timer = time.AfterFunc(s.tun.confirm, func() { s.unconfirmed(id) })
 		}

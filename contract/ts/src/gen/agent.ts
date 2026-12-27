@@ -161,6 +161,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/match/comms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change whom the players' voice and text reach in a match (level 1, optional; 1.5).
+         * @description From now on, for everyone in the match, also those who connect later. The studio's game must have Voice or Chat
+         *     enabled, or that one stays off. `404` once the slot no longer holds the match, and from an agent before 1.5.
+         */
+        put: operations["setMatchComms"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/match/ended": {
         parameters: {
             query?: never;
@@ -467,6 +488,17 @@ export interface components {
             /** @description Why the player left, such as `quit`, `disconnected` or `kicked`. */
             reason?: string;
         };
+        /** @description Whom the players' voice and text reach in a match (1.5). */
+        MatchComms: {
+            matchId: string;
+            voice: components["schemas"]["Reach"];
+            text: components["schemas"]["Reach"];
+        };
+        /**
+         * @description `off`: nobody; `team`: the player's own team, or everyone for a player without one; `all`: everyone.
+         * @enum {string}
+         */
+        Reach: "off" | "team" | "all";
         /** @description The end of a match and its results. */
         MatchEnded: {
             matchId: string;
@@ -781,6 +813,39 @@ export interface operations {
                 content?: never;
             };
             /** @description The slot does not hold the match (it ended, or never was). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setMatchComms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The match, and whom each reaches. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchComms"];
+            };
+        };
+        responses: {
+            /** @description Changed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The slot does not hold the match. */
             404: {
                 headers: {
                     [name: string]: unknown;

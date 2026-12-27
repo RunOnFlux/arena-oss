@@ -29,7 +29,7 @@ import (
 	"github.com/runonflux/arena-oss/framework/transport"
 )
 
-const contractVersion = "1.4"
+const contractVersion = "1.5"
 
 // The defaults of Options.
 const (
@@ -230,6 +230,28 @@ func (m *Match) Leave(playerID, reason string) {
 			m.s.o.Log.Warn("players/left was not sent", "match", m.MatchId, "err", err)
 		}
 	})
+}
+
+// Reach is whom something of a player's reaches in a match: nobody, their own team (everyone, for a player without one),
+// or everyone.
+type Reach = agentapi.Reach
+
+// The reaches.
+const (
+	Off  = agentapi.ReachOff
+	Team = agentapi.ReachTeam
+	All  = agentapi.ReachAll
+)
+
+// Comms changes whom the players' voice and text reach from now on (contract 1.5), such as the team only during a round and
+// everyone after it. Until then it is what the match's queue, lobby or allocation says. The game must have Voice or Chat
+// enabled, or that one stays off.
+func (m *Match) Comms(ctx context.Context, voice, text Reach) error {
+	r, err := m.s.agent.SetMatchCommsWithResponse(ctx, agentapi.MatchComms{MatchId: m.MatchId, Voice: voice, Text: text})
+	if err == nil && r.StatusCode() != http.StatusNoContent {
+		err = fmt.Errorf("slot: match/comms: %s", r.Status())
+	}
+	return err
 }
 
 // Join asks the agent whether the player's seat is good and puts the player in the match. Its error is a *Refused with

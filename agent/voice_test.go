@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/runonflux/arena-oss/agent/jointoken"
 	"github.com/runonflux/arena-oss/agent/natsapi"
+	"github.com/runonflux/arena-oss/contract/agentapi"
 	"github.com/runonflux/arena-oss/contract/testkit/mockgame"
 )
 
@@ -248,9 +250,19 @@ func TestComms(t *testing.T) {
 		t.Errorf("the other team reads %s", got)
 	case <-time.After(200 * time.Millisecond):
 	}
-	all := &natsapi.CommsModes{Voice: natsapi.CommsModes_MODE_TEAM, Text: natsapi.CommsModes_MODE_ALL}
-	if rep := ask(&natsapi.CommsRequest{MatchId: "m1", Action: &natsapi.CommsRequest_Modes{Modes: all}}); rep.GetReason() != "" {
-		t.Fatal(rep.GetReason())
+	api, err := agentapi.NewClientWithResponses("http://" + cfg.APIListener.Addr().String() + "/v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for match, want := range map[string]int{"m1": http.StatusNoContent, "m9": http.StatusNotFound} {
+		if r, err := api.SetMatchCommsWithResponse(t.Context(), agentapi.MatchComms{MatchId: match, Voice: agentapi.ReachTeam, Text: agentapi.ReachAll}); err != nil || r.StatusCode() != want {
+			t.Fatalf("the game changes %s: %v %v", match, r, err)
+		}
+	}
+	for _, k := range []*talker{red1, red2, blue1} {
+		if got := await(t, "the change", k.read); !strings.Contains(got, `"modes":{"voice":"team","text":"all"}`) {
+			t.Errorf("told %s", got)
+		}
 	}
 	reach = natsapi.CommsModes_MODE_ALL
 	say(red1, "good game")

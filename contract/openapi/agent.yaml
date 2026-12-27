@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Arena Contract — agent API
-  version: 1.4.0
+  version: 1.5.0
   summary: The API the game calls on its agent (game → agent).
   description: |
-    Arena Contract 1.4, agent API (FluxArena Architecture › Game server contract › Agent API). The game finds the agent
+    Arena Contract 1.5, agent API (FluxArena Architecture › Game server contract › Agent API). The game finds the agent
     at `AGENT_URL`, or at `http://fluxagent_${FLUX_APP_NAME}:7070` when `AGENT_URL` is unset (arena plan P1.2 D2).
 
     HTTP/1.1 with JSON bodies. There is no authentication: the API is reachable only from the app's bridge network,
@@ -32,6 +32,10 @@ info:
     Ports per match (1.4): a build may give each match several ports, such as one for the game and one for queries. The
     match context lists them in `ports`, with the build's names. `port` and `containerPort` stay the first, so a game
     that reads only those keeps working unchanged.
+
+    Voice and text (1.5): the agent can carry the players' voice and text beside the game. The game does not have to do
+    anything: the match's queue, lobby or allocation says whom they reach. `PUT /v1/match/comms` changes it while the match
+    is played, such as the team only during a round and everyone after it.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -220,6 +224,28 @@ paths:
         "204": { description: No seat before the wait ended. }
         "404":
           description: The slot does not hold the match (it ended, or never was).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /match/comms:
+    put:
+      operationId: setMatchComms
+      tags: [players]
+      summary: Change whom the players' voice and text reach in a match (level 1, optional; 1.5).
+      description: |
+        From now on, for everyone in the match, also those who connect later. The studio's game must have Voice or Chat
+        enabled, or that one stays off. `404` once the slot no longer holds the match, and from an agent before 1.5.
+      requestBody:
+        description: The match, and whom each reaches.
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MatchComms" }
+      responses:
+        "204": { description: Changed. }
+        "404":
+          description: The slot does not hold the match.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -630,6 +656,19 @@ components:
         reason:
           type: string
           description: Why the player left, such as `quit`, `disconnected` or `kicked`.
+    MatchComms:
+      type: object
+      description: Whom the players' voice and text reach in a match (1.5).
+      required: [matchId, voice, text]
+      properties:
+        matchId: { type: string }
+        voice: { $ref: "#/components/schemas/Reach" }
+        text: { $ref: "#/components/schemas/Reach" }
+    Reach:
+      type: string
+      description: "`off`: nobody; `team`: the player's own team, or everyone for a player without one; `all`: everyone."
+      enum: ["off", team, all]
+      x-enum-varnames: [ReachOff, ReachTeam, ReachAll]
     MatchEnded:
       type: object
       description: The end of a match and its results.

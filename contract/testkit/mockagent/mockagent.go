@@ -534,6 +534,16 @@ func (s *server) MatchEnded(_ context.Context, req agentapi.MatchEndedRequestObj
 	return agentapi.MatchEnded200JSONResponse{Next: next}, nil
 }
 
+// SetMatchComms takes whom a held match's voice and text reach (contract 1.5); the stand-in carries neither.
+func (s *server) SetMatchComms(_ context.Context, req agentapi.SetMatchCommsRequestObject) (agentapi.SetMatchCommsResponseObject, error) {
+	s.a.mu.Lock()
+	defer s.a.mu.Unlock()
+	if !s.a.held[req.Body.MatchId] {
+		return agentapi.SetMatchComms404JSONResponse(errorBody("no_match", "the slot does not hold match "+req.Body.MatchId)), nil
+	}
+	return agentapi.SetMatchComms204Response{}, nil
+}
+
 // GetSeats answers the seats given in a held match from the after-th on, waiting up to ?wait= (contract 1.2).
 func (s *server) GetSeats(ctx context.Context, req agentapi.GetSeatsRequestObject) (agentapi.GetSeatsResponseObject, error) {
 	p := req.Params

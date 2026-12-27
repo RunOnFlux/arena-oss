@@ -213,6 +213,39 @@ func (h *server) PlayerLeft(_ context.Context, req agentapi.PlayerLeftRequestObj
 	return agentapi.PlayerLeft204Response{}, nil
 }
 
+// SetMatchComms keeps whom the match's voice and text reach from now on (contract 1.5; arena plan P2.4 voice D5), and has
+// the agent change the match's room.
+func (h *server) SetMatchComms(_ context.Context, req agentapi.SetMatchCommsRequestObject) (agentapi.SetMatchCommsResponseObject, error) {
+	s, c := h.s, *req.Body
+	if !c.Voice.Valid() || !c.Text.Valid() {
+		return agentapi.SetMatchCommsdefaultJSONResponse{Body: errorBody(BadRequest, "voice and text are each off, team or all"), StatusCode: http.StatusBadRequest}, nil
+	}
+	s.mu.Lock()
+	m := s.matches[c.MatchId]
+	if m != nil {
+		m.comms = &c
+	}
+	s.mu.Unlock()
+	if m == nil {
+		return agentapi.SetMatchComms404JSONResponse(errorBody(NoMatch, "the slot does not hold the match")), nil
+	}
+	s.save()
+	if s.cfg.Comms != nil {
+		s.cfg.Comms(c)
+	}
+	return agentapi.SetMatchComms204Response{}, nil
+}
+
+// Comms are whom the match's voice and text reach when its game has said so, else nil.
+func (s *Slot) Comms(matchID string) *agentapi.MatchComms {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m := s.matches[matchID]; m != nil {
+		return m.comms
+	}
+	return nil
+}
+
 // GetSeats answers the seats given in a held match after its allocation from the after-th on, waiting up to ?wait=
 // seconds (at most MaxWait) for one (contract 1.2). 404 when the slot does not hold the match, or stops holding it
 // during the wait.

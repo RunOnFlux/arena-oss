@@ -68,6 +68,27 @@ func (e MatchPortProtocol) Valid() bool {
 	}
 }
 
+// Defines values for Reach.
+const (
+	ReachAll  Reach = "all"
+	ReachOff  Reach = "off"
+	ReachTeam Reach = "team"
+)
+
+// Valid indicates whether the value is a known member of the Reach enum.
+func (e Reach) Valid() bool {
+	switch e {
+	case ReachAll:
+		return true
+	case ReachOff:
+		return true
+	case ReachTeam:
+		return true
+	default:
+		return false
+	}
+}
+
 // Capability A named capability. Known in 1.0: `drain`, `rooms`, `kick`, `broadcast`, `pause`, `config.reload`,
 // `loglevel`, `metrics`, `commands`, `capacity`, `multiroom`, `snapshot`, `restore`, `replay`, `spectate`,
 // `profile`, `tls.reload`, `restart`. Unknown names are ignored, so newer games run against older agents.
@@ -225,6 +246,17 @@ type LogLine struct {
 	Ts    time.Time `json:"ts"`
 }
 
+// MatchComms Whom the players' voice and text reach in a match (1.5).
+type MatchComms struct {
+	MatchId string `json:"matchId"`
+
+	// Text `off`: nobody; `team`: the player's own team, or everyone for a player without one; `all`: everyone.
+	Text Reach `json:"text"`
+
+	// Voice `off`: nobody; `team`: the player's own team, or everyone for a player without one; `all`: everyone.
+	Voice Reach `json:"voice"`
+}
+
 // MatchContext The current match (also published as `match.schema.json`). The agent writes it to
 // `/data/.arena/match.json` (via `match.json.tmp` and a rename) and returns it from `GET /v1/allocation`.
 type MatchContext struct {
@@ -366,6 +398,9 @@ type PortMapping struct {
 	Port int `json:"port"`
 }
 
+// Reach `off`: nobody; `team`: the player's own team, or everyone for a player without one; `all`: everyone.
+type Reach string
+
 // Ready The body of `ready`: empty before the first match, or the allocation it confirms.
 type Ready struct {
 	// MatchId The allocation this confirms; absent before the first match.
@@ -441,6 +476,9 @@ type HeartbeatJSONRequestBody = Heartbeat
 
 // HelloJSONRequestBody defines body for Hello for application/json ContentType.
 type HelloJSONRequestBody = Hello
+
+// SetMatchCommsJSONRequestBody defines body for SetMatchComms for application/json ContentType.
+type SetMatchCommsJSONRequestBody = MatchComms
 
 // MatchEndedJSONRequestBody defines body for MatchEnded for application/json ContentType.
 type MatchEndedJSONRequestBody = MatchEnded
@@ -642,6 +680,26 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /logs (the `PostLogs` operationId).
 	PostLogsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetMatchCommsWithBody Change whom the players' voice and text reach in a match (level 1, optional; 1.5).
+	//
+	// From now on, for everyone in the match, also those who connect later. The studio's game must have Voice or Chat
+	// enabled, or that one stays off. `404` once the slot no longer holds the match, and from an agent before 1.5.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /match/comms (the `SetMatchComms` operationId).
+	SetMatchCommsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetMatchComms Change whom the players' voice and text reach in a match (level 1, optional; 1.5).
+	//
+	// From now on, for everyone in the match, also those who connect later. The studio's game must have Voice or Chat
+	// enabled, or that one stays off. `404` once the slot no longer holds the match, and from an agent before 1.5.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /match/comms (the `SetMatchComms` operationId).
+	SetMatchComms(ctx context.Context, body SetMatchCommsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// MatchEndedWithBody Report the end of a match and its results; learn what to do next (level 1).
 	//
@@ -958,6 +1016,46 @@ func (c *Client) Hello(ctx context.Context, body HelloJSONRequestBody, reqEditor
 // Corresponds with POST /logs (the `PostLogs` operationId).
 func (c *Client) PostLogsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPostLogsRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetMatchCommsWithBody Change whom the players' voice and text reach in a match (level 1, optional; 1.5).
+//
+// From now on, for everyone in the match, also those who connect later. The studio's game must have Voice or Chat
+// enabled, or that one stays off. `404` once the slot no longer holds the match, and from an agent before 1.5.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /match/comms (the `SetMatchComms` operationId).
+func (c *Client) SetMatchCommsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetMatchCommsRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SetMatchComms Change whom the players' voice and text reach in a match (level 1, optional; 1.5).
+//
+// From now on, for everyone in the match, also those who connect later. The studio's game must have Voice or Chat
+// enabled, or that one stays off. `404` once the slot no longer holds the match, and from an agent before 1.5.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /match/comms (the `SetMatchComms` operationId).
+func (c *Client) SetMatchComms(ctx context.Context, body SetMatchCommsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetMatchCommsRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1476,6 +1574,46 @@ func NewPostLogsRequestWithBody(server string, contentType string, body io.Reade
 	return req, nil
 }
 
+// NewSetMatchCommsRequest calls the generic SetMatchComms builder with application/json body
+func NewSetMatchCommsRequest(server string, body SetMatchCommsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetMatchCommsRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewSetMatchCommsRequestWithBody constructs an http.Request for the SetMatchComms method, with any body, and a specified content type
+func NewSetMatchCommsRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/match/comms"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewMatchEndedRequest calls the generic MatchEnded builder with application/json body
 func NewMatchEndedRequest(server string, body MatchEndedJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -1899,6 +2037,26 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /logs (the `PostLogs` operationId).
 	PostLogsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostLogsResponse, error)
+
+	// SetMatchCommsWithBodyWithResponse Change whom the players' voice and text reach in a match (level 1, optional; 1.5).
+	//
+	// From now on, for everyone in the match, also those who connect later. The studio's game must have Voice or Chat
+	// enabled, or that one stays off. `404` once the slot no longer holds the match, and from an agent before 1.5.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /match/comms (the `SetMatchComms` operationId).
+	SetMatchCommsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetMatchCommsResponse, error)
+
+	// SetMatchCommsWithResponse Change whom the players' voice and text reach in a match (level 1, optional; 1.5).
+	//
+	// From now on, for everyone in the match, also those who connect later. The studio's game must have Voice or Chat
+	// enabled, or that one stays off. `404` once the slot no longer holds the match, and from an agent before 1.5.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /match/comms (the `SetMatchComms` operationId).
+	SetMatchCommsWithResponse(ctx context.Context, body SetMatchCommsJSONRequestBody, reqEditors ...RequestEditorFn) (*SetMatchCommsResponse, error)
 
 	// MatchEndedWithBodyWithResponse Report the end of a match and its results; learn what to do next (level 1).
 	//
@@ -2327,6 +2485,54 @@ func (r PostLogsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PostLogsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SetMatchCommsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSONDefault the response for an HTTP default `application/json` response
+	JSONDefault *Error
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r SetMatchCommsResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSONDefault returns the response for an HTTP default `application/json` response
+func (r SetMatchCommsResponse) GetJSONDefault() *Error {
+	return r.JSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r SetMatchCommsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SetMatchCommsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetMatchCommsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SetMatchCommsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -2799,6 +3005,38 @@ func (c *ClientWithResponses) PostLogsWithBodyWithResponse(ctx context.Context, 
 	return ParsePostLogsResponse(rsp)
 }
 
+// SetMatchCommsWithBodyWithResponse Change whom the players' voice and text reach in a match (level 1, optional; 1.5).
+//
+// From now on, for everyone in the match, also those who connect later. The studio's game must have Voice or Chat
+// enabled, or that one stays off. `404` once the slot no longer holds the match, and from an agent before 1.5.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /match/comms (the `SetMatchComms` operationId).
+func (c *ClientWithResponses) SetMatchCommsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetMatchCommsResponse, error) {
+	rsp, err := c.SetMatchCommsWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetMatchCommsResponse(rsp)
+}
+
+// SetMatchCommsWithResponse Change whom the players' voice and text reach in a match (level 1, optional; 1.5).
+//
+// From now on, for everyone in the match, also those who connect later. The studio's game must have Voice or Chat
+// enabled, or that one stays off. `404` once the slot no longer holds the match, and from an agent before 1.5.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /match/comms (the `SetMatchComms` operationId).
+func (c *ClientWithResponses) SetMatchCommsWithResponse(ctx context.Context, body SetMatchCommsJSONRequestBody, reqEditors ...RequestEditorFn) (*SetMatchCommsResponse, error) {
+	rsp, err := c.SetMatchComms(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetMatchCommsResponse(rsp)
+}
+
 // MatchEndedWithBodyWithResponse Report the end of a match and its results; learn what to do next (level 1).
 //
 // `results` goes to the `results` service. `next` follows the build's recycle policy and the slot's drain
@@ -3201,6 +3439,42 @@ func ParsePostLogsResponse(rsp *http.Response) (*PostLogsResponse, error) {
 	return response, nil
 }
 
+// ParseSetMatchCommsResponse parses an HTTP response from a SetMatchCommsWithResponse call
+func ParseSetMatchCommsResponse(rsp *http.Response) (*SetMatchCommsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetMatchCommsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseMatchEndedResponse parses an HTTP response from a MatchEndedWithResponse call
 func ParseMatchEndedResponse(rsp *http.Response) (*MatchEndedResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -3424,6 +3698,9 @@ type ServerInterface interface {
 	// PostLogs Send log lines (level 1).
 	// (POST /logs)
 	PostLogs(w http.ResponseWriter, r *http.Request)
+	// SetMatchComms Change whom the players' voice and text reach in a match (level 1, optional; 1.5).
+	// (PUT /match/comms)
+	SetMatchComms(w http.ResponseWriter, r *http.Request)
 	// MatchEnded Report the end of a match and its results; learn what to do next (level 1).
 	// (POST /match/ended)
 	MatchEnded(w http.ResponseWriter, r *http.Request)
@@ -3593,6 +3870,20 @@ func (siw *ServerInterfaceWrapper) PostLogs(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PostLogs(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetMatchComms operation middleware
+func (siw *ServerInterfaceWrapper) SetMatchComms(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetMatchComms(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3858,6 +4149,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/players/joined", wrapper.PlayerJoined)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/players/left", wrapper.PlayerLeft)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/match/seats", wrapper.GetSeats)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/match/comms", wrapper.SetMatchComms)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/match/ended", wrapper.MatchEnded)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/logs", wrapper.PostLogs)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/slot", wrapper.GetSlot)
@@ -4169,6 +4461,53 @@ func (response PostLogsdefaultJSONResponse) VisitPostLogsResponse(w http.Respons
 	return err
 }
 
+type SetMatchCommsRequestObject struct {
+	Body *SetMatchCommsJSONRequestBody
+}
+
+type SetMatchCommsResponseObject interface {
+	VisitSetMatchCommsResponse(w http.ResponseWriter) error
+}
+
+type SetMatchComms204Response struct {
+}
+
+func (response SetMatchComms204Response) VisitSetMatchCommsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetMatchComms404JSONResponse Error
+
+func (response SetMatchComms404JSONResponse) VisitSetMatchCommsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMatchCommsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetMatchCommsdefaultJSONResponse) VisitSetMatchCommsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type MatchEndedRequestObject struct {
 	Body *MatchEndedJSONRequestBody
 }
@@ -4435,6 +4774,9 @@ type StrictServerInterface interface {
 	// PostLogs Send log lines (level 1).
 	// (POST /logs)
 	PostLogs(ctx context.Context, request PostLogsRequestObject) (PostLogsResponseObject, error)
+	// SetMatchComms Change whom the players' voice and text reach in a match (level 1, optional; 1.5).
+	// (PUT /match/comms)
+	SetMatchComms(ctx context.Context, request SetMatchCommsRequestObject) (SetMatchCommsResponseObject, error)
 	// MatchEnded Report the end of a match and its results; learn what to do next (level 1).
 	// (POST /match/ended)
 	MatchEnded(ctx context.Context, request MatchEndedRequestObject) (MatchEndedResponseObject, error)
@@ -4699,6 +5041,37 @@ func (sh *strictHandler) PostLogs(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// SetMatchComms operation middleware
+func (sh *strictHandler) SetMatchComms(w http.ResponseWriter, r *http.Request) {
+	var request SetMatchCommsRequestObject
+
+	var body SetMatchCommsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetMatchComms(ctx, request.(SetMatchCommsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetMatchComms")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetMatchCommsResponseObject); ok {
+		if err := validResponse.VisitSetMatchCommsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // MatchEnded operation middleware
 func (sh *strictHandler) MatchEnded(w http.ResponseWriter, r *http.Request) {
 	var request MatchEndedRequestObject
@@ -4878,128 +5251,134 @@ func (sh *strictHandler) GetSlot(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"3r+//78DAA==",
+	"5H3dchs5suarILgTYWlPmZL8MyeGir3QdHt6esZ2K1ru6Y1oeV1QVZJEqwqoBkBJPB2KmKt9gI19mn2c",
+	"eZKNzASqQBJFyW67Y2PPjU0WUfhJJPLny0zo10ll2s5o0N5NZr9OLLjOaAf05ZW1xuKHymgP2uNH2XWN",
+	"qqRXRh/97IzGZ65aQivx0x8szCezyX85Gno94l/dEfd2f39fTGpwlVUddjKZTc60APytELfKL4UUL+7u",
+	"hLHi5d2dcF76lZtO8K3QEY7zlezklWqUX+O3re6Eli3UourbTMXftbnVQmlxMj2eibK2UumyEKU1pnX4",
+	"4VpV1/j/lTWyrqTz+KWTKwf4oTJ6rhZTC42RdVlc6rIxiwZuoMFfW/BWVY4btq3UNX+WnayUX1OTVeMV",
+	"DoZfnJadWxoawoLzxgJ/7BpJrV0HlZceaKTOmrlqqIVvXD8HflVaX07FD/qa1ofrdkJaEGqhjYW6EM4I",
+	"DbdgxYJ+syst5EIq7bwwTQ1WyAVu0vRST4pJq/Rr0Au/nMxOiolfdzCZTZy3Si8m98Xkq7CgXZL/xQII",
+	"qWvhjZeNIKoitaWghT/FB6KzpgLnppNi0lnTgfWK2YyaYxf4pVVatat2MjvuZ6C0hwVYnAI1fSPvNlqe",
+	"7LbEpvDLSlmoJ7OfkhGSLt73r5mrn6HytETevxxTVSvnTStk3Sotwj4LvwSirHBgb8AJo0V5/t3FO3F0",
+	"c3IUGrmjX3Fj7kth5kJ5J/A0WdOIs/Nvd4mBTXeHf7eEOOYTR/tciJWDGonsl5B2+cSJTvol9Sy9B4vv",
+	"/4+f5NP/OH76p/fh/6fv/+sfJpktHk7y5vh/u/jurbigH3EVfmM6V6Zen9KzSBztTAPCgq7BOiHF3NhW",
+	"zK1phfLTyQ7dt3aLSNDPJb9N2ltZ+X+Adcro3fmeMUVk5cUNtylEebk6Pn5etfJnY+kjTMMTpeOTEmcH",
+	"d7LtGtyOnyYn0+PJ+01KIhn/7fJyyh+yZOwF5+asXt2AXbOsE1HQDuTk+e5yBMTONh9Xpobcwp2XVw0U",
+	"opXVUml4akHW+ETgC4Vwq2oppBPlSrtV1xnrof4QBy+nudW04JxcZAdbrlqphyHgrmukJuWQ6Wlrm2kB",
+	"Q+/vH2ILpkOOHV7dBOU0dma1bNZeVU4Athw/dA8IQJTPYL8l8bD7ozWdy59cGhXPZT9o5hAUE9bAeFak",
+	"n8wmtfTw1KsWhrYjlAwHxrssdb6RLXxFCiw/u6uVavAYkxxjTbeytIck0h1UFrwTB7JxRnSrq0a5JdTE",
+	"Q0Ev8kmdojlQFsTNbik7ZO1LXR7V0sujqbSg5VF4gVoestLZ3IkwGn6Uda1wFrI532iyQ/nNJV1QD+JG",
+	"Nitw4mpN0jJLbwfeK73IbNpbo5/yTERsVOCCaWl+VSuDz/Frm+35ZkwufbWUegFO3C5Bww1Y7jEMIYzt",
+	"qV1Rw1NhOvnLCoQ3vap5+GDF0ZMVFj1hcxzyV5DWX4H0eQbBUZ840agb0OAccQUaIYVwoD1yt12Lchk7",
+	"eePK3RNWdasMNc5/oGUFy4A1mlO6AnrcSOdF320hSLVYcOLgZHos/pswGuiBmK+aZi2uVm59OJ0Ug2Ew",
+	"mBB61V6xBdFKXy3BjQln+nljUkvT1E5oc1sIkNWSbVRU4ywN3KmAtvNrcQX+FkCLMMBUnPVd+KX0aHo5",
+	"4ZBYsomNhPTC4HIb5bzj/lkftPg+T8Z5uXbUAmqx0l41oqRfjlC/1iVqV6G8WEonrnAGUrtbsFAjnU4O",
+	"yQaUmg29MBW2HKEWLUh9u1QNiNoArtIL0DX2JvGbaIxegBVLaGo+rcpD6x6y9N/g7F4bWU/u+x2Q1so1",
+	"fVfV9ZsRQYnTYVPKCmwn6iiJ9nJFq5pGOaiMrt0DDLB1VCI37D0V30PXrPMTdo1BwT5vJEoI3Ai2s5FJ",
+	"zMpv22a754I8kYxBrbRyzIfVylrcOWYGMjrlNeDmtMam0uDKmAakntASaYMzTH6nPHMwal9xzNy3OwwE",
+	"Sm53vUU+nv0wXp6MTWP2Cpal1LVb4qJyOmaJ72+omMOp+E4368HBU+B2LPFW4pG81DVUjbRQn8a9IP2K",
+	"q3Yr5UFUS6iu+ejl9FE6Bn5/FP8n3mnmAES34PHd8Qv5vthwe7iLTYM5vmqacxP5ZC5XjZ/M/v3430+K",
+	"zGZ1xvporIaNSzhbHJA7LJ792+FUvCXVZjRstR82Fjvjoyrv+Kj+8eXL5y+LvU5dMaExHlrra2q0T9ST",
+	"qDHO92I4lfckp6NcPjiZPj+cindL6MWSvAYXTx+KUy38UrmCVEI0pUK/l7oDG1+UJFfDb0wAIZsG9crt",
+	"UlVLoplyojG34HxB7ZGE0gsm7fFU/BjEivJFyvAeJ3SpG9UqH51Mc6t7p34PRckb3qXQ99GDx7WNe+6t",
+	"vNt9t6cu9b2lS53viTt9YHL3OZOtvs4PePH133sK9x5f7+sszNHJ9MX0uHyMVxJOVOS2UZm2Ry2Qrn3i",
+	"giYW3gQxVo5LuKcI/6y35NwOwWVVQeehzg+7IxCDzl9ZDchM00nxeQTYJwudxEjML6FvIJAP7I1sppPP",
+	"KxXYED6Xfrk7gx+XYFkdomIPxjip9S1FLpRL2GvDxeGX8p409pp1H7eYMLQrdrmxGFhgk5o5Nv2bUfof",
+	"YGtV+exa/RKskOJno7TSi2DQkuZEm3OX+8x1MvUNc0O6nLfz43LNx587Vk5YmKORX5ADJEpzXeLTuWwc",
+	"7IC0V7L+4NRCS79igBTuOiQQfry1Ri8+kCglkJS/8zj4+4oR0Q/XsC7JEucZLNCFEVI4ZDA599EB89J6",
+	"lPXPClF+84rROzaxsaUrD3GWCG55D/WlpndQ9N7KNQvZ/dtprrPb8zry7ZZXFPacxf5MHAtkZ+kVwTon",
+	"dDAWVnok47PIlA2DPs/F3MoWbo293tCuz4sHgNXXZvFa6QzG850G0ZiFaJQG8oENPlCDbn/7NYGDCALi",
+	"I0TGcw7gXEFTZw79hberCne4Ftwk9otjZJ3rJk+2i3gaa7haLZAJlJ4bYhZpdSmMFSVBSCMgl1tkwYVP",
+	"BmW8Sw4t9p5jAfKU0L5zudNj2uT4uCfixqgq4Oxw54Ulf5FhduwHOfjlYU5L+2o5glphRw+Jzu9xHII1",
+	"cPxHts45WiTSuJMw8h6a6Di1jJ7b8FVyKpV+2XYaes0sbq3y4ITywpttiIpfpXfEwY2SohyeTH3blbQB",
+	"UmDjFg7pmwXUsdQhody9EEEDj4NlZc67CD9DfeYfy2XF5EpW13PVNOMiHZmGacPWamCgIPGUZ4Hn8r4j",
+	"2bD7kULVygWgLAcLwZDbmWW1B3GkubXyGuwTAr0stMZH7JHiF2vGlzrpHNTCL61ZLfB0P1V56BSloFQa",
+	"7ODOZP2X3mgmOEVTwIbVuwqW+cc7Jb/BHGpllz2V+04s/fbOXENG4V6ohUZXV6780ljlwAkLbtV4Bu0W",
+	"VmrvthbMngbrVhfRrbyIlHdfBzzmYj+DBAIGJmwIUkc1TKQ38+DQnODekxsFunYJ12ojGsnKWWpRpuOW",
+	"gYnL5OiU4QyyTxUBjiEOl4Jlp0JGd4pnQ4DYUvbYFxD6dUWGiya1766RBU1EzR7jVbUhNjMSQXi8639O",
+	"7XNGeDfO6CgJK+b3ePIrozVUXnjz8fxNZB3DS1NUoFdCLw6LGJiMHGFsDZYxmLmyziNlS3yZN6/cOMBk",
+	"stGbvJVGh+PbgQ2jLNkSmYqzKwKhSez2KOcVzJGtTqYvZsnMljJAsbG/j4U0SbjcE72+5ZdOdjfGwiJA",
+	"/7vmP/yyS8dvdWVBunj2GE0f9EYkJLoEDOUmfGuBnH+lRQutsQiJaeGhaYTEsH9YN9NGWI4FIgP0ikZp",
+	"/8cXD7LzY92WxFvBpRaDHzOo/0R8BSbelt7DKSk2FOSWABo1HV7hIR4JxOkamVUmYKryvYzMoLOpuNtv",
+	"QO8T2Q/5Rz3mShkb0Y5FLmzAs8Mjr6SujeYvrbz7EKfGhm2r2CPI27ZhfXtB2NBm0LkccSrD85JgLFXB",
+	"w+H7Ya/Duvfv1AiM8iPyd6+uKTrBkl8Oenpzs3TWXizpjJSzYKPhur4HWa+HQ3OKnqXyTMiYVDMTsAWV",
+	"44Cgcf9/mlCf+P1O+Sz8PRao3WvzUsQk64AFdk3QkaDtPs7YT7TP5hjnm2oibn80ETD6NRJXGcu4GZgg",
+	"Djq67LzJ9p0eIGeZqpbdJf8G4+/jteF4fk5Uddiix4xw4BSIlC0wo/2yArsuT0Wt5mRGM8xEHt3WsrNH",
+	"+ndU/9Z4U5mMu/FXczvoeOHk2vVLZqxHVku0Rssr45cE9Pzw9TkJ3XdfnQsT9BpSi6Nz6Qlb1R0uu8J/",
+	"8fVJMbl1jzhgnAkxplfiUkZ58QJkTk7S44Aekb9tV5ogs3Awg1/lUr2NcNJHOuN61OMtaYgyWlrYUFSy",
+	"adiiYvJtmGFPHINc2nhVgRPOiLm0Dx1i1NtyTFFs9MdubpyVLiib0Hk27h6NMyNd31KPuybuqEDhKRbj",
+	"wjQYzZl8oAADpoQKSac+LtCjaYJf14SL0q+7uyi9z8nRN8GxRdbAJupq5cF9hB/bSevXe6X3yI9uNHuD",
+	"X3vieDkH2PCQV3k6SESaYABERMmvuCN8Y8ym8CDbZCZjeqCfdJji+H79jQbbs2u3SzMoqJFtMxzP/RS1",
+	"+NGE3aFninV3FhxoD/XDEadtVfkYYr2GuX+AVA3M/cDmn5Eij0T7cfxE8/2yUpTwXCvXbyJrQky9znPZ",
+	"w4TKUshY/0Z2HXaRNSu2gtLGesduYqo6g3rSpg6IawgAkT7hJsqLVnYuaNWPtkmS8YXSTtWwOcineeoP",
+	"GwXJyj52iO3DnVOzuS1hTHjXNjfzeTkT2nAGcYkypZwlTPSE4tgCnxfIK+QcG83mley5PUTFjYZTAobK",
+	"Wd8ytSnMfD4Jgos8y11zopjcPcXWT2+kpWR6fI0m/x29Sx/fcQf0+Qx74QXWI7HgPjBisU0569PF5ibE",
+	"GhkQCdoo2I0pAOAZGbXtfnN/d+ikEzLmYzenQjJqkp9E/iTubGqivLPHjOTymM2UU6lZQFsngexbiYet",
+	"2YQw9mLlXW8KPA5ls4BSfZ8ipVw4JictUDa0ryQjamu6DuoZYZAyGoxUbxFLW+YW3DJRWVMRRYG4Bujc",
+	"JvN3jcQkFOZ/VxnbxxvoF2qtLNpeUTNS3oPCFBCBM/SqaYTpQG+EKcfSuQK1ejIUkxEldNGYzG7hIXhq",
+	"MDNrLivvhLyKKXCuMX4k9y1I6d04RECkz/xfQS2WI3LtL83qTlw1proWS2ompOd0mn7cJ054sG2f0jaO",
+	"fWUNYpac53kMdEuMOyGHYAtH52KK8OPQ3kRz3X8csjiG0KG8a7tGetibwOjUf4CILROtfYEq+w3+85qV",
+	"NWfUP0JZ99BfmPXuhhYDA2ySOVMJcF9MMJqbMXksaCn6kPnJ9GURhAUlpSF/cJMzWy2VBwo1i3/98/+I",
+	"b/pkQTsUi+APZ/H1w+RwzlUMUVDvl1p6UZ598+rtuw8/fP+6JLmNj5bed7Ojo3mzuqOGH/7w619e//Df",
+	"P5ydn394e/bm1T3m1x2XIf9h6ABP60o78OKAwpDIRlqcn0yfia+fYab8pf7ru3fnRyfTExYlMeiOxQQ4",
+	"TQvYhTYU+wHtQ40ea1POWGGWpEINPqU2BJhl12EZj1X1AoQGj+kDxaWmuBDB0ehqYgeuMt2ADcYsJ6PD",
+	"CRd/Nn4p0JJxoQItxvTJn6oNBVmuKZfaGUF1NzFby1G1QFoJw5OUdS1Mx3UAobcCz3JnlA5hrTTtiShF",
+	"iRVu1oeZOCeXFsHrie+LVlqM7oSGiARiqYYrhQaoXXj+LC3mC8+e00DMKgH+c5xvPUsUFuUSKh0T8gbb",
+	"LuT8Ua5NeF1wHnbvktG7xMDfXVzqfgzlidfQKLDSLaE+PA3W0BxuRUiCpgFx0znfxiXagQKuqKickGFf",
+	"tZg3eCIHdn/iLnXMjVwYYXS6qEFPxSbKhyz5ZKk3plm1ZDoXnErJGgmD1wWGImRtOo/dGEeLvtQ8MGMb",
+	"A9BJmfGnPQSIQ7ECDvDw0LLPYMdXOKRIJ4X9FVHyeexz3zEgf7EZTuGV9Uma4AaPPUaW4mYdyENhwVsF",
+	"PR2pi1rVNIde+kd5cTBsQdiVmkPfDnhHtQnpgochyZ8Jxs/Q4ZWUjf+0M7RnVbOqEVw7uDoM83aga6UX",
+	"l7oniTsVB9Uhk3CgIO/R0OijagpO6cQd1IeC61ecXLtLHbMb2dRRCbIXU0dj8JeIhLA5MovzIGvRGAcb",
+	"VKc0I8W05GwwfD2N2l5qPp/a+KXSi40jx1Eu7hALZ1kkMIKXS/k6nPWkwdNIyfX5hAnOW8NDGihDZa0H",
+	"qDIJDChETM04DNJTpg55sA5plAX4aLvdajYH8d0xK1EcsEV2OM3np1HMz7H4JDKz6YU8mAAlvVnJ9iRh",
+	"TbSdA1Q1Fd8S10WJO9s4H7zlyOxI3kvN5iXlxZFAcD3lilCwsQ0lxXR7qdfp8pRzK0wAMzYF5piCqPF4",
+	"z5nNUTmhG7HSXCNVs9jiHaw4bUgcJEk7ZZHNxzkMhTWyR22hJlYhIyQJNVPUAQnBODdtn7oBom5oEst6",
+	"yAgczKfoqQ7bouv+IQYAovK+1JvT5xOLtiMeAIqTuzLZyTTU4KZ7Aum0xsG/SwLIyCwUR8KzQpqWRfEY",
+	"kZEy/9jMP6N0s/TsVVKLSlq73pu2dgU91kH1bIOR1Uvwpbyhmrfa4DlaJ4c8gtu/rGAFhWjM1dWabK/B",
+	"1aVAxG1InluzJJ6K8vyH9NxUpm1dGcrsOGmkV7/U4lKrYMsnMVn8FQ8PE6xeoeUrpLBmhawazSXc4Sg5",
+	"2O9qVAXakQmuatBezRVYtF47WS3h6bPp8SRGltJnaNiv2lbadbDWUaX3zMTn0LA45w04oB/+9T//F3+n",
+	"8INXvoFdS/lf//zfg6E8SUoWJyfTlzy26UDLTk1mk+fTE5piJ/2SvJjkIOHXBWT8s9dRW03F9yE/zu8c",
+	"VOmEM0ZH4lLatUpOpDjoVQk7A0l6H+f1ofK81OWz4xfBqsYXbqVKTIAeHOppR8k9TEDWWbEmgbbLdMDB",
+	"dXSpJt+APxtWi0SwsgVPgdSfdiNFbIB5w3Mg00wn7Hm6Ue39xIlYbS5WDsTz4zRNEUUNBOyRekNSMTCo",
+	"cDCKIQ6cg00maQ3/3njt+2Lzso9nx8ef7aqPjRTOzI0fm+DUFJnt2fGLXB1u0ixFq+L+Ir5+XwzFS/lp",
+	"9evs7yBJD9aPcZ/6yFoaxQuuAR8licXCP00aNYdqXTUweY9dHVXJxRidcX5PUYiQWpuVriBUe84tANsR",
+	"gx5CD226w4bnxvn+Bg72tcH5P5t6/dm2re9+ZMuCMffE8bS3LvyYTlIEwNsV3O+w2Is8aXoq8O0lkUaf",
+	"YXO/pzyJdICRa0niTj/fv9N9VmtW5L3bklV+O+MYo2ujBfFc3yVKMp1CIT15Fr3d7whaDNnGl3pLeG7U",
+	"7j/p66BCikGM2cbeEc15SGjKoCCnl/oHchIydwQQzGio3LhFc9sbDeIZFR6nVjkrAKkD/L3Rx4jUDZcW",
+	"PCBxkeZxpb18X0p3OtAPF+aClzzkW4ToQE6SEo02ROkO2LUDVW9sncupgUjM/x8kfHKpxIiw2NzhfSKe",
+	"yfKlxDui0htG80P3XOQkPtolQQQwQjQu6v9i7K20NcNkpULzkhJaPRdFnhwf830g7GIwo5xGDMHEOyG4",
+	"lnOBEypfPPtTmdcHr3gun64NHgVL0yiZBI3stvPaCiGT9Q4L/UQdcRZq3ogbXjz705e/k+y7uBG0HmGl",
+	"D3tyGkGHvjo2iBgnZDrL38SzFygT8pfX9Az6bINBPTTQgrfrwKXL9EqPPKO+2r23Y4CEI6JDVani4KWg",
+	"q1TCog4L8lCRCLDv1gyUdBbQu1WU/5JgTgcnL4U7TOAUbN8DMd6qbgNivsXHtVlg5X+fpDkTyEDlIPUJ",
+	"V7rUO/cb0KVbac0QOJQujDAwwjqAuJuB/ugXiLMeOgqAXnyhSMKnSfWqFxYqUDfgokOq+ss9NoBTRjPD",
+	"ChhRIWLM2CG/1OHmD2mhx03RJ8V3jF+CpbXshzoxTQXEFlotr8wNHOZ073AfzJexM4f+R4TI2I0zjxEf",
+	"x59/mpyiPDLXEEGjWFYIzhKB+VKQz2bB7tDiNDIYccLI8I/zX5bxio68oPhKNg3Vj1dAojyecRqniHo7",
+	"5DfwoWKkMIGDpY+vFVxpQ5HxsTM1E7KXQC1I7UI9Q9+FSyJQW9VDaTxi41AgU23C/6lXhvC2GxA2Jtt2",
+	"dAl7jlJ+xnDrUi2W4OIdDbeEoUUW3XyXPJumEfFGEu4dLKFBA/hJZspw1UNPCJZrSos/HguX3hrHgoqW",
+	"pfSiGHAUiiAN2ONwj0T2yCMLfKnjjn2Pm4lb9/SNkL5fSKCf+72FQX/lw8hKImOMLIBtl+PfwXZ5twkw",
+	"0YWHvYukGGHt7/47fQS//GYZ9jVv2c7dMY/Z90dJMCw6Hxdgb+G2wasQayATDmqKnhcExZeh8r0k0YbN",
+	"Uv+M99SJVSe8ESfizZ+pWav0ysMQI2Aiwh0KJwKOY6yHVmNWmjR2n0aIUoA1vVtVFUDtckcSDfzXZvF4",
+	"8/7uqa53WSg0fgO1ku+CAZ97qYgtLx7FfYFsu/fvYeoXkvcpaLTB6gyFT0W5MVZJAZWAAPeXjBI+tnUL",
+	"QO9/7wz7OtxR4HhbcQYRhek39rc5H+KA+t/20ZCvM9t9+Jm8gHj3wshB2Lb7k+gGnYdVzkO1psWSHsrb",
+	"n6dplSFyG+NvDalZ4yDNvebSXD4kfBdi9KnblQuhGw4UGSu+Wkp/qUEjpFmH5MZQgMnRNzOfT0X5AnGo",
+	"/ioyEkbJ5XOmSfU7n6ORes+XuYN0AT65Z+HL6LhkgBGJnEyeglPE3lwj86nQ6VchNsea5cXvo1lod4ZI",
+	"nQnuS8jq/K08z0vqw3cfcfdFOB1FH7s+FfE6jHhY+lK05KhArBbNq46h/nFhGL/NV0WKEiMHmDeBV3q5",
+	"DcDJsqoSnWlUte7VQOo4YCxdepiJUK7YA6ZDxGqnbrGIdYsU942Fi3yH4nbxYhFsbfJCL/XjfN7MUUoK",
+	"bL/gOeIBMvwXK86SgtlcEe/vZxVul7Fm5pwpZEVW+WyOoX+wrvlUNCCtFrc0E0N5eBS/zykU6mHjhPQl",
+	"YQ9Fec+CExWLcpKKuWHTcrVydFsA3RBQJAgUtSyfUv2/ODie4QuHs0sdXEE6y/3dVconiTiHnI6ZS77h",
+	"GXHqDedv78vOvtQHJWfeBKzpsBhEEx9LSwuN4Wt8FEatTIsT44Q3bXxwYenSgiTwoukWW0rIyALg+4LW",
+	"QwmUbHuCPVqdhqQT1uQx46mveUtpRLQYkuF2knokJ/QQGnUaiks8imsMb0hr1Q1c6p/ROhg8/p5KZFRs",
+	"JYjxHLcvy6UIWHJT507A6CJUBj4YL+pLEHJBlrR+PZUjHxUOQknVElH2FGWm4SrKxDmNasTMh7tuGZsY",
+	"my1R9PExoeJRCQs0zf88mQrMN2P2TiLJQlJbOGj7Ylqc0jca0fp/wloTB3FOnIBKmN2tdIefMafCPbZy",
+	"OiRkZq24Z3usuE1Z9JgMjJCC6HMlnFQKEa4cHO5FwlM8DxfghT+egm//7ce/X1AiNtnw2BwRTNIh0U18",
+	"e/buIklwIw/JQp8bEOuR6SrEGd+DWGaxgLRE9stYXhtDjCWA8Hx7C3arYHqj6PX3M8LSay6zBthwK1py",
+	"xSXu/efwV6C63rlD84lLaZO1s/Jc3IS63od4eKjXNjokdY5kGl/BPpsnNc3IUwn6X9fm9lJjevRpPuOY",
+	"/v4QNi4Px/mVqpS/JLfSAPt5tS+FZsd7/Ymu9vdQGVt/xowkuTPBR7CJjWWmef6IMYMymDBlMVLhORsM",
+	"wyuoTAuOncuYgTS831uRPYsY0wrlLvWqm/UFpVslq311CwNCXQc9tz0PwQvlc2xDk/hCHMN9Z5jl1W+r",
+	"x/3ElDfSB1yTVa+zw/T1up+R64bqon7YMMhmlurjUHcXykCDY7hrj+PvX1DwU/97DJ/PmDwU/9ADFbbu",
+	"TRHC96mqkJ2PlW0ms8mvJLZ/sM390c0JZltLqxATJZLE3zau4Z/sVBLKrqPiwUluufTnbqjMfKgpxL+a",
+	"d/++n+GOixL/7EJB3KA0RVYTHkCJOaRsTAfzfeCDXX/iPHEkKTseMWyQN/R5cLxCT1G87faze13bdMtF",
+	"y7y0vwK5x0W2UtP6bmkLd3vFIIyQQ0YO5+Ek7w0g/P37+/87AA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

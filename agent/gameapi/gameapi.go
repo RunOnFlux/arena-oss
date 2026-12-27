@@ -74,8 +74,10 @@ type Config struct {
 	Changed func()
 	// Logs receives each batch of log lines and crash dumps, for slot.<id>.logs.
 	Logs func(*natsapi.LogBatch)
-	Now  func() time.Time
-	Log  *slog.Logger
+	// Comms is told when the game changes whom a match's voice and text reach.
+	Comms func(agentapi.MatchComms)
+	Now   func() time.Time
+	Log   *slog.Logger
 }
 
 func (c *Config) defaults() {
@@ -158,6 +160,8 @@ type match struct {
 	restored  bool        // taken back after a restart; the game's first heartbeat has not listed it yet (state.go)
 	// seats are the seats given in the match after its allocation, in order (contract 1.2, GET /v1/match/seats).
 	seats []agentapi.SeatNotice
+	// comms are whom the match's voice and text reach, once its game said so (contract 1.5).
+	comms *agentapi.MatchComms
 }
 
 // Slot is the game's side of one slot.

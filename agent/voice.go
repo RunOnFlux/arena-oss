@@ -14,6 +14,7 @@ import (
 	"github.com/runonflux/arena-oss/agent/comms"
 	"github.com/runonflux/arena-oss/agent/gameapi"
 	"github.com/runonflux/arena-oss/agent/natsapi"
+	"github.com/runonflux/arena-oss/contract/agentapi"
 )
 
 // The voice and text of the slot's matches (arena plan P2.4 voice D1, D12), on the beacon's port. A match has none until
@@ -117,6 +118,13 @@ func (v *voice) event(e *natsapi.MatchEvent) {
 	}
 }
 
+// told changes a match's room as its game says, if it is open; a room opened later asks the slot (commsJoin).
+func (v *voice) told(c agentapi.MatchComms) {
+	if r := v.room(c.MatchId); r != nil {
+		r.Set(comms.Modes{Voice: comms.Mode(c.Voice), Text: comms.Mode(c.Text)}) // the same words
+	}
+}
+
 // comms answers a CommsRequest.
 func (a *Agent) comms(msg *nats.Msg) {
 	var req natsapi.CommsRequest
@@ -186,6 +194,8 @@ func (a *Agent) commsJoin(match string, j *natsapi.CommsRequest_Join) *natsapi.C
 	modes := modesOf(j.GetModes())
 	if r := a.voice.room(match); r != nil {
 		modes = r.Modes()
+	} else if c := in.slot.Comms(match); c != nil {
+		modes = comms.Modes{Voice: comms.Mode(c.Voice), Text: comms.Mode(c.Text)}
 	}
 	if modes.Voice == comms.Off && modes.Text == comms.Off {
 		return refused(commsOff)

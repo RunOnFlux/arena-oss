@@ -87,7 +87,7 @@ func (a *Agent) newUnits() error {
 		for i, p := range uc.PublicPorts {
 			gc.Ports = append(gc.Ports, gameapi.Port{Public: p, Container: uc.GamePorts[i]})
 		}
-		gc.Keys, gc.Events, gc.Changed, gc.Logs = a.Key, a.publishEvent, a.poke, u.publishLogs
+		gc.Keys, gc.Events, gc.Changed, gc.Logs, gc.Comms = a.Key, a.publishEvent, a.poke, u.publishLogs, a.voice.told
 		var err error
 		if u.slot, err = gameapi.New(gc); err != nil {
 			return err
