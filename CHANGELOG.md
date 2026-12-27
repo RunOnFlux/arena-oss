@@ -3,27 +3,22 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## v0.15.0
+## v0.14.0
 
-Voice and text in a match, through the match's own server (arena plan P2.4 voice). Image: the agent 0.13.0; an older one answers
-`comms_unavailable`, and its game runs as before.
+Voice and text in a match, leaderboards, browser games on a link, faster releases, several game containers on a server, and
+servers that go from one game to another (arena plans P2.4, P2.8 quick start, P2.9 and P2.11).
 
-- **Agent:** carries the players' voices and text on the port of its beacon, when the match's queue, lobby or allocation says so.
-  Voices are encrypted between the players, and the agent never has the key. It opens nothing for a match without them.
+Images: the agent 0.13.0 and the Go runtime 0.2.0. An older agent or runtime runs its game as before; it does not fetch code
+ahead, and it is not lent.
+
+- **Agent, voice and text** (arena plan P2.4 voice): it carries the players' voices and text on the port of its beacon, when the
+  match's queue, lobby or allocation says so. Voices are encrypted between the players, and the agent never has the key. It
+  opens nothing for a match without them, and an older one answers `comms_unavailable` while its game runs as before.
 - **`arena dev`** carries them too: `--voice team --text all` ([guide](docs/arena-dev.md)).
 - **Arena Contract 1.5:** `PUT /v1/match/comms`, optional: a game server changes whom voice and text reach. In the Go framework,
   `match.Comms` ([guide](docs/framework.md#voice-and-text)).
 - **Web SDK, `@fluxarena/sdk/voice`**, new ([guide](docs/web-sdk.md#voice)): `joinVoice`, push to talk, messages, who is talking, mute
   and volume.
-
-## v0.14.0
-
-Leaderboards, browser games on a link, faster releases, several game containers on a server, and servers that go from one
-game to another (arena plans P2.4, P2.8 quick start, P2.9 and P2.11).
-
-Images: the agent 0.12.0 and the Go runtime 0.2.0. An older agent or runtime runs its game as before; it does not fetch code
-ahead, and it is not lent.
-
 - **Agent:** a release's code is fetched before the server's turn to switch, at a limited rate, so the switch waits for no
   download.
 - **Agent and launcher:** a server that no game uses can be lent to one that needs a server now. Between two games the launcher
@@ -43,8 +38,8 @@ ahead, and it is not lent.
 - **`arena dev --leaderboard <name>`** plays with leaderboards, and its log says when a match's results count on none.
 - **The examples** send their results in that form. If something of yours reads `winner`, `coins` or `scores` of a match's
   results, it finds them under `players` now, and those of `examples/planes` under `data`.
-- **`examples/coins`:** its page shows the leaderboard `wins`. Its `sdk` folder has a seventh file, `leaderboards.js`: copy it
-  with the others.
+- **`examples/coins`:** its page shows the leaderboard `wins`, and players talk and write where voice is on. Its `sdk`
+  folder has two more files, `leaderboards.js` and `voice.js`: copy them with the others.
 
 ## v0.13.1 (2026-12-26)
 
