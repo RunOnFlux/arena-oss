@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A game server in C# on FluxArena's runtime (arena plan P2.8 container lending T15). Self-contained: the runtime image has
+       no .NET, so it goes in the bundle. Invariant: the image has no ICU, and .NET does not start without one or the other. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AssemblyName>server</AssemblyName>
+    <RootNamespace>EchoServer</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../contract/csharp/FluxArena.Contract.csproj" />
+  </ItemGroup>
+</Project>

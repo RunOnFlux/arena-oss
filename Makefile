@@ -85,7 +85,7 @@ ui-visual: ## Nothing to do: no UI in arena-oss
 ui-a11y: ## Nothing to do: no UI in arena-oss
 	@echo "ui-a11y: no UI in arena-oss"
 
-build: ## Build the commands into bin/ (the CLI as bin/arena, the agent as bin/agent, the example games as bin/echo-game, bin/echo-client, bin/web-game and bin/web-game-client), and the contract's TypeScript and C# clients
+build: ## Build the commands into bin/ (the CLI as bin/arena, the agent as bin/agent, the example games as bin/echo-game, bin/echo-client, bin/web-game and bin/web-game-client), the contract's TypeScript and C# clients, and the example server in C#
 	go build -o bin/arena ./cli
 	go build -o bin/agent ./agent/cmd/agent
 	go build -o bin/ ./contract/testkit/cmd/... ./images/...
@@ -96,6 +96,7 @@ build: ## Build the commands into bin/ (the CLI as bin/arena, the agent as bin/a
 	cd contract/ts && npm ci --no-audit --no-fund --silent && npm run -s build
 	cd sdk/web && npm ci --no-audit --no-fund --silent && npm run -s build
 	dotnet build contract/csharp -c Release -v quiet
+	dotnet build examples/dotnet-server -c Release -v quiet
 
 PROBE_VERSION = $(shell tr -d '[:space:]' < images/probe/VERSION)
 

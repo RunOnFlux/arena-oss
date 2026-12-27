@@ -4,3 +4,5 @@ node_modules/
 sdk/web/dist/
 contract/csharp/bin/
 contract/csharp/obj/
+examples/dotnet-server/bin/
+examples/dotnet-server/obj/
