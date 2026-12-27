@@ -61,12 +61,34 @@ engine, on the image [`runtime`](../images/runtime). It has the process contract
 - Its entry is an ELF program for linux/amd64, static or with the image's loader, `/lib64/ld-linux-x86-64.so.2`. It is not a
   script: the image has no shell, and no program but the launcher.
 - The image has the C library (glibc 2.41, whose names, time zones and CA certificates work as on Debian), the C and C++
-  runtimes (GCC 14's `libgcc_s` and `libstdc++`), zlib, zstd and OpenSSL 3 (`libssl`, `libcrypto`), and nothing else. The exact
-  list, and the newest version of each a program may ask for, is [`native.Libraries` and `native.Versions`](native/native.go).
+  runtimes (GCC 14's `libgcc_s` and `libstdc++`), zlib, zstd and OpenSSL 3 (`libssl`, `libcrypto`), and nothing else. Its
+  locales are `C` and `C.UTF-8`. The exact list, and the newest version of each a program may ask for, is
+  [`native.Libraries` and `native.Versions`](native/native.go).
 - Any other library is in the bundle: in the folder of the entry, or where the program's own run path (`$ORIGIN/…`) says.
 - `arena build` and the launcher check all of it from the program's header and its libraries', and never run it to find out.
   What a server loads by itself later, such as an engine's plugins, cannot be known: `arena build` only warns of one that is too
   new.
+
+### What native servers ask for and do not get
+
+Measured by `TestNativeCalls` ([`images/runtime/calls_test.go`](../images/runtime/calls_test.go)): each sample runs under the
+sandbox with strace beside it, and the test fails when a row changes. Each does all of its work, so **the call filter is the
+same for native servers as for Go ones**: nothing was let through for them.
+
+| Sample | Refused by the filter | Refused by Docker | Looked for and not there | Memory at its peak |
+| --- | --- | --- | --- | --- |
+| C (`gcc`, with OpenSSL, names and time zones) | `clone3`, `AF_NETLINK` sockets | — | — | 7 MB |
+| C++ (`g++`, threads, locale, random numbers) | `clone3` | — | — | 4 MB |
+| .NET 10, self-contained ([`examples/dotnet-server`](../examples/dotnet-server)) | `clone3` | `get_mempolicy` | `liblttng-ust` (tracing) | 63 MB |
+| Godot 4.8, dedicated server export | `clone3`, `AF_NETLINK` sockets | — | `libdbus-1`, `libfontconfig`, `libudev` (a desktop's) | 86 MB |
+
+- `clone3` answers *not implemented*, and the C library starts its threads with `clone`, whose flags the filter can read.
+- Without `AF_NETLINK` the C library cannot list the network's addresses. Names still resolve. A server that asks which
+  addresses it has (`getifaddrs`) gets an error: listen on every address, as the contract asks.
+- The missing libraries are optional: each server goes on without them.
+- Unity and Unreal are not measured yet.
+
+`ARENA_GODOT=1` lets the test download Godot's editor and Linux template, about 100 MB; without them its Godot row is skipped.
 
 ## The dev launcher
 
