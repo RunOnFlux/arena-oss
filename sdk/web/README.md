@@ -1,8 +1,9 @@
 # FluxArena Web SDK
 
 TypeScript for browser game clients, compiled to ES modules with no runtime dependency (arena plan P2.5 D10): sign a
-player in (`Auth`), find a match (`Matchmaking`), connect and join (`connect`, `join`), keep their progress (`Saves`), and netcode helpers. The guide is
-[docs/web-sdk.md](../../docs/web-sdk.md). FluxArena shows players nothing: these calls give your client what to draw.
+player in (`Auth`), find a match (`Matchmaking`), connect and join (`connect`, `join`), keep their progress (`Saves`), show who is best (`Leaderboards`), and netcode helpers. `@fluxarena/sdk/lobbies`,
+`@fluxarena/sdk/chat` and `@fluxarena/sdk/voice` load on their own. The guide is
+[docs/web-sdk.md](https://github.com/RunOnFlux/arena-oss/blob/main/docs/web-sdk.md). FluxArena shows players nothing: these calls give your client what to draw.
 
 Matchmaking, with a picker and a vote:
 

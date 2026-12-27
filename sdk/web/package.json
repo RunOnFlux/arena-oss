@@ -1,6 +1,6 @@
 {
   "name": "@fluxarena/sdk",
-  "version": "0.1.0",
+  "version": "0.14.0",
   "description": "FluxArena's Web SDK: a game client signs its player in, finds a match, connects to its server and joins. No runtime dependency (arena plan P2.5 D10).",
   "license": "Apache-2.0",
   "private": true,
@@ -8,10 +8,23 @@
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
   "exports": {
-    ".": "./dist/src/index.js",
-    "./chat": "./dist/src/chat.js",
-    "./lobbies": "./dist/src/lobbies.js",
-    "./voice": "./dist/src/voice.js"
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    },
+    "./chat": {
+      "types": "./dist/src/chat.d.ts",
+      "default": "./dist/src/chat.js"
+    },
+    "./lobbies": {
+      "types": "./dist/src/lobbies.d.ts",
+      "default": "./dist/src/lobbies.js"
+    },
+    "./voice": {
+      "types": "./dist/src/voice.d.ts",
+      "default": "./dist/src/voice.js"
+    },
+    "./package.json": "./package.json"
   },
   "scripts": {
     "build": "tsc -p .",
@@ -20,5 +33,15 @@
   "devDependencies": {
     "playwright-core": "1.65.2",
     "typescript": "5.9.3"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RunOnFlux/arena-oss.git",
+    "directory": "sdk/web"
+  },
+  "homepage": "https://github.com/RunOnFlux/arena-oss/blob/main/docs/web-sdk.md",
+  "files": [
+    "dist/src"
+  ],
+  "sideEffects": false
 }

@@ -4,9 +4,15 @@
 TypeScript compiled to ES modules, with no dependency, and shows players nothing: your page draws. It follows
 [player-flow.md](player-flow.md), which explains each step.
 
-It is not on npm yet. **Copy its files into your page's folder**: [`examples/coins/page/sdk`](../examples/coins/page/sdk) has
-them compiled, and [`coins.js`](../examples/coins/page/coins.js) beside it is a small page that imports them. To build them
-yourself, run `npm ci && npm run build` in `sdk/web` and take `dist/src`.
+**With a bundler** (Vite, webpack, esbuild) or Node, install the package a release carries; it is not in the npm registry yet:
+
+```sh
+npm install https://github.com/RunOnFlux/arena-oss/releases/download/v0.14.0/fluxarena-sdk-0.14.0.tgz
+```
+
+**Without one, copy its files into your page's folder**: [`examples/coins/page/sdk`](../examples/coins/page/sdk) has them compiled,
+and [`coins.js`](../examples/coins/page/coins.js) beside it is a small page that imports them. There `@fluxarena/sdk` is
+`./sdk/index.js`, and `@fluxarena/sdk/chat` is `./sdk/chat.js`.
 
 **Try your page on your own computer** with [`arena dev`](arena-dev.md#your-page): it serves the page, and answers
 `/arena.json` with the API's address, the client key and the queue.

@@ -22,6 +22,8 @@ ahead, and it is not lent.
 - **Web SDK, `@fluxarena/sdk/lobbies`** ([guide](docs/web-sdk.md#lobbies)) and **`@fluxarena/sdk/chat`**
   ([guide](docs/web-sdk.md#chat)), new: rooms players open, find and start; parties, direct messages and your backend's channels, with
   messages at once. `arena dev` answers both.
+- **The Web SDK as a package**: each release carries `fluxarena-sdk-<version>.tgz`, which `npm install` takes by its address
+  ([guide](docs/web-sdk.md)).
 - **Agent:** a release's code is fetched before the server's turn to switch, at a limited rate, so the switch waits for no
   download.
 - **Agent and launcher:** a server that no game uses can be lent to one that needs a server now. Between two games the launcher
