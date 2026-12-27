@@ -3,6 +3,18 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## v0.15.0
+
+Voice and text in a match, through the match's own server (arena plan P2.4 voice). Image: the agent 0.13.0; an older one answers
+`comms_unavailable`, and its game runs as before.
+
+- **Agent:** carries the players' voices and text on the port of its beacon, when the match's queue, lobby or allocation says so.
+  Voices are encrypted between the players, and the agent never has the key. It opens nothing for a match without them.
+- **Arena Contract 1.5:** `PUT /v1/match/comms`, optional: a game server changes whom voice and text reach. In the Go framework,
+  `match.Comms` ([guide](docs/framework.md#voice-and-text)).
+- **Web SDK, `@fluxarena/sdk/voice`**, new ([guide](docs/web-sdk.md#voice)): `joinVoice`, push to talk, messages, who is talking, mute
+  and volume.
+
 ## v0.14.0
 
 Leaderboards, browser games on a link, faster releases, several game containers on a server, and servers that go from one

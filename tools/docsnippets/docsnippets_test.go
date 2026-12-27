@@ -80,7 +80,7 @@ func compileTS(t *testing.T, text string) {
 	}
 	dir := t.TempDir()
 	write(t, dir, "snippet.ts", text)
-	config := write(t, dir, "tsconfig.json", fmt.Sprintf(`{"extends":%q,"compilerOptions":{"noEmit":true,"rootDir":"/","types":[],"paths":{"@fluxarena/sdk":[%q]}},"include":["snippet.ts"]}`,
-		sdk+"/tsconfig.json", sdk+"/src/index.ts"))
+	config := write(t, dir, "tsconfig.json", fmt.Sprintf(`{"extends":%q,"compilerOptions":{"noEmit":true,"rootDir":"/","types":[],"paths":{"@fluxarena/sdk":[%q],"@fluxarena/sdk/voice":[%q]}},"include":["snippet.ts"]}`,
+		sdk+"/tsconfig.json", sdk+"/src/index.ts", sdk+"/src/voice.ts"))
 	run(t, "node", "sdk/web/node_modules/typescript/bin/tsc", "-p", config)
 }

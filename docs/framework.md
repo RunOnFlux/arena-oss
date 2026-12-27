@@ -243,6 +243,18 @@ clients send to stay connected.
 State that names no player, such as where the ball is, can be shared unseen: list such values with `Game.Own`, and one
 seen in two matches fails the test too.
 
+### Voice and text
+
+Players can talk and write beside your game ([Web SDK](web-sdk.md#voice)). The match's queue or lobby says whom they reach, and your
+server has nothing to do. To change it while the match is played:
+
+```go
+// The round is over: everyone may talk to everyone. slot.Team is a player's own team, slot.Off nobody.
+err := match.Comms(ctx, slot.All, slot.All)
+```
+
+It holds for everyone in the match, also those who connect later. Voice and Chat must be enabled in the console, or they stay off.
+
 ## Messages
 
 | Call | Arrives | For |

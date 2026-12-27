@@ -214,6 +214,20 @@ A ticket that ends without a match gives its `reason`:
 | `chat_player_max_channels` | The player is in as many channels as they may | Leave one first |
 | `upgrade_required` | `/v1/realtime` was called as an ordinary request | Open it as a WebSocket |
 
+### Voice and text in a match
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `comms_off` | The match has neither voice nor text: its queue or lobby says nothing of `comms`, the game server turned both off, or Voice and Chat are not enabled | Enable the module in the console, and add `comms` to the queue's config |
+| `comms_unavailable` | The match's server cannot carry voice, or did not answer | Play on without it. A server started before voice existed gets it with its next release |
+| `comms_full` | As many players are connected as one match may have | Players only watching need no connection |
+| `match_ended` | The match is over | Nothing: voice ends with it |
+| `connect_failed` | The player's network blocks UDP | Play on without voice |
+| `comms_unsupported` | The browser cannot encrypt voices | A current Chrome, Edge, Firefox or Safari can |
+| `bad_offer` | The WebRTC offer is not one the server can answer | With a client of your own: one audio line to send, more to hear, a data channel named `chat` |
+| `off` | Text is off in this match: `say` was refused | As `comms_off` |
+| `invalid`, `too_long`, `rate_limited`, `filtered` | `say` was refused: the message is empty or not text, too long, one too many in a short time, or has a word or link your filter refuses | Show the player why |
+
 ### Leaderboards
 
 What each means for a game, and how to use leaderboards: [web-sdk.md](web-sdk.md#leaderboards). A score counts as a write of the

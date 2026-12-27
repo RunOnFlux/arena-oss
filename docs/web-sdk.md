@@ -174,6 +174,48 @@ The calls, for a client in another language: `GET <api>/v1/leaderboards`, `GET` 
 `/v1/leaderboards/<board>/scores/<playerId>`, `POST` to the last with `{"score": 61.5}`, `PATCH <api>/v1/players/<playerId>` with
 `{"displayName": "Ann"}`, and `GET <api>/v1/players/<playerId>/matches`. A field that is 0 or empty is left out of an answer.
 
+## Voice
+
+Players of a match talk and write to each other through the match's own server, whatever your game is written in. Enable **Voice**
+(and **Chat**, for text) in the console, and say in the queue's config whom a player reaches: `"comms": {"voice": "team",
+"text": "team"}` under `arena`; each is `off`, `team` or `all`. A lobby says it when it is opened. A game server can change it
+while the match is played ([framework](framework.md#voice-and-text)).
+
+```ts compile
+import type { Assignment } from "@fluxarena/sdk";
+import { joinVoice } from "@fluxarena/sdk/voice";
+
+declare const assignment: Assignment; // of the match, as Matchmaking answers it
+declare const playerId: string;
+
+const voice = await joinVoice({
+  api: "https://api.example.com",
+  assignment,
+  playerId,
+  onmessage: (m) => console.log(m.from, m.team ? "(team)" : "", m.text),
+  onspeaking: (ids) => console.log("talking:", ids.join(", ")),
+  onclose: (e) => console.log("voice ended:", e.code),
+});
+
+// Hold V to talk. The browser asks for the microphone the first time.
+addEventListener("keydown", (e) => { if (e.code === "KeyV" && !e.repeat) void voice.talk(true); });
+addEventListener("keyup", (e) => { if (e.code === "KeyV") void voice.talk(false); });
+
+await voice.say("left flank");
+voice.mute("p_loud"); // for this player only
+voice.volume("p_ben", 0.5);
+```
+
+**Push to talk** is the default: nothing is sent until `talk(true)`. `open: true` keeps the microphone open instead. The page must
+be served over `https` (or from `localhost`), or browsers give no microphone.
+
+**Encryption.** Voices are encrypted from player to player. The server passes them on and never has the key, and nobody records
+them. Text is not: the server applies your game's word filter to it. Show it as text, never as HTML.
+
+**What can go wrong.** `joinVoice` throws `comms_off` when the match has neither voice nor text, and `comms_unavailable` where
+the server cannot carry it, and `connect_failed` on a network that blocks UDP. Play on without it. A connection that drops comes back by itself, and
+`onclose` tells when it ended for good. Every code is in [errors.md](errors.md#voice-and-text-in-a-match).
+
 ## Netcode
 
 The browser's half of [`framework/netcode`](framework.md#netcode): draw a little in the past so late states don't show,
