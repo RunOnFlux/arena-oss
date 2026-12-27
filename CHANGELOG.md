@@ -3,7 +3,7 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## v0.14.0
+## v0.14.0 (2026-12-27)
 
 Voice and text in a match, leaderboards, browser games on a link, faster releases, several game containers on a server, and
 servers that go from one game to another (arena plans P2.4, P2.8 quick start, P2.9 and P2.11).
