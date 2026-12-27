@@ -23,6 +23,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/runonflux/arena-oss/launcher/bundle"
+	"github.com/runonflux/arena-oss/launcher/native"
 	"github.com/runonflux/arena-oss/launcher/sandbox"
 )
 
@@ -237,7 +238,7 @@ func (l *Launcher) start() {
 	}
 	codeDir := filepath.Join(l.dataDir, sandbox.ArenaDir, "code", d.Version)
 	entry := filepath.Join(codeDir, filepath.FromSlash(d.Entry))
-	if err := checkEntry(l.dataDir, entry, d.Runtime); err != nil {
+	if err := checkEntry(l.dataDir, codeDir, entry, d.Runtime); err != nil {
 		l.fail(ReasonBadEntry, err)
 		return
 	}
@@ -320,12 +321,17 @@ func (l *Launcher) env(d Desired) []string {
 			env = append(env, "GOMAXPROCS="+strconv.Itoa(d.GoMaxProcs))
 		}
 	}
+	if d.Runtime == bundle.RuntimeNative {
+		// The libraries a native server ships beside its entry; the folder is root's, as all its code.
+		env = append(env, "LD_LIBRARY_PATH="+filepath.Dir(filepath.Join(l.dataDir, sandbox.ArenaDir, "code", d.Version, filepath.FromSlash(d.Entry))))
+	}
 	return append(env, d.Env...)
 }
 
 // checkEntry refuses an entry that is missing, reached through a link, writable by anyone but root at any step from
-// the volume, or not executable; on runtime go, also one that is not a static linux/amd64 ELF binary (P2.8 L1).
-func checkEntry(dataDir, entry, runtime string) error {
+// the volume, or not executable; on runtime go, also one that is not a static linux/amd64 ELF binary (P2.8 L1), and on
+// native, one the image's loader and libraries could not start (arena plan P2.8 container lending D25).
+func checkEntry(dataDir, codeDir, entry, runtime string) error {
 	rel, err := filepath.Rel(dataDir, entry)
 	if err != nil || strings.HasPrefix(rel, "..") {
 		return fmt.Errorf("%s is outside the volume", entry)
@@ -345,7 +351,15 @@ func checkEntry(dataDir, entry, runtime string) error {
 			return fmt.Errorf("%s is not an executable file", p)
 		}
 	}
-	if runtime != bundle.RuntimeGo {
+	switch runtime {
+	case bundle.RuntimeGo:
+	case bundle.RuntimeNative:
+		name, err := filepath.Rel(codeDir, entry)
+		if err != nil {
+			return err
+		}
+		return native.Check(os.DirFS(codeDir), filepath.ToSlash(name))
+	default:
 		return nil
 	}
 	f, err := elf.Open(entry)
@@ -353,8 +367,8 @@ func checkEntry(dataDir, entry, runtime string) error {
 		return fmt.Errorf("%s is not an ELF binary: %w", filepath.Base(entry), err)
 	}
 	defer func() { _ = f.Close() }()
-	if f.Class != elf.ELFCLASS64 || f.Machine != elf.EM_X86_64 || (f.Type != elf.ET_EXEC && f.Type != elf.ET_DYN) {
-		return fmt.Errorf("%s is %v %v %v, not a linux/amd64 executable", filepath.Base(entry), f.Class, f.Machine, f.Type)
+	if err := native.Header(f, filepath.Base(entry)); err != nil {
+		return err
 	}
 	for _, prog := range f.Progs {
 		if prog.Type == elf.PT_INTERP {

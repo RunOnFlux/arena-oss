@@ -4,8 +4,8 @@ info:
   version: 1.0.0
   summary: The agent's private API for the launcher of a runtime image (launcher → agent).
   description: |
-    The launcher is the entrypoint of FluxArena's runtime images (`runtime-go`, later `runtime-ts` and
-    `runtime-native`): it runs a studio's server code, uploaded as a bundle, under a sandbox it cannot lift, beside
+    The launcher is the entrypoint of FluxArena's runtime images (`runtime`, and
+    `runtime-go` before it): it runs a studio's server code, uploaded as a bundle, under a sandbox it cannot lift, beside
     the agent in the agent's own container (arena plan P2.8 D8–D12, D28). This API is how the agent tells it what to
     run and how the launcher reports what runs. It is **not** part of the Arena Contract: game code never calls it,
     and a game that tries is refused for want of the key.

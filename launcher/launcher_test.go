@@ -4,6 +4,7 @@ package launcher
 
 import (
 	"context"
+	"debug/elf"
 	"encoding/json"
 	"errors"
 	"os"
@@ -19,6 +20,8 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/runonflux/arena-oss/launcher/internal/rootrun"
+	"github.com/runonflux/arena-oss/launcher/native"
+	"github.com/runonflux/arena-oss/launcher/native/nativetest"
 	"github.com/runonflux/arena-oss/launcher/sandbox"
 )
 
@@ -517,6 +520,45 @@ func TestLauncher(t *testing.T) {
 		}
 	})
 
+	// Arena plan P2.8 container lending D25: on native an entry may be static, or ask for the image's own loader; what the
+	// image could not start is refused with the reason, and never run. The files are headers only: running one of them
+	// would fail as `sandbox`, not as bad_entry. (A dynamic server that runs: images/runtime's TestRuntimeImage.)
+	t.Run("native-entry", func(t *testing.T) {
+		if !run(t) {
+			return
+		}
+		a := setup(t)
+		refusesNative(t, a, 1, "script", []byte("#!/bin/sh\nexec ./server\n"), "not a script")
+		refusesNative(t, a, 2, "arm", nativetest.Program{Machine: elf.EM_AARCH64}.ELF(), "not a linux/amd64 executable")
+		refusesNative(t, a, 3, "musl", nativetest.Program{Loader: "/lib/ld-musl-x86_64.so.1"}.ELF(), "/lib/ld-musl-x86_64.so.1")
+		refusesNative(t, a, 4, "library", nativetest.Program{Loader: native.Loader, Needed: []string{"libudev.so.1"}}.ELF(), "libudev.so.1")
+		if p := procsOf(t, 210001); len(p) != 0 {
+			t.Errorf("something ran: %v", p)
+		}
+		d := desired(5, "env")
+		d.Runtime = "native"
+		a.desired <- d
+		var env []string
+		if err := json.Unmarshal([]byte(a.stdout(t)), &env); err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(env)
+		want := []string{"AGENT_URL=http://fluxagent_game:7070", "ARENA_DATA_DIR=/data/home", "ARENA_PORTS=7001,7002",
+			"FLUX_APP_NAME=game_1", "GAME_DUMP_DIR=/data/crash", "GAME_LOG_DIR=/data/logs", "HOME=/data/home",
+			"LD_LIBRARY_PATH=/data/.arena/code/" + version, "PATH=" + PATH, "TMPDIR=/data/tmp"}
+		if !slices.Equal(env, want) {
+			t.Errorf("env\n%v\nwant\n%v", env, want)
+		}
+	})
+	t.Run("glibc-too-new", func(t *testing.T) {
+		if !run(t) {
+			return
+		}
+		a := setup(t)
+		refusesNative(t, a, 1, "new", nativetest.Program{Loader: native.Loader, Needed: []string{"libc.so.6"},
+			Versions: map[string][]string{"libc.so.6": {"GLIBC_2.2.5", "GLIBC_2.99"}}}.ELF(), "GLIBC_2.99")
+	})
+
 	// P2.8 N6, L9: with the agent gone the game runs on, a crash is started again, and when the agent is back the
 	// same state in a new generation leaves the game running.
 	t.Run("keeps-running-without-agent", func(t *testing.T) {
@@ -547,6 +589,21 @@ func TestLauncher(t *testing.T) {
 			t.Errorf("the same state in a new generation restarted the game: %+v, before %+v", r2, r)
 		}
 	})
+}
+
+// refusesNative writes an entry of the version and expects it refused as bad_entry, with want in the reason.
+func refusesNative(t *testing.T, a *standIn, gen uint64, name string, file []byte, want string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join("/data", sandbox.ArenaDir, "code", version, name), file, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d := desired(gen)
+	d.Runtime, d.Entry = "native", name
+	a.desired <- d
+	r := a.waitReport(t, name, func(a Actual) bool { return a.Generation == gen && a.State == StateFailed })
+	if r.Reason != ReasonBadEntry || !strings.Contains(r.Detail, want) {
+		t.Errorf("%s: %+v, want bad_entry with %q", name, r, want)
+	}
 }
 
 func must2(b []byte, err error) []byte {

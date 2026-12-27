@@ -1,25 +1,27 @@
 # Launcher
 
-The entrypoint of FluxArena's runtime images (`runtime-go`, then `runtime-ts` and `runtime-native`): it runs a
+The entrypoint of FluxArena's runtime images (`runtime`, and `runtime-go` before it): it runs a
 studio's server code, uploaded as a [bundle](bundle), on Flux nodes, beside our agent, under limits the code
 cannot lift (arena plan P2.8 D8–D12, T03, T04, T35).
 
 **Status: in development.** The bundle format, the sandbox, the process's life, the wire to the agent
 (`/launcher/v1/` with `LAUNCHER_KEY`, [`api/launcher.yaml`](api/launcher.yaml)), the agent's side of it
-([`agent/code`](../agent/code)), the command ([`cmd/launcher`](cmd/launcher)) and the `runtime-go` image
-([`images/runtime-go`](../images/runtime-go)) are built and tested; `runtime-ts` and `runtime-native` come later.
+([`agent/code`](../agent/code)), the command ([`cmd/launcher`](cmd/launcher)) and the images are built and tested;
+TypeScript comes later.
 
 | Part | Where |
 | --- | --- |
 | The bundle: format, writer, capped reader | [`bundle/`](bundle) |
 | The manifest's JSON Schema, for services that never open a bundle | [`bundle/schema/`](bundle/schema) |
 | The wire to the agent: desired state, reports, log lines, the key | [`api/`](api) ([`launcher.yaml`](api/launcher.yaml)) |
+| What a native server may be and need, checked by `arena build` and here from its files, never by running it | [`native/`](native) |
 | The sandbox: user, capabilities, no new privileges, call filter, limits, Landlock, the volume | [`sandbox/`](sandbox) |
 | The process's life: desired state, start, stop, restart, backoff, crash loop, output, reaping | [`state.go`](state.go), [`launcher.go`](launcher.go) |
 | The hostile-code corpus | [`hostile/`](hostile) |
 | The command the images run: the key and the agent's address from the environment | [`cmd/launcher/`](cmd/launcher) |
 | The agent's side: fetch by link, check the SHA-256, unpack, cache, copy, serve the desired state | [`../agent/code/`](../agent/code) |
-| The Go runtime image | [`../images/runtime-go/`](../images/runtime-go) |
+| The runtime image, for Go and native Linux servers | [`../images/runtime/`](../images/runtime) |
+| The Go runtime image, for servers that have it still | [`../images/runtime-go/`](../images/runtime-go) |
 
 ## What your server finds on a runtime (the process contract)
 
@@ -33,7 +35,8 @@ Arena plan P2.8 D10, D28. This is what code built with `arena build` may rely on
 - Its environment is exactly: `ARENA_PORTS` (the ports to listen on, comma-separated, as many as the build
   declares), `ARENA_DATA_DIR` (`/data/home`), `AGENT_URL`, `FLUX_APP_NAME`, `HOME` (`/data/home`), `TMPDIR`
   (`/data/tmp`), `GAME_LOG_DIR` (`/data/logs`), `GAME_DUMP_DIR` (`/data/crash`), `PATH`, the build's own variables
-  and, on `runtime-go`, `GOMEMLIMIT` and `GOMAXPROCS` from the server's size unless the build sets them. A build's
+  and, for a Go server, `GOMEMLIMIT` and `GOMAXPROCS` from the server's size unless the build sets them; for a native one,
+  `LD_LIBRARY_PATH`, the folder of its program. A build's
   variable may not start with `ARENA_`, `AGENT_`, `FLUX_`, `SLOT_`, `LAUNCHER_` or `LD_`, nor replace `HOME`,
   `TMPDIR`, `PATH`, `GAME_LOG_DIR` or `GAME_DUMP_DIR`.
 - It reads the slot secret and certificate from `/data/.arena/` as any game does: on a runtime those files are its
@@ -47,8 +50,23 @@ Arena plan P2.8 D10, D28. This is what code built with `arena build` may rely on
   when it prints faster than they can be sent; nothing reaches Docker's log.
 - It may open Unix, IPv4 and IPv6 sockets, not raw or packet sockets, and may not trace processes, mount, make
   namespaces, use kernel keys, BPF, perf events, `io_uring`, System V IPC or POSIX message queues (the full list:
-  `sandbox.RefusedCalls`). It is first in line for the kernel's out-of-memory killer. On `runtime-go` the entry must
-  be a static linux/amd64 binary, as `arena build` makes it.
+  `sandbox.RefusedCalls`). It is first in line for the kernel's out-of-memory killer. A Go server's entry must
+  be a static linux/amd64 binary, as `arena build` makes it; a native server's is described below.
+
+## Native servers
+
+Arena plan P2.8 container lending D24, D25, `runtime` `native` at `runtimeApi` 1: a server in C, C++, .NET, Godot or another
+engine, on the image [`runtime`](../images/runtime). It has the process contract above, and:
+
+- Its entry is an ELF program for linux/amd64, static or with the image's loader, `/lib64/ld-linux-x86-64.so.2`. It is not a
+  script: the image has no shell, and no program but the launcher.
+- The image has the C library (glibc 2.41, whose names, time zones and CA certificates work as on Debian), the C and C++
+  runtimes (GCC 14's `libgcc_s` and `libstdc++`), zlib, zstd and OpenSSL 3 (`libssl`, `libcrypto`), and nothing else. The exact
+  list, and the newest version of each a program may ask for, is [`native.Libraries` and `native.Versions`](native/native.go).
+- Any other library is in the bundle: in the folder of the entry, or where the program's own run path (`$ORIGIN/…`) says.
+- `arena build` and the launcher check all of it from the program's header and its libraries', and never run it to find out.
+  What a server loads by itself later, such as an engine's plugins, cannot be known: `arena build` only warns of one that is too
+  new.
 
 ## The dev launcher
 
