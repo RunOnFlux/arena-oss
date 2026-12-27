@@ -16,6 +16,7 @@ Images: `runtime` 0.1.0, new. It runs Go bundles as `runtime-go` does, and nativ
 - **Launcher:** it checks a native server the same way before it starts it, without running it, and reports `bad_entry` with the
   reason. Libraries beside the program are found without a run path. Go servers see no change.
 - **`examples/dotnet-server`:** the echo game in C#, on the contract's client, at level 1.
+- **Docs:** the error code `needs_reserved_servers`.
 
 ## v0.14.0 (2026-12-27)
 

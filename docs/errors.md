@@ -167,6 +167,7 @@ The codes above, and these for what is in the ZIP. `message` names the file.
 | `at_renewal_not_offered` | Only the code changes, so there is nothing to wait for | Leave `mode` out |
 | `compatible_required` | At renewal, both builds take matches for a while | Set `compatible` if the new build plays with old clients; else another mode |
 | `no_regions` | The environment has no region on | `set_region`, or the console |
+| `needs_reserved_servers` | The build runs only on servers reserved for the game, and the game has none here | Ask FluxArena to reserve servers, or upload the server's code in size S, M or L |
 | `first_build_failed` | The environment's first build failed, and its test server is kept | Ask FluxArena |
 | `no_previous_build` | There is nothing to roll back to | `release` any build |
 | `tag_moved` | The older build's image tag now points elsewhere | Tell the user first. Then `rollback` with `allow_moved_tag` |
