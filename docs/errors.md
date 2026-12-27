@@ -125,6 +125,20 @@ as `bad_bundle` from a server. The fix is always to build again with `arena buil
 | `code_not_found` | No such code version in this game | Use the ID the upload answered, with the same game |
 | `in_use` | An environment runs this code version, or it is pinned | Release another build first |
 
+### Uploading a browser game
+
+The codes above, and these for what is in the ZIP. `message` names the file.
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `web_zip` | It is not a valid ZIP, or a file in it is damaged | Make the ZIP again, or let `arena deploy --web` make it |
+| `web_index_html` | There is no `index.html` at the top | Zip what is in your build folder, not the folder itself |
+| `web_name` | A file's name is absolute, has `..` or a backslash, or cannot be in a link | Rename it. Some old Windows tools write backslashes: use `arena deploy --web` |
+| `web_special` | A link, a device or an encrypted file | Put the file itself in, without a password |
+| `web_duplicate` | Two files differ only in upper and lower case, or one is there twice | Rename or remove one |
+| `web_files_max`, `web_bytes_max` | More files, or more bytes once unpacked, than the limit | Leave out what players do not load, such as source maps |
+| `web_held` | FluxArena took the game off its links; `message` says why | Ask FluxArena |
+
 ### Adding a build
 
 | Code | Cause | Fix |
