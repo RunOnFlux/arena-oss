@@ -132,8 +132,16 @@ func TestComms(t *testing.T) {
 	}
 	jwk, _ := jointoken.PublicJWK(&key.PublicKey, "k1")
 	set, _ := json.Marshal(map[string]any{"keys": []any{jwk}})
+	free, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	beaconAt := free.LocalAddr()
+	_ = free.Close()
+	node := mapped(t, beaconAt)
 	conf, _ := proto.Marshal(&natsapi.SlotConfig{Version: "v1", Recycle: natsapi.SlotConfig_RECYCLE_RESET,
-		GameUid: uint32(os.Getuid()), GameGid: uint32(os.Getgid())}) //nolint:gosec // uid and gid
+		BeaconPort: uint32(node.LocalAddr().(*net.UDPAddr).Port),       //nolint:gosec // a port
+		GameUid:    uint32(os.Getuid()), GameGid: uint32(os.Getgid())}) //nolint:gosec // uid and gid
 	for subject, reply := range map[string][]byte{"slot.s1.jwks": set, "slot.s1.config": conf} {
 		if _, err := nc.Subscribe(subject, func(m *nats.Msg) { _ = m.Respond(reply) }); err != nil {
 			t.Fatal(err)
@@ -142,6 +150,7 @@ func TestComms(t *testing.T) {
 	announces, _ := nc.SubscribeSync("slot.s1.announce")
 	_ = nc.Flush()
 	cfg := testConfig(t, url)
+	cfg.NodeIP, cfg.BeaconAddr = "127.0.0.1", beaconAt.String()
 	if cfg.APIListener, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +181,6 @@ func TestComms(t *testing.T) {
 		t.Fatalf("m1 not taken: %v", err)
 	}
 
-	node := mapped(t, a.beacon.Addr())
 	ask := func(req *natsapi.CommsRequest) *natsapi.CommsReply {
 		t.Helper()
 		b, _ := proto.Marshal(req)
@@ -190,7 +198,7 @@ func TestComms(t *testing.T) {
 	off := &natsapi.CommsModes{Voice: natsapi.CommsModes_MODE_OFF}
 	joinReq := func(match, player, token, offer string, pass time.Duration, modes *natsapi.CommsModes) *natsapi.CommsRequest {
 		return &natsapi.CommsRequest{MatchId: match, Action: &natsapi.CommsRequest_Join_{Join: &natsapi.CommsRequest_Join{PlayerId: player, Seat: token,
-			Offer: offer, Until: timestamppb.New(time.Now().Add(pass)), Modes: modes, Address: node.LocalAddr().String(),
+			Offer: offer, Until: timestamppb.New(time.Now().Add(pass)), Modes: modes,
 			Limits: &natsapi.CommsLimits{Players: 4, Voices: 2, Quiet: durationpb.New(time.Second), TextBytes: 100, TextQueueBytes: 1 << 16, Words: []string{"darn"}}}}}
 	}
 	k := newTalker(t)

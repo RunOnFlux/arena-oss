@@ -1693,8 +1693,10 @@ type CommsLimits struct {
 	// The bytes waiting for a player who reads slowly, past which their connection ends.
 	TextQueueBytes uint32 `protobuf:"varint,7,opt,name=text_queue_bytes,json=textQueueBytes,proto3" json:"text_queue_bytes,omitempty"`
 	// The words the filter finds, in lower case, and whether it refuses the message or puts stars over them.
-	Words         []string `protobuf:"bytes,8,rep,name=words,proto3" json:"words,omitempty"`
-	Refuse        bool     `protobuf:"varint,9,opt,name=refuse,proto3" json:"refuse,omitempty"`
+	Words  []string `protobuf:"bytes,8,rep,name=words,proto3" json:"words,omitempty"`
+	Refuse bool     `protobuf:"varint,9,opt,name=refuse,proto3" json:"refuse,omitempty"`
+	// Links are found too.
+	Links         bool `protobuf:"varint,10,opt,name=links,proto3" json:"links,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1788,6 +1790,13 @@ func (x *CommsLimits) GetWords() []string {
 func (x *CommsLimits) GetRefuse() bool {
 	if x != nil {
 		return x.Refuse
+	}
+	return false
+}
+
+func (x *CommsLimits) GetLinks() bool {
+	if x != nil {
+		return x.Links
 	}
 	return false
 }
@@ -2332,7 +2341,10 @@ type SlotConfig struct {
 	PortsPerMatch uint32 `protobuf:"varint,17,opt,name=ports_per_match,json=portsPerMatch,proto3" json:"ports_per_match,omitempty"`
 	// The code the slot is likely to be given next, while a release of it is under way (arena plan P2.8 quick start D4): the
 	// agent downloads it into its cache beside the version that runs, so the change is a restart. It never starts it.
-	CodeAhead     *CodeAhead `protobuf:"bytes,18,opt,name=code_ahead,json=codeAhead,proto3" json:"code_ahead,omitempty"`
+	CodeAhead *CodeAhead `protobuf:"bytes,18,opt,name=code_ahead,json=codeAhead,proto3" json:"code_ahead,omitempty"`
+	// The public port the agent's beacon is mapped to, where the players' voice and text reach the agent too (arena plan P2.4
+	// voice D2). 0 from a fleet before it: the slot carries neither.
+	BeaconPort    uint32 `protobuf:"varint,19,opt,name=beacon_port,json=beaconPort,proto3" json:"beacon_port,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2491,6 +2503,13 @@ func (x *SlotConfig) GetCodeAhead() *CodeAhead {
 		return x.CodeAhead
 	}
 	return nil
+}
+
+func (x *SlotConfig) GetBeaconPort() uint32 {
+	if x != nil {
+		return x.BeaconPort
+	}
+	return 0
 }
 
 // CodeAhead is a version to have in the cache (arena plan P2.8 quick start D4).
@@ -4133,10 +4152,8 @@ type CommsRequest_Join struct {
 	// The connection ends then, unless it is renewed.
 	Until *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=until,proto3" json:"until,omitempty"`
 	// The room's modes and limits when this join opens it; they are left out of account when it is open.
-	Modes  *CommsModes  `protobuf:"bytes,5,opt,name=modes,proto3" json:"modes,omitempty"`
-	Limits *CommsLimits `protobuf:"bytes,6,opt,name=limits,proto3" json:"limits,omitempty"`
-	// Where players reach the agent's beacon port: the node's address and the public port.
-	Address       string `protobuf:"bytes,7,opt,name=address,proto3" json:"address,omitempty"`
+	Modes         *CommsModes  `protobuf:"bytes,5,opt,name=modes,proto3" json:"modes,omitempty"`
+	Limits        *CommsLimits `protobuf:"bytes,6,opt,name=limits,proto3" json:"limits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4211,13 +4228,6 @@ func (x *CommsRequest_Join) GetLimits() *CommsLimits {
 		return x.Limits
 	}
 	return nil
-}
-
-func (x *CommsRequest_Join) GetAddress() string {
-	if x != nil {
-		return x.Address
-	}
-	return ""
 }
 
 type CommsRequest_Renew struct {
@@ -5098,7 +5108,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x06rejoin\x18\x03 \x01(\bR\x06rejoin\"C\n" +
 	"\rAddSeatsReply\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xb8\x05\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x9e\x05\n" +
 	"\fCommsRequest\x12\x19\n" +
 	"\bmatch_id\x18\x01 \x01(\tR\amatchId\x121\n" +
 	"\x04join\x18\x02 \x01(\v2\x1b.agent.v1.CommsRequest.JoinH\x00R\x04join\x124\n" +
@@ -5106,15 +5116,14 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x06remove\x18\x04 \x01(\v2\x1d.agent.v1.CommsRequest.RemoveH\x00R\x06remove\x12,\n" +
 	"\x05modes\x18\x05 \x01(\v2\x14.agent.v1.CommsModesH\x00R\x05modes\x124\n" +
 	"\x05rekey\x18\x06 \x01(\v2\x1c.agent.v1.CommsRequest.RekeyH\x00R\x05rekey\x1a\a\n" +
-	"\x05Rekey\x1a\xf4\x01\n" +
+	"\x05Rekey\x1a\xda\x01\n" +
 	"\x04Join\x12\x1b\n" +
 	"\tplayer_id\x18\x01 \x01(\tR\bplayerId\x12\x12\n" +
 	"\x04seat\x18\x02 \x01(\tR\x04seat\x12\x14\n" +
 	"\x05offer\x18\x03 \x01(\tR\x05offer\x120\n" +
 	"\x05until\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\x12*\n" +
 	"\x05modes\x18\x05 \x01(\v2\x14.agent.v1.CommsModesR\x05modes\x12-\n" +
-	"\x06limits\x18\x06 \x01(\v2\x15.agent.v1.CommsLimitsR\x06limits\x12\x18\n" +
-	"\aaddress\x18\a \x01(\tR\aaddress\x1aV\n" +
+	"\x06limits\x18\x06 \x01(\v2\x15.agent.v1.CommsLimitsR\x06limits\x1aV\n" +
 	"\x05Renew\x12\x1b\n" +
 	"\tplayer_id\x18\x01 \x01(\tR\bplayerId\x120\n" +
 	"\x05until\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\x1a%\n" +
@@ -5129,7 +5138,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x10MODE_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bMODE_OFF\x10\x01\x12\r\n" +
 	"\tMODE_TEAM\x10\x02\x12\f\n" +
-	"\bMODE_ALL\x10\x03\"\xb9\x02\n" +
+	"\bMODE_ALL\x10\x03\"\xcf\x02\n" +
 	"\vCommsLimits\x12\x18\n" +
 	"\aplayers\x18\x01 \x01(\rR\aplayers\x12\x16\n" +
 	"\x06voices\x18\x02 \x01(\rR\x06voices\x12/\n" +
@@ -5141,7 +5150,9 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"textsEvery\x12(\n" +
 	"\x10text_queue_bytes\x18\a \x01(\rR\x0etextQueueBytes\x12\x14\n" +
 	"\x05words\x18\b \x03(\tR\x05words\x12\x16\n" +
-	"\x06refuse\x18\t \x01(\bR\x06refuse\"h\n" +
+	"\x06refuse\x18\t \x01(\bR\x06refuse\x12\x14\n" +
+	"\x05links\x18\n" +
+	" \x01(\bR\x05links\"h\n" +
 	"\n" +
 	"CommsReply\x12\x16\n" +
 	"\x06reason\x18\x01 \x01(\tR\x06reason\x12\x16\n" +
@@ -5199,7 +5210,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\taddresses\x18\x02 \x03(\tR\taddresses\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\"-\n" +
 	"\x11SlotConfigRequest\x12\x18\n" +
-	"\aversion\x18\x01 \x01(\tR\aversion\"\xbc\a\n" +
+	"\aversion\x18\x01 \x01(\tR\aversion\"\xdd\a\n" +
 	"\n" +
 	"SlotConfig\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x126\n" +
@@ -5223,7 +5234,9 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x12matches_per_server\x18\x10 \x01(\rR\x10matchesPerServer\x12&\n" +
 	"\x0fports_per_match\x18\x11 \x01(\rR\rportsPerMatch\x122\n" +
 	"\n" +
-	"code_ahead\x18\x12 \x01(\v2\x13.agent.v1.CodeAheadR\tcodeAhead\"G\n" +
+	"code_ahead\x18\x12 \x01(\v2\x13.agent.v1.CodeAheadR\tcodeAhead\x12\x1f\n" +
+	"\vbeacon_port\x18\x13 \x01(\rR\n" +
+	"beaconPort\"G\n" +
 	"\aRecycle\x12\x17\n" +
 	"\x13RECYCLE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rRECYCLE_RESET\x10\x01\x12\x10\n" +

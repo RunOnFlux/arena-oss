@@ -179,6 +179,7 @@ func (a *Agent) configure(ctx context.Context, nc *nats.Conn) {
 		}
 		if err == nil {
 			a.applySettings(sc.GetSettings())
+			a.voice.at(sc.GetBeaconPort())
 			if err = a.syncSecrets(ctx, nc, sc.GetSecretsVersion()); err == nil {
 				for _, u := range a.units {
 					u.code.Settled()

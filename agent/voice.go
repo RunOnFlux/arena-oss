@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net"
-	"strconv"
 	"sync"
 	"time"
 
@@ -32,10 +30,18 @@ const (
 
 // voice is the agent's rooms, by match.
 type voice struct {
-	mu    sync.Mutex
-	port  *comms.Port // nil without a beacon
-	host  *comms.Host // made for the first room
-	rooms map[string]*comms.Room
+	mu     sync.Mutex
+	port   *comms.Port // nil without a beacon
+	host   *comms.Host // made for the first room
+	public uint16      // the port players reach port at, as fleet says; 0: none
+	rooms  map[string]*comms.Room
+}
+
+// at takes the port players reach the agent at from the slot config. It does not change while a slot lives.
+func (v *voice) at(public uint32) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.public = uint16(public) //nolint:gosec // a port
 }
 
 // serve reads the beacon's port until ctx ends.
@@ -66,28 +72,22 @@ func (v *voice) room(match string) *comms.Room {
 }
 
 // open is the match's room, made with m and l when it has none; nil where the agent has no port.
-func (v *voice) open(match string, m comms.Modes, l comms.Limits, address string) (*comms.Room, error) {
+func (v *voice) open(match string, m comms.Modes, l comms.Limits, node string) (*comms.Room, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if r := v.rooms[match]; r != nil {
 		return r, nil
 	}
-	if v.port == nil {
-		return nil, errors.New("no beacon port")
+	if v.port == nil || v.public == 0 {
+		return nil, errors.New("no beacon port that players reach")
 	}
 	if v.host == nil {
-		ip, port, err := net.SplitHostPort(address)
+		v.port.Public(v.public)
+		h, err := comms.NewHost(v.port, node)
 		if err != nil {
 			return nil, err
 		}
-		n, err := strconv.ParseUint(port, 10, 16)
-		if err != nil {
-			return nil, err
-		}
-		v.port.Public(uint16(n))
-		if v.host, err = comms.NewHost(v.port, ip); err != nil {
-			return nil, err
-		}
+		v.host = h
 	}
 	r := v.host.Room(l, m)
 	v.rooms[match] = r
@@ -190,7 +190,7 @@ func (a *Agent) commsJoin(match string, j *natsapi.CommsRequest_Join) *natsapi.C
 	if modes.Voice == comms.Off && modes.Text == comms.Off {
 		return refused(commsOff)
 	}
-	r, err := a.voice.open(match, modes, commsLimits(j.GetLimits()), j.GetAddress())
+	r, err := a.voice.open(match, modes, commsLimits(j.GetLimits()), a.cfg.NodeIP)
 	if err != nil {
 		a.cfg.Log.Warn("voice and text", "match", match, "err", err)
 		return refused(commsUnavailable)
@@ -236,7 +236,7 @@ func protoModes(m comms.Modes) *natsapi.CommsModes {
 func commsLimits(l *natsapi.CommsLimits) comms.Limits {
 	out := comms.Limits{Players: int(l.GetPlayers()), Voices: int(l.GetVoices()), Quiet: l.GetQuiet().AsDuration(),
 		TextBytes: int(l.GetTextBytes()), Texts: int(l.GetTexts()), TextEvery: l.GetTextsEvery().AsDuration(), TextQueue: int(l.GetTextQueueBytes()),
-		Filter: comms.Filter{Words: make(map[string]bool, len(l.GetWords())), Refuse: l.GetRefuse()}}
+		Filter: comms.Filter{Words: make(map[string]bool, len(l.GetWords())), Links: l.GetLinks(), Refuse: l.GetRefuse()}}
 	for _, w := range l.GetWords() {
 		out.Filter.Words[w] = true
 	}

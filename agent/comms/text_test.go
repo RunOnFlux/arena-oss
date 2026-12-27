@@ -156,6 +156,10 @@ func TestFilterRefuses(t *testing.T) {
 	if s, ok := f.apply("a kekw"); !ok || s != "a kekw" {
 		t.Errorf("%q %v", s, ok)
 	}
+	f = Filter{Links: true}
+	if s, ok := f.apply("see www.x.io now"); !ok || s != "see ******** now" {
+		t.Errorf("a link: %q %v", s, ok)
+	}
 }
 
 // TestPortForgets: an address of a connection that ended is the beacon's again, and does not stay for good.

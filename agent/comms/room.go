@@ -8,6 +8,7 @@ package comms
 
 import (
 	"errors"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -40,7 +41,10 @@ const (
 )
 
 // Modes are a match's now: a game may change them while it is played.
-type Modes struct{ Voice, Text Mode }
+type Modes struct {
+	Voice Mode `json:"voice"`
+	Text  Mode `json:"text"`
+}
 
 // Errors a join answers.
 var (
@@ -114,8 +118,9 @@ func (r *Room) Join(player, team, offer string, pass time.Duration) (string, err
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offer}); err != nil {
 		return fail(err)
 	}
-	for range r.limits.Voices {
-		t, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus}, "voice", "arena")
+	for i := range r.limits.Voices {
+		id := "voice" + strconv.Itoa(i) // its own: a browser refuses two lines with one track
+		t, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus}, id, id)
 		if err != nil {
 			return fail(err)
 		}
@@ -186,7 +191,13 @@ func (r *Room) Set(m Modes) {
 	if m.Voice != r.modes.Voice {
 		clear(r.voices)
 	}
+	if m == r.modes {
+		return
+	}
 	r.modes = m
+	for _, q := range r.peers {
+		r.write(q, heard{Type: typeModes, Modes: &m})
+	}
 }
 
 // forward gives one packet of p's voice to everyone else in its channel.

@@ -77,7 +77,7 @@ ui: ## The Web SDK and arena dev in real Chromium (arena plans P2.5 T05, P2.5-ar
 	@mkdir -p bin && go build -o bin/web-sdk-browser ./sdk/web/browser && go build -o bin/arena ./cli
 	@if ! node -e 'process.exit(require("fs").existsSync(require("./sdk/web/node_modules/playwright-core").chromium.executablePath()) ? 0 : 1)'; then \
 	  echo "ui: SKIPPED: no Chromium (npx playwright-core install chromium, in sdk/web)"; \
-	else SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/run.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/planes.mjs; fi
+	else SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/run.mjs && SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/voice.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/planes.mjs; fi
 
 ui-visual: ## Nothing to do: no UI in arena-oss
 	@echo "ui-visual: no UI in arena-oss"

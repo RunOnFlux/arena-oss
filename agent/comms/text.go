@@ -2,6 +2,7 @@ package comms
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -37,6 +38,7 @@ const (
 	typeRefused = "refused" // the sender alone
 	typeSpeaker = "speaker" // from now on the audio line named voice carries from's voice
 	typeRenew   = "renew"   // the voices' keys changed: renew the pass now
+	typeModes   = "modes"   // the game changed whom voice and text reach
 )
 
 // heard is what the players of the channel get, the sender too.
@@ -52,6 +54,8 @@ type heard struct {
 	Why  string    `json:"why,omitempty"`
 	// Voice is the audio line (its mid) of a speaker.
 	Voice string `json:"voice,omitempty"`
+	// Modes are whom voice and text reach now.
+	Modes *Modes `json:"modes,omitempty"`
 }
 
 // window counts what one player sent since start.
@@ -86,7 +90,7 @@ func (r *Room) say(p *peer, b []byte) {
 	case r.peers[p.id] != p:
 		r.mu.Unlock()
 		return // removed, or replaced by a newer connection
-	case !on:
+	case !on || r.limits.TextBytes <= 0: // the game may not have text at all
 		why = refusedOff
 	case !r.within(p.id, now): // what is refused counts too
 		why = refusedOften
@@ -166,16 +170,19 @@ func readable(s string) bool {
 // platform's chat does (arena, internal/chat/filter.go).
 type Filter struct {
 	Words  map[string]bool
+	Links  bool // found too
 	Refuse bool // the message, instead of stars over the word
 }
 
+var link = regexp.MustCompile(`(?i)\b(?:[a-z][a-z0-9+.-]*://|www\.)\S+`)
+
 func (f Filter) apply(s string) (string, bool) {
-	if len(f.Words) == 0 {
-		return s, true
+	found := false
+	if f.Links {
+		s = link.ReplaceAllStringFunc(s, func(l string) string { found = true; return strings.Repeat("*", utf8.RuneCountInString(l)) })
 	}
 	inWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r) }
 	var out strings.Builder
-	found := false
 	for s != "" {
 		in := strings.IndexFunc(s, inWord)
 		if in < 0 {

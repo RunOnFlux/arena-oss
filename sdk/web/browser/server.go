@@ -55,7 +55,7 @@ func run() error {
 	mux.Handle("GET /sdk/", http.StripPrefix("/sdk/", http.FileServer(http.Dir(os.Args[1]))))
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		_, _ = io.WriteString(w, `<!doctype html><title>sdk</title><script type="module">window.sdk = await import("/sdk/index.js");</script>`)
+		_, _ = io.WriteString(w, `<!doctype html><title>sdk</title><script type="module">window.voice = await import("/sdk/voice.js"); window.sdk = await import("/sdk/index.js");</script>`)
 	})
 	auth := &auth{used: map[string]bool{}}
 	mux.HandleFunc("POST /v1/auth/players/{how}", auth.tokens)
@@ -64,6 +64,13 @@ func run() error {
 		defer auth.mu.Unlock()
 		_ = json.NewEncoder(w).Encode(auth.calls)
 	})
+	v, err := newVoice()
+	if err != nil {
+		return err
+	}
+	mux.HandleFunc("POST /v1/matches/{match}/voice", v.join)
+	mux.HandleFunc("POST /v1/matches/{match}/voice/renew", v.renew)
+	mux.HandleFunc("POST /voice/{what}", v.told)
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: time.Minute}
 	go func() { _ = srv.Serve(web) }()
 	for certs.Hashes() == nil {
