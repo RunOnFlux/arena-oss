@@ -190,7 +190,7 @@ The codes above, and these for what is in the ZIP. `message` names the file.
 | `option_not_allowed` | The queue has no such option or value for players | Read the queue's options first |
 | `vote_closed` | The vote is over, or there is none | Go on reading the ticket |
 | `vote_not_allowed` | That value is not in the vote | Vote for one of `vote.options` |
-| `no_ready_server` | No free server for the match | Try again. `status` shows how many are ready |
+| `no_ready_server` | No free server for the match yet. One may be on its way | Ask again after a few seconds. Matchmaking does so by itself. If it goes on, `status` shows regions that have no server for your build |
 | `match_ended` | The match is over | Queue again |
 | `match_full` | No free seat | Queue for another match |
 | `match_not_alone` | Its server plays other matches, so it can't be ended from outside | End it from the game |

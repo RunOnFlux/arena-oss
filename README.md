@@ -3,7 +3,7 @@
 **Dedicated game servers and a game backend for multiplayer games, running on [Flux](https://runonflux.com)'s
 global cloud.**
 
-FluxArena keeps your game servers warm and ready around the world, hands each match a server in seconds, and gives
+FluxArena keeps servers warm and ready around the world, hands each match a server in seconds, and gives
 your game the backend pieces it needs, so your team ships the game rather than the infrastructure. This repository is
 the open-source half of FluxArena: the contract your game server speaks, the agent that runs beside it, the CLI and
 the examples. It is Apache-2.0 licensed.
@@ -13,8 +13,8 @@ the examples. It is Apache-2.0 licensed.
 
 ## Why FluxArena
 
-- **Matches start in seconds.** Servers are kept warm in every region your players are in, sized to how your game is
-  played hour by hour, so a match never waits for a server to boot.
+- **Matches start in seconds.** We keep servers running and ready in each region, and give your game one when a match
+  needs it. You never choose, start or stop servers.
 - **Your game, unchanged.** Bring any Docker image. FluxArena runs it as it is, with our small agent in a separate
   container beside it. Implement more of the open Arena Contract when you want more features; you never have to.
 - **One platform instead of five vendors.** Hosting, matchmaking, a player backend, chat and voice, analytics and a
@@ -50,11 +50,14 @@ flowchart LR
     agent -- "dials out, never listens" --> arena
 ```
 
-1. FluxArena keeps a pool of warm servers for your game in each region, sized from its usage by time of day.
-2. When a match is ready, the allocator picks a warm server and hands the match to its agent.
+1. FluxArena keeps servers running and ready in each region, for all games. How many is our job, not yours.
+2. When a match is ready, the allocator picks a server that runs your build, or your game is given one, and hands the
+   match to its agent.
 3. The agent passes it to your game through the Arena Contract and checks each player's join token.
-4. Players connect straight to the server. When the match ends, the server is ready for the next one.
-5. A new build of your game rolls out server by server, as matches end, after a first server has proven it works.
+4. Players connect straight to the server. When the match ends, the server is ready for your next one. When nobody plays,
+   it is cleaned and goes back for other games.
+5. A new build of your game is checked on a server first. Then new matches play on it, and those under way finish on
+   the build before.
 
 ## The Arena Contract
 

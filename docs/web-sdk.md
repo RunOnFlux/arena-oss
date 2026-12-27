@@ -217,7 +217,8 @@ const { connection } = await join(started.assignment!, playerId);
 - **`join` takes the seat at once.** `join(id, { reserve: true })` only holds it for 30 s, until `confirm(id)`: a start takes
   confirmed players only.
 - **A match that runs already** takes more players while the lobby has room: `join` then answers `started` with the assignment.
-- **`start` throws `no_ready_server`** (or shows it as `startError`) when no server was free: the lobby stays open, start again.
+- **`start` throws `no_ready_server`** (or shows it as `startError`) when no server was free yet: the lobby stays open,
+  start again after a few seconds.
 - **Names and metadata** are what players wrote: show them as text, never as HTML.
 
 What a start sends as `config`, your server reads as the match's config; a lobby's `mode` is the match's. Every code is in

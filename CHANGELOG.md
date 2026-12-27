@@ -3,6 +3,12 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## Unreleased
+
+- **Docs:** FluxArena runs the servers for all games and gives yours one when a match needs it, so a release starts none, and
+  `list_servers` is often empty. `no_ready_server` now also means that a server may be on its way: ask again
+  ([errors](docs/errors.md#queues-tickets-and-matches)).
+
 ## v0.15.0 (2026-12-27)
 
 Servers in C, C++, .NET, Godot and other engines, sent as code like a Go one (arena plan P2.8 container lending, stage 1).
