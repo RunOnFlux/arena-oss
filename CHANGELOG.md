@@ -3,6 +3,14 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## v0.16.1 (2026-12-28)
+
+Images: none new. No code changed; the web package only follows the version.
+
+- **Docs:** what a game costs and its spending caps, for AI agents ([guide](docs/ai-agents.md#what-it-costs)), and two error codes:
+  [`spend_cap_reached`](docs/errors.md#queues-tickets-and-matches) and [`over_spend_cap`](docs/errors.md#releasing). FluxArena's servers answer with
+  them from their next update on.
+
 ## v0.16.0 (2026-12-28)
 
 One server whose game containers work for two different games (arena plan P2.8 container lending, stage 3).

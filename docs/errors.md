@@ -172,7 +172,6 @@ The codes above, and these for what is in the ZIP. `message` names the file.
 | `reservation_differs` | The build needs more than the servers reserved for the game have | Ask for the reservation again with this build. The one in force stays until the new one is approved |
 | `region_reserved` | Servers are reserved, or asked for, in the region you want to switch off | End the reservation or withdraw the request first |
 | `price_changed` | The price is no longer the one you were shown | Read the reservation again, then confirm it |
-| `spend_cap_reached` | The game has spent as much as its daily or monthly cap allows, so no new match starts. Running matches play on | Wait until the day or month (UTC) is over, or have a member who manages billing raise the cap in Billing › Usage |
 | `over_spend_cap` | The game's reserved servers alone would cost as much as the spending cap, so no match could start | Set a higher cap, or reserve fewer servers |
 | `first_build_failed` | The environment's first build failed, and its test server is kept | Ask FluxArena |
 | `no_previous_build` | There is nothing to roll back to | `release` any build |
@@ -197,6 +196,7 @@ The codes above, and these for what is in the ZIP. `message` names the file.
 | `vote_closed` | The vote is over, or there is none | Go on reading the ticket |
 | `vote_not_allowed` | That value is not in the vote | Vote for one of `vote.options` |
 | `no_ready_server` | No free server for the match yet. One may be on its way | Ask again after a few seconds. Matchmaking does so by itself. If it goes on, `status` shows regions that have no server for your build |
+| `spend_cap_reached` | The game has spent as much as its daily or monthly cap allows, so no new match starts. Running matches play on | Wait until the day or month (UTC) is over, or have a member who manages billing raise the cap in Billing › Usage |
 | `match_ended` | The match is over | Queue again |
 | `match_full` | No free seat | Queue for another match |
 | `match_not_alone` | Its server plays other matches, so it can't be ended from outside | End it from the game |

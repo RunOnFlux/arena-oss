@@ -393,6 +393,19 @@ production in your game. The build passed its check already, so it is not checke
 A new version is steps 3, 4, 5 and 7 again. Test it in staging first: a new build that keeps the server's size and ports changes
 the servers' code in place.
 
+### What it costs
+
+*Not run.* A game's servers cost for the time somebody plays on them, once however many matches a server runs. Checks, waiting
+servers and matches with nobody in them cost nothing; a server the studio reserved costs all the time. What the game's modules
+use is counted for each.
+
+- `get_usage` shows what was used and what it costs by day, the prices, and the game's caps. Where it says `no price is set yet`,
+  nothing was decided: do not call it free.
+- `set_spending_cap` sets the most a game may spend in a day or a month (UTC), or lowers a cap. Ask the user for the amount first.
+  Only a member raises or removes a cap, in *Billing › Usage*.
+- At a cap no new match starts: tickets fail with `spend_cap_reached`, which cost nothing, and running matches play on. Do not
+  ask again in a loop; tell the user.
+
 ## 8. What else a game may want
 
 Each is a module of the game: turn it on with `enable_module` when it is needed, then follow its guide. `arena dev` plays them all
