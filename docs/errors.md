@@ -168,6 +168,10 @@ The codes above, and these for what is in the ZIP. `message` names the file.
 | `compatible_required` | At renewal, both builds take matches for a while | Set `compatible` if the new build plays with old clients; else another mode |
 | `no_regions` | The environment has no region on | `set_region`, or the console |
 | `needs_reserved_servers` | The build runs only on servers reserved for the game, and the game has none here | Ask FluxArena to reserve servers, or upload the server's code in size S, M or L |
+| `reservation_limit` | The request is for more servers than one reservation may have, or reserving is not open for your game yet | Ask for fewer servers, or ask FluxArena |
+| `reservation_differs` | The build needs more than the servers reserved for the game have | Ask for the reservation again with this build. The one in force stays until the new one is approved |
+| `region_reserved` | Servers are reserved, or asked for, in the region you want to switch off | End the reservation or withdraw the request first |
+| `price_changed` | The price is no longer the one you were shown | Read the reservation again, then confirm it |
 | `first_build_failed` | The environment's first build failed, and its test server is kept | Ask FluxArena |
 | `no_previous_build` | There is nothing to roll back to | `release` any build |
 | `tag_moved` | The older build's image tag now points elsewhere | Tell the user first. Then `rollback` with `allow_moved_tag` |
@@ -190,7 +194,7 @@ The codes above, and these for what is in the ZIP. `message` names the file.
 | `option_not_allowed` | The queue has no such option or value for players | Read the queue's options first |
 | `vote_closed` | The vote is over, or there is none | Go on reading the ticket |
 | `vote_not_allowed` | That value is not in the vote | Vote for one of `vote.options` |
-| `no_ready_server` | No free server for the match | Try again. `status` shows how many are ready |
+| `no_ready_server` | No free server for the match yet. One may be on its way | Ask again after a few seconds. Matchmaking does so by itself. If it goes on, `status` shows regions that have no server for your build |
 | `match_ended` | The match is over | Queue again |
 | `match_full` | No free seat | Queue for another match |
 | `match_not_alone` | Its server plays other matches, so it can't be ended from outside | End it from the game |

@@ -24,6 +24,9 @@ game does what it did, but for what is said of level 0 and of empty matches belo
 - **Launcher, fixed:** now and then a game was not started, with `sandbox not made: landlock: … bad file descriptor`: the sandbox
   closed a file twice. No game ran without its sandbox.
 - **Test kit:** `mockagent.Agent.Drop` ends a match as the agent ends an empty one.
+- **Docs:** FluxArena runs the servers for all games and gives yours one when a match needs it, so a release starts none, and
+  `list_servers` is often empty. `no_ready_server` now also means that a server may be on its way: ask again
+  ([errors](docs/errors.md#queues-tickets-and-matches)).
 
 ## v0.15.0 (2026-12-27)
 

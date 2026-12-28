@@ -17,9 +17,9 @@ no Docker needed. A step that fails gives a code: look it up in [errors.md](erro
 | [2. Make the server](#2-make-the-server), and [play it](#play-it-here-first) | Your machine | No |
 | [3. Build and check it](#3-build-and-check-it) | Your machine | No |
 | [4. Send it](#4-send-it) | CLI or MCP | No |
-| [5. Release it to staging](#5-release-it-to-staging) | MCP | Yes: servers start |
-| [6. Play a match](#6-play-a-match) | Your machine | No |
-| [7. Go live](#7-go-live) | MCP | Yes |
+| [5. Release it to staging](#5-release-it-to-staging) | MCP | No |
+| [6. Play a match](#6-play-a-match) | Your machine, and a server in staging | Yes: the match |
+| [7. Go live](#7-go-live) | MCP | Yes: the matches played |
 
 ## 1. Connect
 
@@ -256,13 +256,14 @@ Look at the longest match before you go on: a build without `--max-match` takes 
 *Not run.* All with MCP:
 
 1. `get_game`: is a region on in `staging`? If not, `set_region` with `{"env": "staging", "region": "<region>", "enabled": true,
-   "dry_run": true}`, then the same with the `plan` it answered and no `dry_run`. **This starts servers, which cost money: ask
-   the user first.**
+   "dry_run": true}`, then the same with the `plan` it answered and no `dry_run`. Matches are played only in regions that are
+   on. No server starts for it: a match gets one when it begins.
 2. `release` with `{"env": "staging", "build_id": "<bld_...>", "dry_run": true}`. Show the user the preview.
 3. `release` again with the `plan`, without `dry_run`. Keep the `rel_…` ID.
-4. `get_release` with `wait_seconds`, again and again until it has ended. `now` says in a line what happens. The first
-   release checks the build on a server, so it takes some minutes.
-5. `status`: `staging` has a ready server.
+4. `get_release` with `wait_seconds`, again and again until it has ended. `now` says in a line which step it is at. The first
+   release checks the build on a server, so it takes some minutes, and it may wait for a free server first.
+5. `status`: `current_build` of `staging` is your build. `list_servers` is often empty, and that is no fault: it lists only
+   the servers that run your game now.
 
 `check_failed`? `get_build` shows each item with its reason. Fix the code, add a **new** build and release that.
 
@@ -271,7 +272,7 @@ Look at the longest match before you go on: a build without `--max-match` takes 
 *The program was run against the game of step 2 with a stand-in for the API, not against FluxArena.*
 
 First without players: `start_test_match` puts bots' tickets in staging's queue. No bot connects, but `list_matches` with
-`env: staging` must show the match on a server.
+`env: staging` must show the match on a server. The first one may wait a little for it.
 
 Then with players. `create_client_key` with `{"env": "staging", "name": "test"}` answers a key, `ck_…`. It is public: it
 ships inside your game. Save this as `players/main.go`. It signs in two guests, queues them, and plays the race:
@@ -383,7 +384,7 @@ ann: the winner is p_...
 ## 7. Go live
 
 *Not run.* The same as steps 5 and 6 with `env: production`: a region on, `release` of the **same** build, and a client key for
-production in your game. The build passed its check already, so no test server runs.
+production in your game. The build passed its check already, so it is not checked again.
 
 - `confirmation_required` means that a member must confirm it. Give the user the ID, `cnf_…`. Once they confirmed, make the
   same call with `confirmation_id`.

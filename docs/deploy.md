@@ -194,9 +194,9 @@ Say what your server listens for, in the order clients should try it ([transport
 ## Release it
 
 Release a build that passed its check from **Servers › Builds**, or let your agent do it; both show what will happen
-first. The release goes region by region: the first server takes the new build and must stay ready for a while before the
-others follow, each as its current matches end, so no match is cut short. To go back, use **Roll back**, or release the
-earlier build.
+first. FluxArena checks the build on one server. Once it passes, new matches play on it, and those under way finish on the
+build they started with, so no match is cut short. You don't start or count servers: a match gets one when it begins, and the
+first match after a quiet time may wait a little for it. To go back, use **Roll back**, or release the earlier build.
 
 ## Your page and client
 
