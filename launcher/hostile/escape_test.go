@@ -22,6 +22,9 @@ const pkg = "github.com/runonflux/arena-oss/launcher/hostile"
 
 func TestMain(m *testing.M) {
 	sandbox.Init()
+	if os.Getenv(roleEnv) == roleLauncher {
+		os.Exit(neighbourLauncher())
+	}
 	os.Exit(rootrun.Main(m))
 }
 
@@ -261,6 +264,10 @@ func TestEscape(t *testing.T) {
 			}
 		}
 	})
+
+	// The server's other container works for another game: what the two may not reach of each other (arena plan P2.8 container
+	// lending T37; TM18–TM20, TM23).
+	t.Run("neighbour", testNeighbour)
 
 	// TM26: the launcher offers the game nothing to attack: it listens on no port and no socket, so a game cannot
 	// forge its state; what it reads from the agent is checked (FuzzDesiredState).
