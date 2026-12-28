@@ -54,6 +54,8 @@ type Config struct {
 	// ProbeEvery is the wait between level 0 checks and port probes (default 1 s); ProbeTimeout bounds one probe
 	// (default 300 ms).
 	ProbeEvery, ProbeTimeout time.Duration
+	// KickWithin is how long the game has to hear of a kicked player (default 2 s).
+	KickWithin time.Duration
 	// EventsPerSecond caps POST /v1/events (default 100).
 	EventsPerSecond int
 	// LogDir and DumpDir are GAME_LOG_DIR and GAME_DUMP_DIR, relative to the volume (default logs and crash).
@@ -99,6 +101,7 @@ func (c *Config) defaults() {
 	def(&c.LogFlush, time.Second)
 	def(&c.DumpScan, 10*time.Second)
 	def(&c.ExpiryMargin, 15*time.Minute)
+	def(&c.KickWithin, defaultKickWithin)
 	num := func(n *int, v int) {
 		if *n == 0 {
 			*n = v
@@ -170,6 +173,8 @@ type match struct {
 	comms *agentapi.MatchComms
 	// joined are the players whose seats were checked and whom the game has not reported as left.
 	joined map[string]bool
+	// kicked are the players kicked from it, who do not come back to it (kick.go).
+	kicked map[string]*kick
 	// confirmedAt is when the game confirmed it, and emptySince since when nobody is in it, zero while somebody is (empty.go).
 	confirmedAt, emptySince time.Time
 }
@@ -194,9 +199,11 @@ type Slot struct {
 	level    int                 // the level accepted at the last hello
 	// gameMatches is the most matches the game said it runs at once in its last hello (contract 1.3); 0 when it did not.
 	gameMatches int
-	level0      bool // no hello came in time: the game runs at level 0
-	gameReady   bool // the game can take a match: ready at level 1+, its ports or ready file at level 0
-	awaitExit   bool // level 0: a match ended; the game exits before it is ready again
+	hears       hearing // how the last hello's game hears of kicks (kick.go)
+	secret      string  // the slot secret in .arena/, which the control API is called with; empty until it was written
+	level0      bool    // no hello came in time: the game runs at level 0
+	gameReady   bool    // the game can take a match: ready at level 1+, its ports or ready file at level 0
+	awaitExit   bool    // level 0: a match ended; the game exits before it is ready again
 	matches     map[string]*match
 	// counted and checked: in this tenancy the game has counted a player in a match, and had a seat checked. dropping are the
 	// matches that ended as empty and that its heartbeat still lists (empty.go).
@@ -369,7 +376,7 @@ const (
 // AddSeats tells the game about seats given in a match the slot holds, after its allocation (contract 1.2; arena
 // plan P2.3 T06, Q16): new players (late join), or with rejoin players who held a seat and dropped, given it again
 // with a fresh token. The game reads them through GET /v1/match/seats; one that does not still admits the players by
-// their seats. It answers "" or why not: NoMatch or BadRequest. The seats are saved before AddSeats returns.
+// their seats. It answers "" or why not: NoMatch, BadRequest or Kicked. The seats are saved before AddSeats returns.
 func (s *Slot) AddSeats(matchID string, players []*natsapi.Player, rejoin bool) string {
 	if matchID == "" || len(players) == 0 {
 		return BadRequest
@@ -388,6 +395,10 @@ func (s *Slot) AddSeats(matchID string, players []*natsapi.Player, rejoin bool) 
 	if m == nil {
 		s.mu.Unlock()
 		return NoMatch
+	}
+	if slices.ContainsFunc(notices, func(n agentapi.SeatNotice) bool { return m.kickedOut(n.Player.PlayerId) }) {
+		s.mu.Unlock()
+		return Kicked
 	}
 	m.seats = append(m.seats, notices...)
 	m.emptySince = time.Time{} // they are on their way
@@ -578,7 +589,7 @@ func (s *Slot) next() agentapi.MatchEndedReplyNext {
 func (s *Slot) State() *natsapi.Game {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	g := &natsapi.Game{Level: int32(s.level), Draining: s.drain}
+	g := &natsapi.Game{Level: int32(s.level), Draining: s.drain, Kicks: s.kicks()}
 	if s.applied { // a config saved before a restart is not announced as the one in force
 		g.ConfigVersion = s.sc.GetVersion()
 		g.PortsPerMatch = uint32(s.portsPerMatch()) //nolint:gosec // 1 to 5

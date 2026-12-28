@@ -84,6 +84,8 @@ type savedGame struct {
 	// Matches is the most matches the game said it runs at once (contract 1.3), 0 when it did not; an older reader
 	// ignores it. The build's own number is in SlotConfig.
 	Matches int `json:"matches,omitempty"`
+	// Hears is how the game hears of kicks (kick.go); an older reader ignores it, and one from an older agent says it does not.
+	Hears hearing `json:"hears,omitzero"`
 	// Counted, Checked, HelloedAt and AwaitFrom are the Slot's fields of these names (empty.go, exit.go); an older reader
 	// ignores them.
 	Counted   bool      `json:"counted,omitempty"`
@@ -105,8 +107,10 @@ type savedMatch struct {
 	Comms *agentapi.MatchComms `json:"comms,omitempty"`
 	// Joined are the players in it whose seats were checked, and ConfirmedAt when its game confirmed it; an older reader
 	// ignores them.
-	Joined      []string  `json:"joined,omitempty"`
-	ConfirmedAt time.Time `json:"confirmedAt,omitzero"`
+	Joined []string `json:"joined,omitempty"`
+	// Kicked are the players kicked from it, and whether its game was told; an older reader ignores them.
+	Kicked      map[string]bool `json:"kicked,omitempty"`
+	ConfirmedAt time.Time       `json:"confirmedAt,omitzero"`
 }
 
 // saver orders the writes of stateFile: each save takes a generation under s.mu, and a write older than the last
@@ -161,12 +165,19 @@ func (s *Slot) snapshot() savedState {
 	st := savedState{Format: stateFormat, SlotID: s.cfg.SlotID, SavedAt: s.cfg.Now().UTC(), Seq: s.seq,
 		Game: savedGame{Helloed: s.helloed, Level: s.level, Level0: s.level0, GameReady: s.gameReady,
 			AwaitExit: s.awaitExit, Restart: s.restart, Matches: s.gameMatches, Counted: s.counted, Checked: s.checked,
-			HelloedAt: s.helloedAt, AwaitFrom: s.awaitFrom}, Matches: []savedMatch{}}
+			HelloedAt: s.helloedAt, AwaitFrom: s.awaitFrom, Hears: s.hears}, Matches: []savedMatch{}}
 	if s.sc != nil {
 		st.SlotConfig, _ = proto.Marshal(s.sc)
 	}
 	for _, m := range s.matches {
-		st.Matches = append(st.Matches, savedMatch{Context: m.ctx, Confirmed: m.confirmed, Taken: m.taken, Players: m.players,
+		var kicked map[string]bool
+		if len(m.kicked) > 0 {
+			kicked = make(map[string]bool, len(m.kicked))
+			for p, k := range m.kicked {
+				kicked[p] = k.told
+			}
+		}
+		st.Matches = append(st.Matches, savedMatch{Kicked: kicked, Context: m.ctx, Confirmed: m.confirmed, Taken: m.taken, Players: m.players,
 			Seats: slices.Clone(m.seats), Comms: m.comms, Joined: slices.Sorted(maps.Keys(m.joined)), ConfirmedAt: m.confirmedAt})
 	}
 	for _, m := range s.dropping {
@@ -253,6 +264,7 @@ func (s *Slot) restore() {
 	// must start undrained (P1.3 F34, D58).
 	s.awaitExit, s.restart, s.gameMatches = g.AwaitExit, g.Restart, g.Matches
 	s.counted, s.checked, s.helloedAt, s.awaitFrom = g.Counted, g.Checked, g.HelloedAt, g.AwaitFrom
+	s.hears = g.Hears
 	s.restoredAt = s.cfg.Now()
 	if (s.awaitExit || s.restart) && s.awaitFrom.IsZero() { // an older agent's state: an exit of long ago is not the one waited for
 		s.awaitFrom = s.restoredAt
@@ -275,6 +287,12 @@ func (s *Slot) restore() {
 				m.joined = map[string]bool{}
 			}
 			m.joined[p] = true
+		}
+		for p, told := range sm.Kicked {
+			if m.kicked == nil {
+				m.kicked = map[string]*kick{}
+			}
+			m.kicked[p] = &kick{told: told, heard: make(chan struct{})}
 		}
 		if !m.confirmed { // its confirmation time starts again: the game may have taken it just before the restart
 			m.timer = time.AfterFunc(s.tun.confirm, func() { s.unconfirmed(id) })

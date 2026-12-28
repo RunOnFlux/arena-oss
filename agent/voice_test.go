@@ -161,7 +161,8 @@ func TestComms(t *testing.T) {
 	cfg.GamePorts[0] = testkit.FreePort(t) // 7001 may be another package's, whose tests run beside these
 	a := run(t, cfg)
 	game, err := mockgame.New(mockgame.Config{Level: 1, Ports: []int{cfg.GamePorts[0]}, Host: "127.0.0.1", DataDir: cfg.GameDir,
-		AgentURL: "http://" + cfg.APIListener.Addr().String(), MatchDuration: time.Minute, AllocationWait: 1, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		AgentURL: "http://" + cfg.APIListener.Addr().String(), MatchDuration: time.Minute, AllocationWait: 1, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Misbehave: mockgame.Misbehaviour{IgnoreKicks: true}}) // the agent ends a kicked player's voice, not the game's players/left
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,6 +299,22 @@ func TestComms(t *testing.T) {
 	}
 	ask(&natsapi.CommsRequest{MatchId: "m1", Action: &natsapi.CommsRequest_Remove_{Remove: &natsapi.CommsRequest_Remove{PlayerId: "red2"}}})
 	await(t, "the removed player cut off", red2.gone)
+
+	// A kick from the match cuts the player off too, whatever the game does, and their token opens no other connection (arena plan P2.6 T17).
+	blue1 = connect("blue1", time.Minute)
+	b, _ = proto.Marshal(&natsapi.Control{Command: &natsapi.Control_Kick_{Kick: &natsapi.Control_Kick{MatchId: "m1", PlayerId: "blue1"}}})
+	if m, err := nc.Request("slot.s1.control", b, 5*time.Second); err != nil {
+		t.Fatal(err)
+	} else if rep := (&natsapi.ControlReply{}); proto.Unmarshal(m.Data, rep) != nil || !rep.GetKick().GetTold() {
+		t.Errorf("kicked: %v", rep)
+	}
+	await(t, "the kicked player cut off", blue1.gone)
+	if rep := ask(joinReq("m1", "blue1", seat("blue1", "m1"), k.offer, time.Minute, team)); rep.GetReason() != "not_seated" {
+		t.Errorf("the kicked player connects again: %q", rep.GetReason())
+	}
+	if red1.pc.ConnectionState() != webrtc.PeerConnectionStateConnected {
+		t.Error("another player's connection ended with it")
+	}
 
 	// The beacon still answers on the same port.
 	c, err := net.Dial("udp", node.LocalAddr().String())

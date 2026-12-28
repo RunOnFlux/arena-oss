@@ -121,6 +121,10 @@ func (a *Agent) control(msg *nats.Msg) {
 	rep := &natsapi.ControlReply{}
 	var err error
 	if err = proto.Unmarshal(msg.Data, &c); err == nil {
+		if k := c.GetKick(); k != nil {
+			go func() { a.respond(msg, &natsapi.ControlReply{Kick: a.kick(k)}) }() // it waits for the game: the next command does not
+			return
+		}
 		switch cmd := c.Command.(type) {
 		case *natsapi.Control_Drain:
 			err = a.drain(a.groups(), cmd.Drain)
@@ -153,6 +157,28 @@ func (a *Agent) control(msg *nats.Msg) {
 	}
 	a.cfg.Log.Info("control", "command", fmt.Sprintf("%T", c.Command), "err", err)
 	a.respond(msg, rep)
+}
+
+// kick takes a player's seat in a match back for the rest of it, in the container that holds the match, and has the game
+// remove them (arena plan P2.6 D8, T17).
+func (a *Agent) kick(k *natsapi.Control_Kick) *natsapi.ControlReply_Kicked {
+	id, player := k.GetMatchId(), k.GetPlayerId()
+	rep := &natsapi.ControlReply_Kicked{Reason: gameapi.NoMatch}
+	var in *unit
+	for _, u := range a.units {
+		if rep.Reason = u.slot.Kick(id, player, k.GetReason()); rep.Reason != gameapi.NoMatch {
+			in = u
+			break
+		}
+	}
+	if rep.Reason == "" {
+		a.voice.kick(id, player)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		rep.Told, rep.Reason = in.slot.TellKick(ctx, id, player, k.GetReason())
+	}
+	a.logOf(in).Info("a player kicked", "match", id, "player", player, "told", rep.Told, "reason", rep.Reason)
+	return rep
 }
 
 func (a *Agent) respond(msg *nats.Msg, m proto.Message) {
