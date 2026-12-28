@@ -134,7 +134,7 @@ func Run(ctx context.Context, cfg Config) (int, error) {
 	cfg.RetryEvery = or(cfg.RetryEvery, retryEvery)
 	g := &game{cfg: cfg}
 	// The page asks again when the match is not here yet, so a player who comes early is not held for long.
-	g.slot = slot.NewPerMatch(slot.Options{AgentURL: cfg.AgentURL, SDK: "web-game/1.3", RetryEvery: cfg.RetryEvery, EarlyJoinWait: cfg.RetryEvery,
+	g.slot = slot.NewPerMatch(slot.Options{AgentURL: cfg.AgentURL, SDK: "web-game/1.6", Kicks: true, RetryEvery: cfg.RetryEvery, EarlyJoinWait: cfg.RetryEvery,
 		PollWait: time.Duration(or(cfg.AllocationWait, allocationWait)) * time.Second, TickMs: g.tickMs, Log: cfg.Log}, g.newRoom)
 
 	// Listen before the hello: the platform checks the ports once the game is ready.
@@ -232,6 +232,24 @@ func (r *room) SeatGiven(p agentapi.Player, rejoin bool) {
 	}
 }
 
+// PlayerKicked removes a player whom the studio kicked: told, hung up on, and with no dot to come back to.
+func (r *room) PlayerKicked(id, reason string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.left, id)
+	p := r.players[id]
+	if r.over || p == nil {
+		return
+	}
+	delete(r.players, id)
+	r.match.Log().Info("player kicked", "player", id)
+	send(p.c, wire.Message{Type: wire.Kicked, MatchID: r.match.MatchId, Reason: reason})
+	p.c.Close()
+	if len(r.players) == 0 {
+		r.match.End("", nil)
+	}
+}
+
 // step is one tick: every dot moves by its player's input, and every player gets the field.
 func (r *room) step() {
 	r.mu.Lock()
@@ -315,11 +333,11 @@ func (r *room) hold(p *player, m wire.Message) {
 	p.dx, p.dy = min(max(m.DX, -1), 1), min(max(m.DY, -1), 1)
 }
 
-// enter puts the player's dot in the field; nil when the match is over.
+// enter puts the player's dot in the field; nil when the match is over, or the player was kicked from it as they came.
 func (r *room) enter(id string, c *transport.Conn) *player {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.over {
+	if r.over || r.match.Kicked(id) {
 		return nil
 	}
 	p := &player{id: id, c: c, x: rand.Float64() * fieldWidth, y: rand.Float64() * fieldHeight} //nolint:gosec // a dot's place, not a secret

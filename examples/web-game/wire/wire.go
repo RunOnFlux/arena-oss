@@ -30,6 +30,9 @@ const (
 	// Seat tells the players that a seat was given in their running match (Arena Contract 1.2): to PlayerID, a late
 	// joiner, or with Rejoin to a player coming back to the seat they held (game → every player).
 	Seat = "seat"
+	// Kicked tells a player they were removed from the match, with a Reason when whoever did it gave one; the game then hangs
+	// up, and refuses them (Arena Contract 1.6; game → player).
+	Kicked = "kicked"
 )
 
 // Reasons the game refuses a player with, besides the agent's own (bad_signature, expired, ...).
@@ -52,7 +55,7 @@ type Message struct {
 	MatchID  string `json:"matchId,omitempty"`
 	PlayerID string `json:"playerId,omitempty"` // join; joined: the player admitted; seat: the player given it
 	Seat     string `json:"seat,omitempty"`     // join
-	// refused, ended
+	// refused, ended, kicked
 	Reason string `json:"reason,omitempty"`
 	// seat: the player is coming back to their own seat
 	Rejoin bool `json:"rejoin,omitempty"`

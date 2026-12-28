@@ -29,7 +29,12 @@ import (
 	"github.com/runonflux/arena-oss/framework/transport"
 )
 
-const contractVersion = "1.5"
+// The contract the hello declares. A game that does not remove kicked players says the version before kicks, so that the
+// platform knows and says so, rather than that the game was told.
+const (
+	contractVersion = "1.6"
+	beforeKicks     = "1.5"
+)
 
 // The defaults of Options.
 const (
@@ -56,6 +61,8 @@ const (
 const (
 	NoMatch          = "no_match"
 	AgentUnavailable = "agent_unavailable"
+	// Kicked: the player was kicked from this match and does not come back to it.
+	Kicked = "kicked"
 )
 
 // Refused is Join's error: why the player may not play.
@@ -87,6 +94,16 @@ type SeatHandler interface {
 	SeatGiven(m *Match, p agentapi.Player, rejoin bool)
 }
 
+// KickHandler is a Handler that removes a player who was kicked from a match, by the studio or its backend: tell them, hang
+// up, and drop what the match has of them. The player may not be connected. The framework reports the leave once it returns,
+// and lets the player in no more. A player whose Join had just been answered may not be in your state yet: have what puts
+// them there look at Match.Kicked, under the same lock. reason is the words of whoever kicked them, and may be empty.
+//
+// The platform is told that a game without one cannot remove a connected player.
+type KickHandler interface {
+	PlayerKicked(m *Match, playerID, reason string)
+}
+
 // EndWarner is a Handler told that a match is about to reach its longest time, after which it is ended whatever it does.
 type EndWarner interface {
 	MatchEnding(m *Match, in time.Duration)
@@ -101,6 +118,9 @@ type Options struct {
 	// Matches is how many matches the process holds at once, each on ports of its own: 1, or 5 with NewPerMatch. The
 	// agent is told, and gives no more.
 	Matches int
+	// Kicks says that each match of a NewPerMatch game is a MatchKickHandler. New sees for itself that its Handler is a
+	// KickHandler.
+	Kicks bool
 	// PollWait is how long one wait for a match lasts (30 s); RetryEvery the time between tries while the agent does
 	// not answer (1 s).
 	PollWait, RetryEvery time.Duration
@@ -157,6 +177,9 @@ func New(o Options, h Handler) *Slot {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
+	if _, each := h.(perMatch); !each {
+		_, o.Kicks = h.(KickHandler)
+	}
 	return &Slot{o: o, h: h, changed: make(chan struct{}), matches: map[string]*Match{}, ending: map[string]bool{}}
 }
 
@@ -175,8 +198,9 @@ type Match struct {
 
 	mu      sync.Mutex
 	players map[string]bool
-	soFar   map[string]any // SetResults
-	lefts   sync.WaitGroup // players/left calls under way: the match is reported ended after them
+	kicked  map[string]bool // who does not come back
+	soFar   map[string]any  // SetResults
+	lefts   sync.WaitGroup  // players/left calls under way: the match is reported ended after them
 	// taken are the ports Listener took for the match; portsGone, that they were given back.
 	taken     map[int]*transport.Port
 	portsGone bool
@@ -211,7 +235,8 @@ func (m *Match) Players() []string {
 }
 
 // Leave says a player is gone. A player who joined again on a new connection has not left: do not call it for the old
-// one. The call to the agent is made in the background; once the match is over none is needed.
+// one. The call to the agent is made in the background; once the match is over none is needed. A kicked player is reported
+// as Kicked, whatever reason says.
 func (m *Match) Leave(playerID, reason string) {
 	def(&reason, "disconnected")
 	m.mu.Lock()
@@ -220,6 +245,9 @@ func (m *Match) Leave(playerID, reason string) {
 		return
 	}
 	delete(m.players, playerID)
+	if m.kicked[playerID] {
+		reason = Kicked
+	}
 	select {
 	case <-m.over:
 		return
@@ -232,6 +260,27 @@ func (m *Match) Leave(playerID, reason string) {
 			m.s.o.Log.Warn("players/left was not sent", "match", m.MatchId, "err", err)
 		}
 	})
+}
+
+// Kicked reports whether the player was kicked from the match (KickHandler).
+func (m *Match) Kicked(playerID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.kicked[playerID]
+}
+
+// kick has the game remove a kicked player, and reports them gone.
+func (m *Match) kick(playerID, reason string) {
+	m.mu.Lock()
+	if m.kicked == nil {
+		m.kicked = map[string]bool{}
+	}
+	m.kicked[playerID] = true
+	m.mu.Unlock()
+	if h, ok := m.s.h.(KickHandler); ok {
+		h.PlayerKicked(m, playerID, reason)
+	}
+	m.Leave(playerID, Kicked)
 }
 
 // Reach is whom something of a player's reaches in a match: nobody, their own team (everyone, for a player without one),
@@ -283,6 +332,9 @@ func (s *Slot) Join(ctx context.Context, matchID, playerID, seat string) (*Match
 	case <-m.over: // it ended meanwhile
 		return nil, &Refused{NoMatch}
 	default:
+	}
+	if m.kicked[playerID] { // meanwhile too
+		return nil, &Refused{Kicked}
 	}
 	m.players[playerID] = true
 	return m, nil
@@ -389,15 +441,19 @@ func (s *Slot) free(ctx context.Context) bool {
 
 // hello declares level 1; the agent may start after the game, so it is waited for.
 func (s *Slot) hello(ctx context.Context) (*agentapi.HelloReply, error) {
+	contract := beforeKicks
+	if s.o.Kicks {
+		contract = contractVersion
+	}
 	for {
-		resp, err := s.agent.HelloWithResponse(ctx, agentapi.Hello{Contract: contractVersion, Level: 1, Sdk: &s.o.SDK, Matches: &s.o.Matches})
+		resp, err := s.agent.HelloWithResponse(ctx, agentapi.Hello{Contract: contract, Level: 1, Sdk: &s.o.SDK, Matches: &s.o.Matches})
 		switch {
 		case err != nil:
 			return nil, err // ctx ended: an unreachable agent is retried below this call
 		case resp.JSON200 != nil:
 			return resp.JSON200, nil
 		case resp.StatusCode() == http.StatusConflict:
-			return nil, errors.New("slot: the agent does not take contract " + contractVersion)
+			return nil, errors.New("slot: the agent does not take contract " + contract)
 		case resp.StatusCode() < http.StatusInternalServerError:
 			return nil, fmt.Errorf("slot: hello: %s", resp.Status())
 		}
@@ -541,7 +597,8 @@ func (s *Slot) play(m *Match) {
 	})
 }
 
-// seats reads the seats given after the start until the match is over, and passes them on to a game that wants them. It
+// seats reads the seats given after the start until the match is over, and passes them on to a game that wants them, and
+// the players kicked from it. It
 // reads them for every game: FluxArena's build check expects it. An agent before contract 1.2 has none.
 func (s *Slot) seats(ctx context.Context, m *Match) {
 	h, _ := s.h.(SeatHandler)
@@ -565,6 +622,14 @@ func (s *Slot) seats(ctx context.Context, m *Match) {
 			continue
 		}
 		for _, x := range resp.JSON200.Seats {
+			if x.Kicked != nil && *x.Kicked {
+				reason := ""
+				if x.Reason != nil {
+					reason = *x.Reason
+				}
+				m.kick(x.Player.PlayerId, reason)
+				continue
+			}
 			if h != nil {
 				h.SeatGiven(m, x.Player, x.Rejoin)
 			}
