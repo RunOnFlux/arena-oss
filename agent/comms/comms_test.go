@@ -306,3 +306,32 @@ func TestRoom(t *testing.T) {
 		t.Errorf("a join after the end: %v", err)
 	}
 }
+
+// TestShare (arena plan P2.8 container lending T34): the rooms of one game container share its voices.
+func TestShare(t *testing.T) {
+	var s Share
+	a, b := &Room{}, &Room{}
+	now := time.Now()
+	hear := func(r *Room, n int, at time.Duration) bool {
+		return s.hear(talk{r, "0", n}, 2, time.Second, now.Add(at))
+	}
+	if !hear(a, 0, 0) || !hear(b, 0, 0) || !hear(a, 0, time.Millisecond) {
+		t.Fatal("two voices of two are not heard")
+	}
+	if hear(b, 1, 500*time.Millisecond) {
+		t.Error("a third is heard while two talk")
+	}
+	if !hear(b, 1, 1500*time.Millisecond) {
+		t.Error("a voice is not heard when the others are quiet")
+	}
+	if !hear(a, 1, 1600*time.Millisecond) || hear(b, 0, 1600*time.Millisecond) {
+		t.Error("the places are not two again")
+	}
+	s.leave(a)
+	if !hear(b, 0, 1600*time.Millisecond) {
+		t.Error("a room that closed keeps its place")
+	}
+	if !s.hear(talk{a, "1", 5}, 0, time.Second, now) {
+		t.Error("a voice is not heard with no limit")
+	}
+}

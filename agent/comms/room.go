@@ -54,6 +54,8 @@ var (
 
 // Room is one match's.
 type Room struct {
+	share  *Share     // with the container's other rooms; nil: none
+	most   func() int // who may talk at once in all of them, 0 for no limit
 	api    *webrtc.API
 	limits Limits
 	now    func() time.Time
@@ -240,6 +242,9 @@ func (r *Room) take(p *peer, channel string) (n int, fresh, ok bool) {
 	free := -1
 	for i := range vs {
 		if vs[i].player == p.id {
+			if !r.shares(channel, i, now) {
+				return 0, false, false
+			}
 			vs[i].heard = now
 			return i, false, true
 		}
@@ -247,11 +252,16 @@ func (r *Room) take(p *peer, channel string) (n int, fresh, ok bool) {
 			free = i
 		}
 	}
-	if free < 0 {
+	if free < 0 || !r.shares(channel, free, now) {
 		return 0, false, false
 	}
 	vs[free] = voice{p.id, now}
 	return free, true, true
+}
+
+// shares asks the rooms beside this one for a voice.
+func (r *Room) shares(channel string, n int, now time.Time) bool {
+	return r.share == nil || r.share.hear(talk{r, channel, n}, r.most(), r.limits.Quiet, now)
 }
 
 // frame is 20 ms of Opus in its 48 kHz clock: the step left between two speakers.
@@ -359,6 +369,9 @@ func (r *Room) Close() {
 	ps := r.peers
 	r.peers = map[string]*peer{}
 	r.mu.Unlock()
+	if r.share != nil {
+		r.share.leave(r)
+	}
 	for _, p := range ps {
 		if p.ends != nil {
 			p.ends.Stop()
@@ -389,6 +402,9 @@ func NewHost(port *Port, publicIP string) (*Host, error) {
 }
 
 // Room opens a match's.
-func (h *Host) Room(l Limits, m Modes) *Room {
-	return &Room{api: h.api, limits: l, modes: m, now: time.Now, peers: map[string]*peer{}, voices: map[string][]voice{}, sent: map[string]*window{}}
+func (h *Host) Room(l Limits, m Modes) *Room { return h.Shared(l, m, nil, nil) }
+
+// Shared opens a match's room, which shares what s has with its others: at most most() players talk at once in all of them.
+func (h *Host) Shared(l Limits, m Modes, s *Share, most func() int) *Room {
+	return &Room{share: s, most: most, api: h.api, limits: l, modes: m, now: time.Now, peers: map[string]*peer{}, voices: map[string][]voice{}, sent: map[string]*window{}}
 }
