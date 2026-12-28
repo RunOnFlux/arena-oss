@@ -3,7 +3,7 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## Unreleased
+## v0.16.0 (2026-12-28)
 
 One server whose game containers work for two different games (arena plan P2.8 container lending, stage 3).
 
@@ -27,6 +27,7 @@ game does what it did, but for what is said of level 0 and of empty matches belo
 - **Docs:** FluxArena runs the servers for all games and gives yours one when a match needs it, so a release starts none, and
   `list_servers` is often empty. `no_ready_server` now also means that a server may be on its way: ask again
   ([errors](docs/errors.md#queues-tickets-and-matches)).
+- **Web SDK:** its package says the release's version again; v0.15.0's still said 0.14.0. Its code has not changed.
 
 ## v0.15.0 (2026-12-27)
 
