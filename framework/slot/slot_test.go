@@ -384,3 +384,47 @@ func TestSlotShutdown(t *testing.T) {
 		t.Errorf("it took %s to stop without its agent", d)
 	}
 }
+
+// TestPathInAgentURL (arena plan P2.8 container lending D6): on a server shared with another game AGENT_URL ends in a path,
+// and every call goes below it.
+func TestPathInAgentURL(t *testing.T) {
+	const path = "/t/0123456789abcdef"
+	r := newRig(t, mockagent.Config{}, func(o *slot.Options) { o.AgentURL += path })
+	l, err := net.Listen("tcp", r.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.srv = &http.Server{Handler: http.StripPrefix(path, r.agent.Handler()), ReadHeaderTimeout: within} // 404 to any other path
+	go func() { _ = r.srv.Serve(l) }()
+	m := r.match("m1", time.Minute)
+	if err := r.join("m1", "ada"); err != nil {
+		t.Fatal(err)
+	}
+	r.wait("a heartbeat with ada", func(o mockagent.Observations) bool { return players(o, "m1", 1) })
+	m.Leave("ada", "")
+	m.End("", nil)
+	r.ended("m1", slot.Completed)
+}
+
+// TestEmptyEnd (arena plan P2.8 container lending D20): a match that the agent ended, with nobody in it, ends in the game too; one
+// with a player in it goes on, as after an agent that lost its matches.
+func TestEmptyEnd(t *testing.T) {
+	r := newRig(t, mockagent.Config{}, func(o *slot.Options) { o.Matches = 2 })
+	r.up()
+	r.match("m1", time.Minute)
+	busy := r.match("m2", time.Minute)
+	if err := r.join("m2", "ada"); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"m1", "m2"} {
+		if err := r.agent.Drop(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.ended("m1", slot.Empty)
+	select {
+	case <-busy.Done():
+		t.Error("a match with a player in it ended")
+	case <-time.After(200 * time.Millisecond):
+	}
+}

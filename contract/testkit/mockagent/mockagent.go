@@ -321,6 +321,18 @@ func (a *Agent) AddSeats(matchID string, players []agentapi.Player, rejoin bool)
 	return nil
 }
 
+// Drop ends the held match matchID as the agent does when nobody was in it for long: its seats answer 404 from now on.
+func (a *Agent) Drop(matchID string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.held[matchID] {
+		return fmt.Errorf("mockagent: match %s is not held", matchID)
+	}
+	delete(a.held, matchID)
+	a.wakeSeats()
+	return nil
+}
+
 // wakeSeats ends the waits of GET /v1/match/seats. a.mu is held.
 func (a *Agent) wakeSeats() {
 	close(a.seated)

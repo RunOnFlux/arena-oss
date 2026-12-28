@@ -48,6 +48,8 @@ const (
 	Completed   = "completed"
 	MaxDuration = "max_duration"
 	Shutdown    = "server_shutdown"
+	// Empty: nobody was in the match for as long as the platform allows, and it ended the match.
+	Empty = "empty"
 )
 
 // Why a join is refused, besides the agent's own reasons (docs/player-flow.md).
@@ -547,7 +549,14 @@ func (s *Slot) seats(ctx context.Context, m *Match) {
 	for ctx.Err() == nil {
 		resp, err := s.agent.GetSeatsWithResponse(ctx, &agentapi.GetSeatsParams{MatchId: m.MatchId, After: &after, Wait: &wait})
 		switch {
-		case err != nil || resp.StatusCode() == http.StatusNotFound:
+		case err != nil:
+			return
+		case resp.StatusCode() == http.StatusNotFound:
+			// The agent has ended the match. An agent that has lost it says the same, and one from before 1.2 knows no such call:
+			// players who are in it play on.
+			if e := resp.JSON404; e != nil && e.Error.Code == NoMatch && ctx.Err() == nil && len(m.Players()) == 0 {
+				m.End(Empty, nil)
+			}
 			return
 		case resp.StatusCode() == http.StatusNoContent:
 			continue

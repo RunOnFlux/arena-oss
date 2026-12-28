@@ -729,7 +729,7 @@ type ClientInterface interface {
 	// a new player joining it (late join), or a player who dropped given their seat again with a fresh seat token
 	// (`rejoin: true`), whom the game treats as the same player coming back, not a new one. `204` when none came
 	// before the wait ended; the game then calls again with the same `after`. `404` once the slot no longer holds the
-	// match. The players join with their seat tokens through `players/joined` as any other; the notice may arrive
+	// match: with nobody in it for minutes the agent ends a match itself (`empty`), and the game then drops it. The players join with their seat tokens through `players/joined` as any other; the notice may arrive
 	// just after the player connects. A game that holds several matches polls each.
 	//
 	// Corresponds with GET /match/seats (the `GetSeats` operationId).
@@ -1114,7 +1114,7 @@ func (c *Client) MatchEnded(ctx context.Context, body MatchEndedJSONRequestBody,
 // a new player joining it (late join), or a player who dropped given their seat again with a fresh seat token
 // (`rejoin: true`), whom the game treats as the same player coming back, not a new one. `204` when none came
 // before the wait ended; the game then calls again with the same `after`. `404` once the slot no longer holds the
-// match. The players join with their seat tokens through `players/joined` as any other; the notice may arrive
+// match: with nobody in it for minutes the agent ends a match itself (`empty`), and the game then drops it. The players join with their seat tokens through `players/joined` as any other; the notice may arrive
 // just after the player connects. A game that holds several matches polls each.
 //
 // Corresponds with GET /match/seats (the `GetSeats` operationId).
@@ -2086,7 +2086,7 @@ type ClientWithResponsesInterface interface {
 	// a new player joining it (late join), or a player who dropped given their seat again with a fresh seat token
 	// (`rejoin: true`), whom the game treats as the same player coming back, not a new one. `204` when none came
 	// before the wait ended; the game then calls again with the same `after`. `404` once the slot no longer holds the
-	// match. The players join with their seat tokens through `players/joined` as any other; the notice may arrive
+	// match: with nobody in it for minutes the agent ends a match itself (`empty`), and the game then drops it. The players join with their seat tokens through `players/joined` as any other; the notice may arrive
 	// just after the player connects. A game that holds several matches polls each.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -3077,7 +3077,7 @@ func (c *ClientWithResponses) MatchEndedWithResponse(ctx context.Context, body M
 // a new player joining it (late join), or a player who dropped given their seat again with a fresh seat token
 // (`rejoin: true`), whom the game treats as the same player coming back, not a new one. `204` when none came
 // before the wait ended; the game then calls again with the same `after`. `404` once the slot no longer holds the
-// match. The players join with their seat tokens through `players/joined` as any other; the notice may arrive
+// match: with nobody in it for minutes the agent ends a match itself (`empty`), and the game then drops it. The players join with their seat tokens through `players/joined` as any other; the notice may arrive
 // just after the player connects. A game that holds several matches polls each.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -5367,18 +5367,19 @@ var swaggerSpec = []string{
 	"bL/gOeIBMvwXK86SgtlcEe/vZxVul7Fm5pwpZEVW+WyOoX+wrvlUNCCtFrc0E0N5eBS/zykU6mHjhPQl",
 	"YQ9Fec+CExWLcpKKuWHTcrVydFsA3RBQJAgUtSyfUv2/ODie4QuHs0sdXEE6y/3dVconiTiHnI6ZS77h",
 	"GXHqDedv78vOvtQHJWfeBKzpsBhEEx9LSwuN4Wt8FEatTIsT44Q3bXxwYenSgiTwoukWW0rIyALg+4LW",
-	"QwmUbHuCPVqdhqQT1uQx46mveUtpRLQYkuF2knokJ/QQGnUaiks8imsMb0hr1Q1c6p/ROhg8/p5KZFRs",
-	"JYjxHLcvy6UIWHJT507A6CJUBj4YL+pLEHJBlrR+PZUjHxUOQknVElH2FGWm4SrKxDmNasTMh7tuGZsY",
-	"my1R9PExoeJRCQs0zf88mQrMN2P2TiLJQlJbOGj7Ylqc0jca0fp/wloTB3FOnIBKmN2tdIefMafCPbZy",
-	"OiRkZq24Z3usuE1Z9JgMjJCC6HMlnFQKEa4cHO5FwlM8DxfghT+egm//7ce/X1AiNtnw2BwRTNIh0U18",
-	"e/buIklwIw/JQp8bEOuR6SrEGd+DWGaxgLRE9stYXhtDjCWA8Hx7C3arYHqj6PX3M8LSay6zBthwK1py",
-	"xSXu/efwV6C63rlD84lLaZO1s/Jc3IS63od4eKjXNjokdY5kGl/BPpsnNc3IUwn6X9fm9lJjevRpPuOY",
-	"/v4QNi4Px/mVqpS/JLfSAPt5tS+FZsd7/Ymu9vdQGVt/xowkuTPBR7CJjWWmef6IMYMymDBlMVLhORsM",
-	"wyuoTAuOncuYgTS831uRPYsY0wrlLvWqm/UFpVslq311CwNCXQc9tz0PwQvlc2xDk/hCHMN9Z5jl1W+r",
-	"x/3ElDfSB1yTVa+zw/T1up+R64bqon7YMMhmlurjUHcXykCDY7hrj+PvX1DwU/97DJ/PmDwU/9ADFbbu",
-	"TRHC96mqkJ2PlW0ms8mvJLZ/sM390c0JZltLqxATJZLE3zau4Z/sVBLKrqPiwUluufTnbqjMfKgpxL+a",
-	"d/++n+GOixL/7EJB3KA0RVYTHkCJOaRsTAfzfeCDXX/iPHEkKTseMWyQN/R5cLxCT1G87faze13bdMtF",
-	"y7y0vwK5x0W2UtP6bmkLd3vFIIyQQ0YO5+Ek7w0g/P37+/87AA==",
+	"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",
+	"4VSf5L0B579/f/9/BwA=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

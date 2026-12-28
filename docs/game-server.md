@@ -19,11 +19,13 @@ Each server, a *slot*, is a Flux app with two containers, your game's and ours, 
 
 Your game gets one environment variable that matters: `AGENT_URL`, the agent's API (`http://fluxagent_<app>:7070`).
 
-Read it, and never write the address into your code. A build may ask for **two game containers per server** (its
+Read it, use it as it is, path and all, and never write the address into your code: on a server shared with another game it
+ends in a path that is your game's alone (`http://fluxagent_<app>:7071/t/3f…`), and the contract's calls go below it. A build may ask for **two game containers per server** (its
 *game containers per server*, if your plan allows it): `game` and `game2`, each with your image, its own CPU, memory, `/data`,
 public ports, `SLOT_SECRET` and `AGENT_URL` (`http://fluxagent_<app>:7071` for the second), and up to *matches per server*
 matches of its own. Your code does nothing for it. One container's crash ends its own matches alone, but the server moves,
 updates and stops as a whole; and a container that fills the disk outside `/data` takes the other down with it.
+The other container may also be another studio's: [A server shared with another game](#a-server-shared-with-another-game).
 
 **No variable names the data folder.** Your game's volume is mounted at **`/data`** (FluxArena's slot setting
 `spec.gameData`), and nothing in the environment says so: hard-code `/data`, or take it as a flag defaulting to `/data`
@@ -55,7 +57,8 @@ and a TCP protocol at once; the sample serves WebTransport on UDP 7001, and WebS
 
 The agent's API is HTTP/1.1 with JSON bodies at `AGENT_URL` + `/v1`, specified in
 [`contract/openapi/agent.yaml`](../contract/openapi/agent.yaml); [`contract/agentapi`](../contract/agentapi) is its Go
-client, and TypeScript and C# clients sit beside it. It has no authentication: only your app's network reaches it.
+client, and TypeScript and C# clients sit beside it. It asks for no credentials of yours: only your app's network reaches it,
+and on a shared server it answers your container alone, below the path in your `AGENT_URL`.
 
 A game picks a level. **Level 0** makes no calls at all: it listens on its ports, and the agent runs it by probing
 them and through files on the volume (below); after each match it exits and FluxOS starts it again. **Level 1** makes
@@ -119,6 +122,13 @@ on a team, or to keep a rejoining player's place), long-poll `GET /v1/match/seat
 `rejoin` is true for a player who held the seat already. `arena contract test` checks it as advice (item 11), by giving
 a seat during a match and watching for its read. The sample shows each late joiner and rejoin.
 
+**A match with nobody in it** is ended by the agent, after 5 minutes unless FluxArena has set another time, with the reason
+`empty`: nobody plays it and nobody is billed for it. Who is in it is what your game says: the `players` of its heartbeats,
+or, in a game that has never counted any, the seats checked at `players/joined` whose players it has not reported as left. So
+count your players, or report who leaves; a game that has done neither is left alone. `GET /v1/match/seats` answers `404` once
+the match is over: drop it then, and stop listing it, or its port stays taken and the agent asks your game to restart.
+[`framework/slot`](../framework/slot/slot.go) does this for you (`MatchEnded` with `slot.Empty`).
+
 The seat is the player's join token from its assignment ([player-flow.md](player-flow.md)). A player shows it to your
 game over your own protocol, however you like; your game passes it to `players/joined` and never checks it itself.
 The players' protocol is entirely yours: the contract only hears who joined, who left and when the match ended.
@@ -166,11 +176,32 @@ sandbox. What your code may rely on there is the launcher's process contract
 ([`launcher/README.md`](../launcher/README.md#what-your-server-finds-on-a-runtime-the-process-contract)). Two
 differences from an image of your own: your code is at `/data/.arena/code/<sha256>/` (read-only to it), and
 `/data/.arena/` and its folders stay root's, with only the files the agent writes given to your user; so your server
-speaks the agent API (level 1 or higher) and does not write `ready` or `ended`. A new version is fetched, checked and
+does not write `ready` or `ended`: it speaks the agent API (level 1 or higher), or, at level 0, it exits with code 0 when its
+match is over, which ends the match with the reason `exited`, and is started again for the next one. A level 0 server is
+Ready when each of its ports answers. `ARENA_PORTS` lists the ports your build declares. A new version is fetched, checked and
 started by the agent only between matches; until it runs, the slot takes no match.
 
 A server in another language than Go does the same calls: [`examples/dotnet-server`](../examples/dotnet-server) is a whole one in
 C#. What it must be to run, and how to pack it: [deploy.md](deploy.md#a-native-linux-server).
+
+## A server shared with another game
+
+FluxArena may give the two containers of a server to two games, also of two studios (servers on the runtime only; an image of
+your own has its server to itself). Your code changes nothing for it, if it keeps to this page. What is yours alone: your
+container with its processes and files, its share of CPU and memory, its volume, its secret, certificate and launcher key, its
+agent API, its logs, and its rooms for voice and text. A release, a restart or a crash of one game leaves the other's matches
+alone.
+
+What the two share, and what you do about it:
+
+- **The network between the containers.** The other game can connect to every port yours listens on, published or not. Trust
+  nobody by address: check a player's seat, and `Authorization: Bearer <slot secret>` on the control API. Do not open debug
+  or admin ports.
+- **TCP ports.** Listen on the ports of `ARENA_PORTS`, and for the control API (level 2) on `7071`, its default. Any other
+  TCP port is refused there (`EACCES`), as is port 0, which asks the system for one. The node's kernel must be 6.7 or later for it;
+  on an older one nothing is refused. UDP and connections out are not limited.
+- **The network's bandwidth, and the processor's caches and memory bandwidth.** A heavy neighbour can cost your game some of
+  them. The traffic of each container is counted.
 
 ## Test it on your machine
 
