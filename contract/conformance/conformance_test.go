@@ -122,7 +122,7 @@ func wantPass(t *testing.T, r *Report, level int) {
 	if !r.Passed() || r.Level != level {
 		t.Errorf("level %d, passed %v; want level %d with every check passed", r.Level, r.Passed(), level)
 	}
-	for _, c := range r.Checks { // the mock game follows the advice too (items 10 and 11, at level 1 and above)
+	for _, c := range r.Checks { // the mock game follows the advice too (items 10, 11 and 13, at level 1 and above)
 		if c.Advice && c.Status != Pass && c.Observed != notObserved { // the live harness cannot restart the agent
 			t.Errorf("advice, item %d %s: %s (%s)", c.Item, c.Name, c.Status, c.Detail)
 		}
@@ -228,7 +228,8 @@ var misbehaviours = map[string]struct {
 	"IgnoreMaxDuration":        {1, "IgnoreMaxDuration", "", []int{8}, nil},
 	"NonZeroExit":              {0, "NonZeroExit", "", []int{9}, nil},
 	"ExitOnAgentError":         {1, "ExitOnAgentError", "", nil, []int{10}},
-	"IgnoreSeats":              {1, "IgnoreSeats", "", nil, []int{11}},
+	"IgnoreSeats":              {1, "IgnoreSeats", "", nil, []int{11, 13}},
+	"IgnoreKicks":              {1, "IgnoreKicks", "", nil, []int{13}},
 }
 
 // notInThisSuite are the misbehaviours of items 6 and 7, and NoHello, which is a level 0 game, not a failure.

@@ -563,3 +563,44 @@ func TestMocksSeatsAfterStart(t *testing.T) {
 		})
 	}
 }
+
+// TestMocksKick (contract 1.6; arena plan P2.6 T17): a player kicked from a running match is refused by players/joined and in
+// AddSeats, and the mock game reads the kick, takes them out of its room and reports them left. With IgnoreKicks it keeps
+// them. The same kick again adds nothing.
+func TestMocksKick(t *testing.T) {
+	for _, ignore := range []bool{false, true} {
+		t.Run(map[bool]string{false: "removed", true: "ignored"}[ignore], func(t *testing.T) {
+			p := startFor(t, 1, mockgame.Misbehaviour{IgnoreKicks: ignore}, mockagent.Config{}, 2*time.Second)
+			p.waitFor(t, "hello and ready", func(o mockagent.Observations) bool { return o.Level == 1 && ready(o) })
+			if _, err := p.agent.Allocate(matchOf("m1", "p1", "p2")); err != nil {
+				t.Fatal(err)
+			}
+			p.waitRoom(t, "p1", "p2")
+			for range 2 {
+				if err := p.agent.Kick("m1", "p1", "cheating"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := p.agent.Kick("m9", "p1", ""); err == nil {
+				t.Error("a kick from a match the agent does not hold was taken")
+			}
+			if err := p.agent.AddSeats("m1", []agentapi.Player{{PlayerId: "p1", Seat: mockagent.Seat("m1", "p1")}}, true); err == nil {
+				t.Error("a kicked player was given their seat again")
+			}
+			p.waitFor(t, "the kick read", func(o mockagent.Observations) bool { return len(o.SeatReads) > 0 })
+			if s := p.agent.Observed().SeatReads[0].Body.Seats; len(s) != 1 || s[0].Player.PlayerId != "p1" || s[0].Kicked == nil || !*s[0].Kicked ||
+				s[0].Reason == nil || *s[0].Reason != "cheating" {
+				t.Errorf("the game read %+v", s)
+			}
+			if ignore {
+				time.Sleep(200 * time.Millisecond)
+				p.waitRoom(t, "p1", "p2")
+				return
+			}
+			p.waitRoom(t, "p2")
+			p.waitFor(t, "p1 reported left", func(o mockagent.Observations) bool {
+				return len(o.Lefts) == 1 && o.Lefts[0].Body.PlayerId == "p1" && *o.Lefts[0].Body.Reason == "kicked"
+			})
+		})
+	}
+}

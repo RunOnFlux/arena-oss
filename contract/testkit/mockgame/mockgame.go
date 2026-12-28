@@ -51,7 +51,8 @@ type Misbehaviour struct {
 	IgnoreMaxDuration     bool          // plays MatchDuration, past the match's maxDurationS [8]
 	NonZeroExit           bool          // a level 0 game exits with code 1 after its match [9]
 	ExitOnAgentError      bool          // gives up when a call or heartbeat does not reach the agent, as while it restarts [10, advice]
-	IgnoreSeats           bool          // never reads the seats given after a match starts (contract 1.2) [11, advice]
+	IgnoreSeats           bool          // never reads the seats given after a match starts (contract 1.2) [11, 13, advice]
+	IgnoreKicks           bool          // reads a kick among the seats and keeps the player (contract 1.6) [13, advice]
 	EndTogether           bool          // with Matches above 1: one match's end ends them all [12]
 	MixMatches            bool          // with Matches above 1: a match's end is reported under another's ID [12]
 	TakeOne               bool          // with Matches above 1: takes one match at a time all the same [12]
@@ -154,11 +155,22 @@ type room struct {
 	Paused  bool
 	done    chan struct{} // closed when the match ends
 	stop    chan struct{} // closed when another match's end ends this one (EndTogether)
-	// kicked are the players staff kicked from this match: a simulated join whose verdict comes after the kick does
-	// not bring them back.
+	// kicked are the players kicked from this match, by its seats or the control API: a simulated join whose verdict
+	// comes after the kick does not bring them back.
 	kicked map[string]bool
 	// Seats are the seats given after the match started, as GET /v1/match/seats told them (contract 1.2).
 	Seats []agentapi.SeatNotice
+}
+
+// kick takes the player out of the room for good, and reports whether they were in it.
+func (r *room) kick(player string) bool {
+	if r.kicked == nil {
+		r.kicked = map[string]bool{}
+	}
+	r.kicked[player] = true
+	n := len(r.Players)
+	r.Players = slices.DeleteFunc(r.Players, func(p string) bool { return p == player })
+	return len(r.Players) < n
 }
 
 // Game is a mock game server. Create it with New and run it with Run.
@@ -636,10 +648,32 @@ func (g *Game) readSeats(ctx context.Context, matchID string) {
 			continue // players join by connecting (players.go)
 		}
 		for _, n := range resp.JSON200.Seats {
+			if n.Kicked != nil && *n.Kicked {
+				g.remove(ctx, matchID, n.Player.PlayerId)
+				continue
+			}
 			if err := g.simulateJoin(ctx, matchID, n.Player); err != nil && ctx.Err() == nil {
 				g.cfg.Log.Warn("a late seat's join", "err", err)
 			}
 		}
+	}
+}
+
+// remove takes a player kicked from the match out of its room, and says so with players/left (contract 1.6).
+func (g *Game) remove(ctx context.Context, matchID, playerID string) {
+	if g.cfg.Misbehave.IgnoreKicks {
+		return
+	}
+	g.mu.Lock()
+	r := g.rooms[matchID]
+	was := r != nil && r.kick(playerID)
+	g.mu.Unlock()
+	if !was {
+		return
+	}
+	reason := "kicked"
+	if _, err := g.agent.PlayerLeftWithResponse(ctx, agentapi.PlayerLeft{MatchId: matchID, PlayerId: playerID, Reason: &reason}); err != nil && ctx.Err() == nil {
+		g.cfg.Log.Warn("a kicked player's leave", "err", err)
 	}
 }
 

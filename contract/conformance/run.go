@@ -34,7 +34,8 @@ const (
 	goodPlayer = "p_admitted"
 	badPlayer  = "p_badseat"
 	badSeat    = "not-a-seat-token"
-	// latePlayer is given a seat in the first match after it started (item 11, contract 1.2).
+	// latePlayer is given a seat in the first match after it started (item 11, contract 1.2), and then kicked from it (item
+	// 13, contract 1.6).
 	latePlayer = "p_late"
 )
 
@@ -367,6 +368,9 @@ func (s *session) level1(ctx context.Context, h agentapi.Hello) error {
 	if err := s.checkSeats(ctx, m1); err != nil {
 		return err
 	}
+	if err := s.checkKick(ctx, m1, h.Contract); err != nil {
+		return err
+	}
 
 	ended := func(id string) func(mockagent.Observations) bool {
 		return func(o mockagent.Observations) bool {
@@ -541,6 +545,72 @@ func (s *session) checkSeats(ctx context.Context, m agentapi.MatchContext) error
 	s.advise(11, "late seat", what, viaAgentAPI, Pass, "read %s's seat %s after it was given", latePlayer, round(at.Sub(given)))
 	return nil
 }
+
+// checkKick is item 13, contract 1.6's advice (agent.yaml, Kicked players): a kick in the running match reaches the game,
+// which reads it through GET /v1/match/seats within ConfirmWithin. Whether it then removes the player is seen only where
+// one was in the match, which the suite's late player is in a game that needs no client. A game from before 1.6 is told
+// nothing, and the kicked player is still refused, so no level depends on it.
+func (s *session) checkKick(ctx context.Context, m agentapi.MatchContext, contract string) error {
+	const item, name, what = 13, "kick", "the game reads that a player was kicked from its running match, and removes them"
+	_, minor, _ := strings.Cut(contract, ".")
+	if n, err := strconv.Atoi(minor); err != nil || n < kicksSince {
+		s.advise(item, name, what, viaAgentAPI, NotRun, "the game speaks contract %s, which knows no kicks: a kicked player who is connected stays until they leave", contract)
+		return nil
+	}
+	o, err := s.agent.Observed(ctx)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !slices.ContainsFunc(o.Readies, func(r mockagent.Timed[agentapi.Ready]) bool {
+		return r.Body.MatchId != nil && *r.Body.MatchId == m.MatchId
+	}):
+		s.advise(item, name, what, viaAgentAPI, NotRun, "%s was not confirmed", m.MatchId)
+		return nil
+	case !slices.ContainsFunc(o.SeatReads, func(r mockagent.Timed[mockagent.SeatRead]) bool { return r.Body.MatchID == m.MatchId }):
+		s.advise(item, name, what, viaAgentAPI, Fail, "the game did not read the match's seats (item 11), which kicks come with")
+		return nil
+	}
+	in := slices.ContainsFunc(o.Joins, func(j mockagent.Timed[mockagent.Join]) bool {
+		return j.Body.Request.MatchId == m.MatchId && j.Body.Request.PlayerId == latePlayer && j.Body.Verdict.Ok
+	})
+	kicked := time.Now()
+	if err := s.agent.Kick(ctx, m.MatchId, latePlayer, "conformance"); err != nil {
+		if strings.Contains(err.Error(), "404") {
+			s.advise(item, name, what, viaAgentAPI, NotRun, "the agent kicks nobody (before contract 1.6)")
+			return nil
+		}
+		s.advise(item, name, what, viaAgentAPI, NotRun, "%s", err) // the match is over, or never was
+		return nil
+	}
+	isKick := func(r mockagent.Timed[mockagent.SeatRead]) bool {
+		return r.Body.MatchID == m.MatchId && slices.ContainsFunc(r.Body.Seats, func(n agentapi.SeatNotice) bool {
+			return n.Player.PlayerId == latePlayer && n.Kicked != nil && *n.Kicked
+		})
+	}
+	left := func(l mockagent.Timed[agentapi.PlayerLeft]) bool {
+		return l.Body.MatchId == m.MatchId && l.Body.PlayerId == latePlayer
+	}
+	o, ok, err := s.waitFor(ctx, kicked.Add(s.o.ConfirmWithin), func(o mockagent.Observations) bool {
+		return slices.ContainsFunc(o.SeatReads, isKick) && (!in || slices.ContainsFunc(o.Lefts, left))
+	})
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(o.SeatReads, isKick)
+	switch {
+	case i < 0:
+		s.advise(item, name, what, viaAgentAPI, Fail, "the kick was not read within %s: a kicked player who is connected stays until they leave", s.o.ConfirmWithin)
+	case !ok:
+		s.advise(item, name, what, viaAgentAPI, Fail, "the kick was read, and players/left did not follow within %s: the player seems to be in the match still", s.o.ConfirmWithin)
+	default:
+		s.advise(item, name, what, viaAgentAPI, Pass, "read %s after it", round(o.SeatReads[i].At.Sub(kicked)))
+	}
+	return nil
+}
+
+// kicksSince is the minor version of contract 1 whose games read kicks among a match's seats.
+const kicksSince = 6
 
 // checkReset is item 8: after match/ended answered `reset` (the mock agent's answer), the game takes the next match
 // without exiting or saying hello again.

@@ -207,7 +207,7 @@ func TestQuick(t *testing.T) {
 		})
 	}
 	needPlay := []string{"SkipHeartbeats", "HeartbeatEvery", "IgnoreJoinVerdict", "IgnoreJoinVerdict/client", "NoReset", "IgnoreMaxDuration",
-		"NonZeroExit", "ExitOnAgentError", "IgnoreSeats"}
+		"NonZeroExit", "ExitOnAgentError", "IgnoreSeats", "IgnoreKicks"}
 	for name, c := range misbehaviours {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -119,6 +119,7 @@ type Agent struct {
 	held    map[string]bool
 	seats   map[string][]agentapi.SeatNotice
 	seated  chan struct{}
+	kicked  map[string]map[string]bool // the players kicked from each held match (contract 1.6)
 	drain   bool
 	restart bool
 	events  []time.Time
@@ -160,7 +161,7 @@ func New(cfg Config) (*Agent, error) {
 		cfg.Secret = hex.EncodeToString(b)
 	}
 	a := &Agent{cfg: cfg, changed: make(chan struct{}), offered: make(chan struct{}), held: map[string]bool{},
-		seats: map[string][]agentapi.SeatNotice{}, seated: make(chan struct{})}
+		seats: map[string][]agentapi.SeatNotice{}, seated: make(chan struct{}), kicked: map[string]map[string]bool{}}
 	if cfg.DataDir != "" {
 		if err := os.MkdirAll(a.arena(), 0o755); err != nil {
 			return nil, err
@@ -315,8 +316,39 @@ func (a *Agent) AddSeats(matchID string, players []agentapi.Player, rejoin bool)
 	}
 	at := time.Now().UTC()
 	for _, p := range players {
+		if a.kicked[matchID][p.PlayerId] {
+			return fmt.Errorf("mockagent: %s was kicked from match %s", p.PlayerId, matchID)
+		}
+	}
+	for _, p := range players {
 		a.seats[matchID] = append(a.seats[matchID], agentapi.SeatNotice{Player: p, Rejoin: rejoin, At: at})
 	}
+	a.wakeSeats()
+	return nil
+}
+
+// Kick takes playerID's seat in the held match matchID back (contract 1.6): players/joined refuses them from now on with
+// `kicked`, and the game reads the kick through GET /v1/match/seats. Kicking them again changes nothing. A game whose hello
+// declared an earlier contract is given the entry too: whoever tests such a game does not call this.
+func (a *Agent) Kick(matchID, playerID, reason string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.held[matchID] {
+		return fmt.Errorf("mockagent: match %s is not held", matchID)
+	}
+	if a.kicked[matchID][playerID] {
+		return nil
+	}
+	if a.kicked[matchID] == nil {
+		a.kicked[matchID] = map[string]bool{}
+	}
+	a.kicked[matchID][playerID] = true
+	yes := true
+	n := agentapi.SeatNotice{Player: agentapi.Player{PlayerId: playerID}, Kicked: &yes, At: time.Now().UTC()}
+	if reason != "" {
+		n.Reason = &reason
+	}
+	a.seats[matchID] = append(a.seats[matchID], n)
 	a.wakeSeats()
 	return nil
 }
@@ -526,6 +558,12 @@ func (s *server) Heartbeat(_ context.Context, req agentapi.HeartbeatRequestObjec
 func (s *server) PlayerJoined(_ context.Context, req agentapi.PlayerJoinedRequestObject) (agentapi.PlayerJoinedResponseObject, error) {
 	j := *req.Body
 	v := s.a.cfg.VerifySeat(j.MatchId, j.PlayerId, j.Seat)
+	s.a.mu.Lock()
+	if s.a.kicked[j.MatchId][j.PlayerId] {
+		reason := "kicked"
+		v = agentapi.JoinVerdict{Ok: false, Reason: &reason}
+	}
+	s.a.mu.Unlock()
 	s.a.note(func(o *Observations) { o.Joins = append(o.Joins, Timed[Join]{time.Now(), Join{j, v}}) })
 	return agentapi.PlayerJoined200JSONResponse(v), nil
 }
