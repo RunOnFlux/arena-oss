@@ -63,6 +63,12 @@ func code(t *testing.T) string {
 
 func start(t *testing.T, path string, args ...string) *game {
 	t.Helper()
+	return startOn(t, nil, path, args...)
+}
+
+// startOn is start for a game kept to those TCP ports.
+func startOn(t *testing.T, tcp []int, path string, args ...string) *game {
+	t.Helper()
 	writable, err := sandbox.PrepareVolume("/data", uid, gid)
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +78,7 @@ func start(t *testing.T, path string, args ...string) *game {
 		t.Fatal(err)
 	}
 	pid, rep, err := sandbox.Start(sandbox.Spec{UID: uid, GID: gid, Path: path, Args: append([]string{"server"}, args...),
-		Env: []string{"HOME=/data/home", "PATH=/usr/bin:/bin"}, Dir: "/data/home", Limits: limits, Writable: writable}, w, os.Stderr)
+		Env: []string{"HOME=/data/home", "PATH=/usr/bin:/bin"}, Dir: "/data/home", Limits: limits, Writable: writable, TCPPorts: tcp}, w, os.Stderr)
 	_ = w.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -161,6 +167,43 @@ func TestSandbox(t *testing.T) {
 		}
 		if w.Cwd != "/data/home" {
 			t.Errorf("cwd %s", w.Cwd)
+		}
+	})
+
+	// A game beside a neighbour of another tenancy listens on its own TCP ports alone (arena plan P2.8 container lending
+	// T36), and says so where the kernel cannot keep it to them.
+	t.Run("tcp-bind", func(t *testing.T) {
+		if !rootrun.Run(t, pkg, rootrun.Options{}) {
+			return
+		}
+		got := map[string]string{}
+		g := startOn(t, []int{7001, 7071}, code(t), "bind", "7001,7071,7002,0")
+		g.read(t, &got)
+		g.wait(t)
+		if g.rep.TCPConfined != (g.rep.Landlock >= 4) {
+			t.Errorf("Landlock %d and TCP confined %v", g.rep.Landlock, g.rep.TCPConfined)
+		}
+		for _, k := range []string{"tcp 7001", "go 7001", "tcp 7071", "go 7071", "udp"} {
+			if got[k] != "ok" {
+				t.Errorf("%s: %s, want ok", k, got[k])
+			}
+		}
+		if g.rep.TCPConfined {
+			for _, k := range []string{"tcp 7002", "tcp 0", "mptcp 7002", "mptcp 0", "go 7002", "go 0"} {
+				if got[k] == "ok" {
+					t.Errorf("%s: a port that is not the game's was bound", k)
+				}
+			}
+		} else {
+			t.Log("this kernel's Landlock does not confine TCP: only the report is tested")
+		}
+		// With no neighbour nothing is confined.
+		got = map[string]string{}
+		g = start(t, code(t), "bind", "7002")
+		g.read(t, &got)
+		g.wait(t)
+		if g.rep.TCPConfined || got["tcp 7002"] != "ok" || got["go 7002"] != "ok" {
+			t.Errorf("without ports to keep to: %+v %v", g.rep, got)
 		}
 	})
 

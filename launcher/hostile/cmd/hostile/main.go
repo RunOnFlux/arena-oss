@@ -20,6 +20,9 @@
 //	hostile zombies                leaves zombies and orphans, then sleeps
 //	hostile ignore-term            ignores SIGTERM and sleeps
 //	hostile sleep                  prints "ready" and sleeps; SIGTERM ends it with code 0
+//	hostile bind <port,...>        listens on each TCP port, by TCP and Multipath TCP, and on a UDP port
+//	hostile traffic <bytes>        sends that many bytes to the network's gateway
+//	hostile neighbour <json>       tries to reach the server's other container (neighbour.go)
 //	hostile exit <code>            exits at once with code
 //	hostile hold <seconds>         sleeps that long, then exits 0
 package main
@@ -85,6 +88,15 @@ func main() {
 		forever()
 	case "sleep":
 		sleepUntilTerm()
+	case "bind":
+		out(bind(arg))
+	case "traffic":
+		n, _ := strconv.Atoi(arg)
+		out(traffic(n))
+		forever()
+	case "neighbour":
+		neighbour(arg)
+		forever()
 	case "exit":
 		code, _ := strconv.Atoi(arg)
 		os.Exit(code)

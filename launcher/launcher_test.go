@@ -19,6 +19,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	launcherapi "github.com/runonflux/arena-oss/launcher/api"
 	"github.com/runonflux/arena-oss/launcher/internal/rootrun"
 	"github.com/runonflux/arena-oss/launcher/native"
 	"github.com/runonflux/arena-oss/launcher/native/nativetest"
@@ -234,6 +235,25 @@ func TestLauncher(t *testing.T) {
 		}
 		if p := procsOf(t, 210001); len(p) != 0 {
 			t.Errorf("left %v", p)
+		}
+	})
+
+	// What the container's interfaces carried is reported while nothing else changes (arena plan P2.8 container lending T36).
+	t.Run("traffic", func(t *testing.T) {
+		if !rootrun.Run(t, pkg, rootrun.Options{Network: "bridge"}) {
+			return
+		}
+		a := setup(t)
+		const bytes = 200_000
+		d := desired(1, "traffic", strconv.Itoa(bytes))
+		d.ReportEvery = launcherapi.Duration(100 * time.Millisecond)
+		a.desired <- d
+		a.waitReport(t, "the bytes sent", func(a Actual) bool { return running(a) && a.SentBytes >= bytes && a.SentBytes < 2*bytes })
+		// A new interval alone does not start the game again.
+		d.Generation, d.ReportEvery = 2, launcherapi.Duration(time.Second)
+		a.desired <- d
+		if r := a.waitReport(t, "the next generation", func(a Actual) bool { return a.Generation == 2 }); r.State != StateRunning || r.LastExit != nil {
+			t.Errorf("%+v", r)
 		}
 	})
 

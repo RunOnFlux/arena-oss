@@ -300,6 +300,22 @@ components:
           type: string
           description: Given to the game as `FLUX_APP_NAME`. Empty, the launcher's own `FLUX_APP_NAME`.
           maxLength: 128
+        tcpPorts:
+          type: array
+          description: |
+            The only TCP ports the game may listen on: set where the server's other container works for another game, which
+            this one's network reaches (arena plan P2.8 container lending T36). Without it, or on a kernel whose Landlock is
+            older than ABI 4, any. A launcher from before it confines nothing.
+          maxItems: 33
+          items:
+            type: integer
+            minimum: 1
+            maximum: 65535
+        reportEvery:
+          description: |
+            How often the launcher reports the traffic while nothing else changes. Without it, only changes are reported. A
+            new value alone does not start the game again.
+          $ref: "#/components/schemas/Duration"
         goMemLimit:
           type: string
           description: "`GOMEMLIMIT` for runtime go, unless `env` sets it (`1536MiB`)."
@@ -384,6 +400,19 @@ components:
           type: integer
           format: int64
           description: Memory the container uses now, from its cgroup, when readable.
+        tcpConfined:
+          type: boolean
+          description: The game may listen on no TCP port but `tcpPorts`.
+        sentBytes:
+          type: integer
+          format: int64
+          description: What the container's network interfaces sent since it was made, but for loopback.
+          minimum: 0
+        receivedBytes:
+          type: integer
+          format: int64
+          description: What they received.
+          minimum: 0
     LogLine:
       type: object
       description: One line of the game's output, or one of the launcher's events.

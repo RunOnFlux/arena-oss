@@ -53,21 +53,37 @@ type rulesetAttr struct {
 	fs, net, scoped uint64
 }
 
-// landlock confines this thread, and the program it executes, and returns the ABI version in force (0: none).
-func landlock(writable []string) (int, error) {
+// netPortAttr is struct landlock_net_port_attr.
+type netPortAttr struct {
+	access, port uint64
+}
+
+// llNet is the first ABI version that confines TCP by port, and llRuleNetPort its kind of rule (LANDLOCK_RULE_NET_PORT).
+const (
+	llNet         = 4
+	llRuleNetPort = 2
+)
+
+// landlock confines this thread, and the program it executes, and returns the ABI version in force (0: none), and whether
+// it may bind no TCP port but tcpPorts. With no tcpPorts it may bind any.
+func landlock(writable []string, tcpPorts []int) (int, bool, error) {
 	v, _, e := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, unix.LANDLOCK_CREATE_RULESET_VERSION)
 	if e != 0 {
 		if errors.Is(e, unix.ENOSYS) || errors.Is(e, unix.EOPNOTSUPP) || errors.Is(e, unix.EPERM) {
-			return 0, nil // the kernel has none, it is turned off, or Docker's filter refuses it
+			return 0, false, nil // the kernel has none, it is turned off, or Docker's filter refuses it
 		}
-		return 0, fmt.Errorf("version: %w", e)
+		return 0, false, fmt.Errorf("version: %w", e)
 	}
 	abi := int(v) //nolint:gosec // a small version number
 	h := handled(abi)
 	attr := rulesetAttr{fs: h}
+	tcp := len(tcpPorts) > 0 && abi >= llNet
+	if tcp {
+		attr.net = unix.LANDLOCK_ACCESS_NET_BIND_TCP
+	}
 	fd, _, e := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), unsafe.Sizeof(attr), 0)
 	if e != 0 {
-		return abi, fmt.Errorf("create: %w", e)
+		return abi, false, fmt.Errorf("create: %w", e)
 	}
 	defer func() { _ = unix.Close(int(fd)) }() //nolint:gosec // a file descriptor
 	rules := map[string]uint64{"/": llRead, "/dev": llDev}
@@ -77,17 +93,29 @@ func landlock(writable []string) (int, error) {
 	for p, access := range rules {
 		pfd, err := unix.Open(p, unix.O_PATH|unix.O_CLOEXEC, 0)
 		if err != nil {
-			return abi, fmt.Errorf("open %s: %w", p, err)
+			return abi, false, fmt.Errorf("open %s: %w", p, err)
 		}
 		rule := unix.LandlockPathBeneathAttr{Allowed_access: access & h, Parent_fd: int32(pfd)} //nolint:gosec // a file descriptor
 		_, _, e := unix.Syscall6(unix.SYS_LANDLOCK_ADD_RULE, fd, unix.LANDLOCK_RULE_PATH_BENEATH, uintptr(unsafe.Pointer(&rule)), 0, 0, 0)
 		_ = unix.Close(pfd)
 		if e != 0 {
-			return abi, fmt.Errorf("rule for %s: %w", p, e)
+			return abi, false, fmt.Errorf("rule for %s: %w", p, e)
+		}
+	}
+	for _, p := range tcpPorts {
+		if !tcp {
+			break
+		}
+		if p < 1 { // 0 would allow a port the kernel chooses
+			return abi, false, fmt.Errorf("TCP port %d", p)
+		}
+		rule := netPortAttr{access: unix.LANDLOCK_ACCESS_NET_BIND_TCP, port: uint64(p)}
+		if _, _, e := unix.Syscall6(unix.SYS_LANDLOCK_ADD_RULE, fd, llRuleNetPort, uintptr(unsafe.Pointer(&rule)), 0, 0, 0); e != 0 {
+			return abi, false, fmt.Errorf("rule for TCP port %d: %w", p, e)
 		}
 	}
 	if _, _, e := unix.Syscall(unix.SYS_LANDLOCK_RESTRICT_SELF, fd, 0, 0); e != 0 {
-		return abi, fmt.Errorf("restrict: %w", e)
+		return abi, false, fmt.Errorf("restrict: %w", e)
 	}
-	return abi, nil
+	return abi, tcp, nil
 }

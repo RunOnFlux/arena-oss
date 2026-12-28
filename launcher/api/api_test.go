@@ -81,13 +81,17 @@ func TestSpecMatchesTypes(t *testing.T) {
 	if err := spec(t, "Desired").Validate(asJSON(t, d)); err != nil {
 		t.Errorf("Desired: %v", err)
 	}
+	d.TCPPorts, d.ReportEvery = []int{7001, 7071}, Duration(5*time.Second)
+	if err := spec(t, "Desired").Validate(asJSON(t, d)); err != nil {
+		t.Errorf("Desired beside a neighbour: %v", err)
+	}
 	stop := Desired{Generation: 8, Action: ActionStop, Settings: d.Settings}
 	if err := spec(t, "Desired").Validate(asJSON(t, stop)); err != nil {
 		t.Errorf("a stop: %v", err)
 	}
 	a := Actual{Generation: 7, State: StateFailed, Version: d.Version, Restarts: 4, Reason: ReasonCrashLoop,
 		LastExit: &Exit{Code: -1, Signal: "SIGKILL", OOM: true, At: time.Now()}, Landlock: 4, DroppedLines: 3,
-		CPUSeconds: 1.5, MemoryBytes: 1 << 20}
+		CPUSeconds: 1.5, MemoryBytes: 1 << 20, TCPConfined: true, SentBytes: 5, ReceivedBytes: 6}
 	if err := spec(t, "Actual").Validate(asJSON(t, a)); err != nil {
 		t.Errorf("Actual: %v", err)
 	}
@@ -102,7 +106,7 @@ func TestSpecMatchesTypes(t *testing.T) {
 	}
 	// Settings travel as Go durations and come back the same.
 	var back Desired
-	if err := json.Unmarshal(must(json.Marshal(d)), &back); err != nil || back.Settings != d.Settings {
+	if err := json.Unmarshal(must(json.Marshal(d)), &back); err != nil || back.Settings != d.Settings || back.ReportEvery != d.ReportEvery {
 		t.Errorf("round trip: %+v, %v", back.Settings, err)
 	}
 }

@@ -40,8 +40,8 @@ Arena plan P2.8 D10, D28. This is what code built with `arena build` may rely on
   variable may not start with `ARENA_`, `AGENT_`, `FLUX_`, `SLOT_`, `LAUNCHER_` or `LD_`, nor replace `HOME`,
   `TMPDIR`, `PATH`, `GAME_LOG_DIR` or `GAME_DUMP_DIR`.
 - It reads the slot secret and certificate from `/data/.arena/` as any game does: on a runtime those files are its
-  user's and the folders root's, so it speaks the agent API (contract level 1 or higher, arena plan P2.8 Q16) and
-  never writes `.arena/ready` or `.arena/ended`.
+  user's and the folders root's, so it never writes `.arena/ready` or `.arena/ended`: it speaks the agent API (contract
+  level 1 or higher, arena plan P2.8 Q16) or, at level 0, exits when its match is over.
 - Without a valid `LAUNCHER_KEY` and `AGENT_URL` the launcher runs no code: it logs why and waits to be stopped.
 - Stopping: SIGTERM to its process group, then SIGKILL to every process of its user after the grace. Exit code 0:
   started again at once (exit and restart). Any other exit: started again after a backoff that doubles; too many
@@ -90,6 +90,20 @@ same for native servers as for Go ones**: nothing was let through for them.
 
 `ARENA_GODOT=1` lets the test download Godot's editor and Linux template, about 100 MB; without them its Godot row is skipped.
 
+## Beside another game
+
+A server's containers may work for different games, whose network they share. Then the agent names the TCP ports the game may
+listen on (`tcpPorts`: the build's and the control API's) and, where the node's Landlock confines TCP (ABI 4, Linux 6.7), the
+launcher keeps the game to them and reports `tcpConfined`. The call filter then also refuses the streams Landlock does not see:
+Multipath TCP, SCTP and SMC. What it does not stop:
+
+- UDP ports, and connections to the other container: today's kernels cannot confine them by port.
+- A TCP socket that listens without having been bound: the kernel gives it a port of its choice and Landlock is not asked.
+- Everything of this on a kernel without Landlock's ABI 4. The launcher says so in its log, and the agent in its announcements.
+
+The launcher also counts what its container sent and received (`sentBytes`, `receivedBytes`, from `/proc/net/dev`, without
+loopback) and reports it every `reportEvery`.
+
 ## The dev launcher
 
 Built with the tag `devlauncher` (`go build -tags devlauncher ./launcher/cmd/launcher`), the launcher runs code with
@@ -114,7 +128,7 @@ Docker. The threats are arena plan P2.8's.
 | TM16 exhaustion: processes, memory, files, disk, logs | `TestSandbox/limits`, `/fork-bomb`, `/oom-kills-game-not-launcher`; `TestLauncher/log-flood`, `/kills-every-descendant`; `TestEscape/TM16` |
 | TM17 the game reads credentials it should not have | `TestSandbox/cannot-read-launcher-env`; `TestLauncher/env-scrubbed`; `TestEscape/TM17` |
 | TM26 the launcher attacked through what it reads | `TestDesiredValidate`, `FuzzDesiredState`, `TestLauncher/bad-state`, `/bad-entry`; `TestEscape/TM26` |
-| TM18–TM20, TM23 (shared servers) | Not built: shared pools stay off (arena plan P2.8 Q2) |
+| TM18–TM20, TM23 a game attacks the one in the server's other container | `TestEscape/neighbour/api`, `/volume`, `/secret`, `/signal`: the hostile game knows everything of the other but its keys, on a real agent with two launchers; `TestSandbox/tcp-bind`, `TestFilterTCPOnly`; in the agent, `TestAgentAPI`, `TestTwoTenants` |
 
 The process's life (arena plan P2.8 L1–L10): `TestLauncher/start-stop`, `/exit0-restarts`, `/crash-backoff`,
 `/crash-loop-reported`, `/zombies-reaped`, `/keeps-running-without-agent`.

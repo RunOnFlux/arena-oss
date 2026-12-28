@@ -54,6 +54,7 @@ type Launcher struct {
 	reports chan Actual
 	logs    atomic.Pointer[chan LogLine]
 	dropped atomic.Uint64
+	every   atomic.Int64 // Desired.ReportEvery
 
 	// The control loop's own state.
 	desired   Desired
@@ -136,12 +137,13 @@ func sleep(ctx context.Context, d time.Duration) {
 }
 
 // reporter sends the newest actual state, again until the agent takes it, and again when more log lines were
-// dropped since it last did.
+// dropped since it last did, or when there was traffic, every Desired.ReportEvery.
 func (l *Launcher) reporter(ctx context.Context) {
 	tick := time.NewTicker(Retry)
 	defer tick.Stop()
 	var last Actual
 	sent, have := true, false
+	var at time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -152,8 +154,15 @@ func (l *Launcher) reporter(ctx context.Context) {
 			if have && last.DroppedLines != l.dropped.Load() {
 				sent = false
 			}
+			if every := time.Duration(l.every.Load()); have && every > 0 && time.Since(at) >= every {
+				if s, r := traffic(); s != last.SentBytes || r != last.ReceivedBytes {
+					sent = false
+				}
+			}
 		}
 		if !sent {
+			at = time.Now()
+			last.SentBytes, last.ReceivedBytes = traffic()
 			last.DroppedLines = l.dropped.Load()
 			sent = l.agent.Report(ctx, last) == nil
 		}
@@ -186,6 +195,7 @@ func (l *Launcher) apply(d Desired) {
 		l.logs.Store(&ch)
 		go l.sender(ch)
 	}
+	l.every.Store(int64(d.ReportEvery))
 	if l.have && sameRun(l.desired, d) && (l.pid != 0 || l.restartAt != nil) {
 		l.desired, l.actual.Generation = d, d.Generation
 		l.report()
@@ -255,7 +265,7 @@ func (l *Launcher) start() {
 		return
 	}
 	spec := sandbox.Spec{UID: d.UID, GID: d.GID, Path: entry, Args: append([]string{entry}, d.Args...),
-		Env: l.env(d), Dir: filepath.Join(l.dataDir, "home"), Limits: sandbox.Limits(s.Limits), Writable: writable}
+		Env: l.env(d), Dir: filepath.Join(l.dataDir, "home"), Limits: sandbox.Limits(s.Limits), Writable: writable, TCPPorts: d.TCPPorts}
 	var rep sandbox.Report
 	pid, exited, err := startWatched(func() (int, error) {
 		p, r, err := boxStart(spec, outW, errW)
@@ -278,11 +288,15 @@ func (l *Launcher) start() {
 	}
 	l.started = true
 	l.actual.State, l.actual.PID, l.actual.Version, l.actual.Landlock = StateRunning, pid, d.Version, rep.Landlock
+	l.actual.TCPConfined = rep.TCPConfined
 	l.actual.Reason, l.actual.Detail = "", ""
 	if devLauncher {
 		l.event("started version %s with no sandbox (devlauncher)", d.Version)
 	} else {
 		l.event("started version %s as user %d (Landlock %d, %d call filters)", d.Version, d.UID, rep.Landlock, rep.SeccompFilters)
+		if len(d.TCPPorts) > 0 && !rep.TCPConfined {
+			l.event("the node's kernel cannot keep the game to its TCP ports %v", d.TCPPorts)
+		}
 	}
 	l.report()
 }

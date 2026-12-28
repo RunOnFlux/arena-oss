@@ -34,6 +34,10 @@ type Spec struct {
 	// Writable are the folders the game may write beneath when Landlock confines it (D11 (5), (7)). Everything else
 	// is readable and executable as the files' own modes allow, and /dev's existing devices writable.
 	Writable []string `json:"writable"`
+	// TCPPorts, when any, are the only TCP ports the game may listen on: beside a neighbour of another tenancy, which its
+	// network reaches (arena plan P2.8 container lending T36). Landlock confines them from ABI 4; on an older kernel the
+	// game runs without, and the report says so.
+	TCPPorts []int `json:"tcpPorts,omitempty"`
 }
 
 // Limits are the resource limits of D11 (4).
@@ -50,6 +54,8 @@ type Report struct {
 	Landlock int `json:"landlock"`
 	// SeccompFilters is the number of system-call filters on the game: Docker's and ours.
 	SeccompFilters int `json:"seccompFilters"`
+	// TCPConfined: the game may bind no TCP port but Spec.TCPPorts.
+	TCPConfined bool `json:"tcpConfined,omitempty"`
 }
 
 // OOMScoreAdj is the game's out-of-memory score: the kernel kills it before the launcher (D11 (6)).
@@ -233,7 +239,7 @@ func stage2() {
 		fail("no_new_privs", err)
 	}
 	// (7) Landlock where the kernel has it.
-	abi, err := landlock(spec.Writable)
+	abi, tcp, err := landlock(spec.Writable, spec.TCPPorts)
 	if err != nil {
 		fail("landlock", err)
 	}
@@ -241,7 +247,7 @@ func stage2() {
 		fail("working directory", err)
 	}
 	// (3) The call filter, last, so nothing above meets it.
-	prog := Program()
+	prog := Program(len(spec.TCPPorts) > 0)
 	fprog := unix.SockFprog{Len: uint16(len(prog)), Filter: &prog[0]} //nolint:gosec // under 65,536 instructions
 	if err := unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&fprog)), 0, 0); err != nil {
 		fail("system-call filter", err)
@@ -254,7 +260,7 @@ func stage2() {
 	if err := verify(spec, before, after); err != nil {
 		fail("verify", err)
 	}
-	rep, _ := json.Marshal(map[string]Report{"report": {Landlock: abi, SeccompFilters: after.seccompFilters}})
+	rep, _ := json.Marshal(map[string]Report{"report": {Landlock: abi, SeccompFilters: after.seccompFilters, TCPConfined: tcp}})
 	if _, err := repF.Write(append(rep, '\n')); err != nil {
 		fail("report", err)
 	}

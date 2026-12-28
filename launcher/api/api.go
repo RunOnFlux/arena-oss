@@ -119,6 +119,19 @@ func (s *Settings) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// Duration is a Go duration string on the wire.
+type Duration time.Duration
+
+// MarshalText writes it as Go does.
+func (d Duration) MarshalText() ([]byte, error) { return []byte(time.Duration(d).String()), nil }
+
+// UnmarshalText reads it.
+func (d *Duration) UnmarshalText(b []byte) error {
+	v, err := time.ParseDuration(string(b))
+	*d = Duration(v)
+	return err
+}
+
 // Desired is the state the agent wants (D12): a generation, the tenancy, the code and how to start it.
 type Desired struct {
 	Generation uint64 `json:"generation"`
@@ -140,6 +153,12 @@ type Desired struct {
 	// AgentURL and AppName are given to the game as AGENT_URL and FLUX_APP_NAME; empty, the launcher's own.
 	AgentURL string `json:"agentUrl,omitempty"`
 	AppName  string `json:"appName,omitempty"`
+	// TCPPorts, when any, are the only TCP ports the game may listen on (arena plan P2.8 container lending T36): the agent
+	// names them where the server's other container works for another game, which this one's network reaches. A launcher
+	// from before it confines nothing.
+	TCPPorts []int `json:"tcpPorts,omitempty"`
+	// ReportEvery is how often the launcher reports though nothing but the traffic changed; 0: only changes.
+	ReportEvery Duration `json:"reportEvery,omitempty"`
 	// GoMemLimit and GoMaxProcs come from the slot's size, for runtime go, unless the build sets them (D10).
 	GoMemLimit string   `json:"goMemLimit,omitempty"`
 	GoMaxProcs int      `json:"goMaxProcs,omitempty"`
@@ -196,6 +215,11 @@ type Actual struct {
 	// CPUSeconds and MemoryBytes are the container's, from its cgroup, when readable.
 	CPUSeconds  float64 `json:"cpuSeconds,omitempty"`
 	MemoryBytes int64   `json:"memoryBytes,omitempty"`
+	// TCPConfined: the game may listen on no TCP port but Desired.TCPPorts, as the node's Landlock is of ABI 4 or later.
+	TCPConfined bool `json:"tcpConfined,omitempty"`
+	// SentBytes and ReceivedBytes are what the container's network interfaces carried since it was made, but for loopback.
+	SentBytes     uint64 `json:"sentBytes,omitempty"`
+	ReceivedBytes uint64 `json:"receivedBytes,omitempty"`
 }
 
 // The sources of log lines (D19).
@@ -330,10 +354,16 @@ func (d *Desired) Validate() error {
 	if len(d.Ports) < 1 || len(d.Ports) > maxPorts {
 		return bad("%d ports", len(d.Ports))
 	}
-	for _, p := range d.Ports {
+	if len(d.TCPPorts) > maxPorts+1 { // the game's and its control API's
+		return bad("%d TCP ports", len(d.TCPPorts))
+	}
+	for _, p := range slices.Concat(d.Ports, d.TCPPorts) {
 		if p < 1 || p > 65535 {
 			return bad("port %d", p)
 		}
+	}
+	if d.ReportEvery < 0 {
+		return bad("reports every %s", time.Duration(d.ReportEvery))
 	}
 	if len(d.AgentURL) > maxURLBytes || !strings.HasPrefix(d.AgentURL, "http") || strings.ContainsAny(d.AgentURL, "\x00\n\r") {
 		return bad("agent URL %q", truncate(d.AgentURL))

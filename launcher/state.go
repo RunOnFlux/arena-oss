@@ -57,5 +57,6 @@ var ReservedPrefixes = launcherapi.ReservedPrefixes
 // and sent its state again, P2.8 L9) leaves the game running.
 func sameRun(a, b Desired) bool {
 	a.Generation, b.Generation = 0, 0
+	a.ReportEvery, b.ReportEvery = 0, 0 // nothing of the game's
 	return a.Action == ActionRun && b.Action == ActionRun && fmt.Sprint(a) == fmt.Sprint(b)
 }

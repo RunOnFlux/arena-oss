@@ -43,6 +43,8 @@ const (
 type Options struct {
 	// Docker are more `docker run` options (a memory limit, another user, a dropped capability).
 	Docker []string
+	// Network is the container's Docker network; "" for none.
+	Network string
 	// Timeout bounds the test in the container.
 	Timeout time.Duration
 	// Expect, when set, is matched against the output instead of requiring a pass: for tests whose point is
@@ -76,7 +78,11 @@ func Run(t *testing.T, pkg string, o Options) bool {
 	if timeout == 0 {
 		timeout = 2 * time.Minute
 	}
-	args := []string{"run", "--rm", "--name", name, "--network", "none",
+	network := o.Network
+	if network == "" {
+		network = "none"
+	}
+	args := []string{"run", "--rm", "--name", name, "--network", network,
 		"--tmpfs", "/data:rw,exec,suid,mode=0777,size=128m",
 		"--memory", "512m", "--memory-swap", "512m", "--pids-limit", "4096", "--cpus", "2",
 		"-e", insideEnv + "=1", "-e", "LAUNCHER_KEY=" + LauncherKey}
@@ -102,6 +108,33 @@ func Run(t *testing.T, pkg string, o Options) bool {
 		t.Fatalf("the test did not run in its container")
 	}
 	return false
+}
+
+// Image builds the image of a test's package, for a test that starts several containers of it.
+func Image(t *testing.T, pkg string) string {
+	t.Helper()
+	return build(t, pkg)
+}
+
+// Name is a name for a container, network or volume of these tests.
+func Name() string { return "launcher-rootrun-" + random() }
+
+// Docker runs a docker command and returns what it printed.
+func Docker(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("docker", args...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("docker %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// Remove is Docker for cleaning up: what is not there any more is no failure of the test.
+func Remove(t *testing.T, args ...string) {
+	t.Helper()
+	if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
+		t.Logf("docker %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
 }
 
 // pattern is -test.run's expression for exactly this test.

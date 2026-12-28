@@ -95,12 +95,16 @@ const (
 	offNr     = 0
 	offArch   = 4
 	offArg0   = 16 // the low 32 bits of args[0] on a little-endian machine
+	offArg1   = 24
+	offArg2   = 32
 	x32Bit    = 0x40000000
 	bpfLdAbsW = unix.BPF_LD | unix.BPF_W | unix.BPF_ABS
 	bpfJeqK   = unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K
 	bpfJgeK   = unix.BPF_JMP | unix.BPF_JGE | unix.BPF_K
 	bpfJsetK  = unix.BPF_JMP | unix.BPF_JSET | unix.BPF_K
 	bpfRetK   = unix.BPF_RET | unix.BPF_K
+	bpfAndK   = unix.BPF_ALU | unix.BPF_AND | unix.BPF_K
+	sockType  = 0xf // the type in socket's second argument, beside its flags
 )
 
 func stmt(code uint16, k uint32) unix.SockFilter { return unix.SockFilter{Code: code, K: k} }
@@ -111,8 +115,30 @@ func retErrno(e unix.Errno) unix.SockFilter {
 	return stmt(bpfRetK, unix.SECCOMP_RET_ERRNO|(uint32(e)&unix.SECCOMP_RET_DATA))
 }
 
-// Program is the filter as classic BPF for x86_64: another architecture is killed, x32 calls answer ENOSYS.
-func Program() []unix.SockFilter {
+// inetTypes and inetProtocols are the IPv4 and IPv6 sockets a game may open whose TCP ports are confined (Spec.TCPPorts):
+// TCP, UDP and ping. Landlock confines plain TCP alone, so a stream of any other protocol (Multipath TCP, SCTP, SMC) would
+// be a way to listen past it. Go's net falls back to TCP when it is refused Multipath TCP.
+var (
+	inetTypes     = []uint32{unix.SOCK_STREAM, unix.SOCK_DGRAM}
+	inetProtocols = []uint32{0, unix.IPPROTO_TCP, unix.IPPROTO_UDP, unix.IPPROTO_ICMP, unix.IPPROTO_ICMPV6}
+)
+
+// inetBlock allows a socket of inetTypes and inetProtocols, whatever its family, and refuses the rest.
+func inetBlock() []unix.SockFilter {
+	p := []unix.SockFilter{stmt(bpfLdAbsW, offArg1), stmt(bpfAndK, sockType)}
+	for i, t := range inetTypes {
+		p = append(p, jump(bpfJeqK, t, uint8(len(inetTypes)-i), 0)) //nolint:gosec // two
+	}
+	p = append(p, retErrno(unix.ESOCKTNOSUPPORT), stmt(bpfLdAbsW, offArg2))
+	for _, n := range inetProtocols {
+		p = append(p, jump(bpfJeqK, n, 0, 1), stmt(bpfRetK, unix.SECCOMP_RET_ALLOW))
+	}
+	return append(p, retErrno(unix.EPROTONOSUPPORT))
+}
+
+// Program is the filter as classic BPF for x86_64: another architecture is killed, x32 calls answer ENOSYS. With tcpOnly
+// the only streams of IPv4 and IPv6 are TCP's (inetBlock).
+func Program(tcpOnly bool) []unix.SockFilter {
 	p := []unix.SockFilter{
 		stmt(bpfLdAbsW, offArch),
 		jump(bpfJeqK, unix.AUDIT_ARCH_X86_64, 1, 0),
@@ -126,10 +152,23 @@ func Program() []unix.SockFilter {
 	}
 	// socket and socketpair: the family, in args[0].
 	families := []unix.SockFilter{stmt(bpfLdAbsW, offArg0)}
+	if tcpOnly { // Unix is allowed as it is; IPv4 and IPv6 go to the block after this one
+		b := inetBlock()
+		families = append(families, jump(bpfJeqK, unix.AF_UNIX, 0, 1), stmt(bpfRetK, unix.SECCOMP_RET_ALLOW),
+			jump(bpfJeqK, unix.AF_INET, 1, 0), jump(bpfJeqK, unix.AF_INET6, 0, uint8(len(b)))) //nolint:gosec // a few instructions
+		families = append(families, b...)
+		families = append(families, retErrno(unix.EAFNOSUPPORT))
+		return program(p, families)
+	}
 	for _, f := range AllowedFamilies {
 		families = append(families, jump(bpfJeqK, f, 0, 1), stmt(bpfRetK, unix.SECCOMP_RET_ALLOW))
 	}
 	families = append(families, retErrno(unix.EAFNOSUPPORT))
+	return program(p, families)
+}
+
+// program is p, then the socket block, then clone's.
+func program(p, families []unix.SockFilter) []unix.SockFilter {
 	// clone: the flags, in args[0].
 	clone := []unix.SockFilter{
 		stmt(bpfLdAbsW, offArg0),
