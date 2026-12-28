@@ -28,6 +28,7 @@ uses the Web SDK, and the test client the Go SDK. Read it as a reference for you
 | Move the dots and send the field 20 times a second | none | `step` |
 | Report a player who hung up or went silent for 10 s | `POST /v1/players/left` | `session`, `leave` |
 | Tell the players of a late joiner or a rejoin (contract 1.2), and give a rejoining player their dot back | `GET /v1/match/seats` | `SeatGiven`, `join` |
+| Remove a kicked player: tell them, hang up, take their dot (contract 1.6) | `GET /v1/match/seats` | `PlayerKicked` |
 | End the match when everyone left, or by `maxDurationS` after `allocatedAt` | `POST /v1/match/ended` | `leave`; `framework/slot` for the longest time; the room's `Ended` |
 | Take the next match in memory (`reset`), or exit with code 0 (`exit`, `restart`) | the reply to `match/ended` | `framework/slot` |
 
@@ -66,6 +67,7 @@ game, only that the game asks the agent about each player's seat.
 | player | `{"type":"ping","t":1234.5}` | Any value of the player's clock; also keeps the player in the match (silent for 10 s has left) |
 | game | `{"type":"pong","t":1234.5}` | The same `t`: now minus `t` is the round trip |
 | game | `{"type":"seat","matchId":"m1","playerId":"p2","rejoin":false}` | A seat was given in the running match: to a late joiner, or with `rejoin` to a player coming back |
+| game | `{"type":"kicked","matchId":"m1","reason":"spam"}` | You were removed from the match, with the reason if one was given; the game hangs up |
 | game | `{"type":"ended","matchId":"m1","reason":"max_duration"}` | The match is over; the game hangs up |
 
 A player leaves by hanging up. A player who joins again on a new connection (a reloaded page) keeps its seat and its

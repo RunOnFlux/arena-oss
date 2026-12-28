@@ -7,6 +7,18 @@ Earlier versions are described by their tags' commits.
 
 - **Agent:** a server that no game runs on also fetches the code it is told to have ahead, so a game given that server
   starts without waiting for a download.
+- **Kick a player from a match** ([guide](docs/game-server.md#kicked-players), arena plan P2.6 T16, T17). FluxArena's servers offer it
+  from their next update on.
+  - **Arena Contract 1.6:** `players/joined` refuses with `kicked`; `GET /v1/match/seats` says who was kicked, to a game whose hello
+    says 1.6; the control API's kick may be repeated. A game on an earlier contract runs as before, and keeps a kicked player who
+    is connected until they leave.
+  - **Agent:** it lets a kicked player in no more, also after a restart, ends their voice and text in the match, and tells the
+    game. Agents before it know no kick: the console says so.
+  - **Go framework:** `slot.Options.Kicks` with your match's `PlayerKicked`, and `Match.Kicked`
+    ([guide](docs/framework.md#kicked-players)). A game without them says contract 1.5, as before.
+  - **`arena contract test`:** item 13, advice: a kicked player is removed.
+  - **Test kit:** `mockagent.Agent.Kick`.
+  - **Examples:** the web game, coins and planes remove kicked players.
 
 ## v0.16.1 (2026-12-28)
 
