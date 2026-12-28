@@ -360,6 +360,8 @@ The Web SDK's `ConnectError` adds these. The Go SDK has them as the errors `ErrE
 | `game_restarted` | The game's process ended during the match |
 | `agent_restarted` | The game no longer listed the match after the agent restarted |
 | `ended_file` | A level 0 game ended it with its file |
+| `exited` | A level 0 game on a runtime exited, which is how it ends its match. If its match was not over, its log says why it stopped |
+| `empty` | Nobody was in it for 5 minutes, by the players your heartbeats count or the seats you checked and did not report as left. If somebody was, count them ([guide](game-server.md#the-arena-contract)) |
 | `ended_by_request` | It was ended from outside, with `end_match` |
 | `lost` | The server was lost during the match |
 

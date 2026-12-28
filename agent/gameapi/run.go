@@ -64,8 +64,8 @@ func (s *Slot) level0Tick(ctx context.Context, now time.Time) {
 		held = m
 	}
 	byFile := s.sc.GetReadiness() == natsapi.SlotConfig_READINESS_FILE && !s.tenancy // .arena/ is root's there
-	if s.tenancy && s.restart && !s.awaitExit && held == nil {                       // asked for from outside: no file tells this game
-		s.awaitExit, s.awaitFrom, s.gameReady = true, now, false
+	if s.tenancy && s.restart && !s.awaitExit && held == nil {                       // asked for from outside
+		s.awaitExit, s.gameReady = true, false
 	}
 	awaitExit, awaitFrom, tenancy := s.awaitExit, s.awaitFrom, s.tenancy
 	s.mu.Unlock()

@@ -475,12 +475,20 @@ func (s *Slot) SetDrain(on bool) error {
 }
 
 // RequestRestart asks the game to exit with code 0: after its matches, or at once with now (the heartbeat flag, and
-// .arena/restart, holding "now" when now is set).
+// .arena/restart, holding "now" when now is set). A level 0 game on a runtime has its launcher end it instead, once it holds
+// no match (level0Tick), and gets no file: its next process would read it too, before the agent knows of the exit.
 func (s *Slot) RequestRestart(now bool) error {
 	s.mu.Lock()
 	s.restart = true
+	if !s.awaitExit {
+		s.awaitFrom = s.cfg.Now() // an exit from here on is this restart
+	}
+	launcher := s.level0 && s.tenancy
 	s.mu.Unlock()
 	defer s.changed()
+	if launcher {
+		return nil
+	}
 	content := ""
 	if now {
 		content = "now"

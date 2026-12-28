@@ -254,7 +254,7 @@ func (s *Slot) restore() {
 	s.awaitExit, s.restart, s.gameMatches = g.AwaitExit, g.Restart, g.Matches
 	s.counted, s.checked, s.helloedAt, s.awaitFrom = g.Counted, g.Checked, g.HelloedAt, g.AwaitFrom
 	s.restoredAt = s.cfg.Now()
-	if s.awaitExit && s.awaitFrom.IsZero() { // an older agent's state: an exit of long ago is not the one waited for
+	if (s.awaitExit || s.restart) && s.awaitFrom.IsZero() { // an older agent's state: an exit of long ago is not the one waited for
 		s.awaitFrom = s.restoredAt
 	}
 	verify := !s.level0 // a level 0 game sends no heartbeat to check its match against

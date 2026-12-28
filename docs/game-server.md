@@ -178,7 +178,7 @@ differences from an image of your own: your code is at `/data/.arena/code/<sha25
 `/data/.arena/` and its folders stay root's, with only the files the agent writes given to your user; so your server
 does not write `ready` or `ended`: it speaks the agent API (level 1 or higher), or, at level 0, it exits with code 0 when its
 match is over, which ends the match with the reason `exited`, and is started again for the next one. A level 0 server is
-Ready when each of its ports answers. `ARENA_PORTS` lists the ports your build declares. A new version is fetched, checked and
+Ready when each of its ports answers, and gets no `restart` file: it is stopped with SIGTERM when it is to start again. `ARENA_PORTS` lists the ports your build declares. A new version is fetched, checked and
 started by the agent only between matches; until it runs, the slot takes no match.
 
 A server in another language than Go does the same calls: [`examples/dotnet-server`](../examples/dotnet-server) is a whole one in

@@ -24,7 +24,7 @@ func (s *Slot) ProcessExited(at time.Time) {
 				over = m
 			}
 		}
-		if waited := s.awaitExit && at.After(s.awaitFrom); waited || over != nil {
+		if waited := (s.awaitExit || s.restart) && at.After(s.awaitFrom); waited || over != nil {
 			s.awaitExit, s.restart, s.gameReady, changed = false, false, false, true
 		}
 	case s.helloed && len(s.matches) == 0 && !s.helloedAt.IsZero() && at.After(s.helloedAt): // zero: an older agent's state

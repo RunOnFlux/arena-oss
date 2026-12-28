@@ -861,6 +861,24 @@ func TestLevel0Runtime(t *testing.T) {
 			return len(ms) == 1 && ms[0].GetMatchId() == match && ms[0].GetConfirmed()
 		})
 	}
+	again := func(why string, before int) { // started once more, and Ready in that process
+		t.Helper()
+		for end := time.Now().Add(15 * time.Second); starts() == before; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%s: the game was not started again", why)
+			}
+		}
+		for { // what was announced before is of the last process
+			if _, err := s.announces.NextMsg(time.Millisecond); err != nil {
+				break
+			}
+		}
+		ready()
+		time.Sleep(300 * time.Millisecond) // a second start would come by now
+		if n := starts(); n != before+1 {
+			t.Errorf("%s: %d starts of the game, want one more than %d", why, n, before)
+		}
+	}
 	for _, id := range []string{"m1", "m2"} { // the exit, twice: the second is not taken for the first
 		if rep := s.allocate(id, 23411); !rep.GetAccepted() {
 			t.Fatalf("%s: %v", id, rep)
@@ -869,21 +887,20 @@ func TestLevel0Runtime(t *testing.T) {
 		before := starts()
 		s.exits[0] <- 0
 		ended(id, "exited")
-		ready()
-		if n := starts(); n != before+1 {
-			t.Errorf("%s: %d starts of the game, want one more than %d", id, n, before)
-		}
+		again(id, before)
 	}
 	b, _ := proto.Marshal(&natsapi.AllocateRequest{Match: &natsapi.Match{MatchId: "m3", Port: 23411, ContainerPort: 7001, MaxDurationS: 1, AllocatedAt: timestamppb.Now()}})
 	if _, err := s.nc.Request("slot.s1.allocate", b, 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	before := starts()
+	confirmed("m3")
 	ended("m3", "max_duration")
-	ready()
-	if n := starts(); n != before+1 {
-		t.Errorf("%d starts of the game after its longest match, want one more than %d", n, before)
-	}
+	again("its longest match", before)
+	// Asked for from outside: this game would read .arena/restart too, and be started twice for it.
+	before = starts()
+	s.control(&natsapi.Control{Command: &natsapi.Control_RestartUnit_{RestartUnit: &natsapi.Control_RestartUnit{Now: true}}})
+	again("a restart", before)
 	if rep := s.allocate("m4", 23411); !rep.GetAccepted() {
 		t.Errorf("the next match: %v", rep)
 	}

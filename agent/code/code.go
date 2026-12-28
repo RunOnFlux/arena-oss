@@ -111,6 +111,7 @@ type Manager struct {
 	cleaned             time.Time // when the last tenancy ended
 	running             string    // the version the launcher runs, as it reported
 	restart             bool      // the launcher is to end the game and start it again (Restart)
+	restartFrom         time.Time // unless its process has ended after this
 	ports               int       // how many of cfg.Ports the build listens on; 0: all
 	ahead               ahead
 }
@@ -213,7 +214,9 @@ func (m *Manager) Restart(since time.Time) {
 	m.mu.Lock()
 	e := m.actual.LastExit
 	due := m.desired.Action == launcherapi.ActionRun && m.running != "" && !m.restart && (e == nil || !e.At.After(since))
-	m.restart = m.restart || due
+	if due {
+		m.restart, m.restartFrom = true, since
+	}
 	m.mu.Unlock()
 	if due {
 		m.Poke()
@@ -373,6 +376,9 @@ func (m *Manager) bringUp(ctx context.Context, sc *natsapi.SlotCode) error {
 		m.mu.Unlock()
 		m.watch(sc)
 		return errWait // the launcher has not ended the last process: told of the same game now, it would leave it running
+	}
+	if e := m.actual.LastExit; m.restart && e != nil && e.At.After(m.restartFrom) {
+		m.restart = false // it ended by itself meanwhile: the process there now is the next one
 	}
 	if m.restart {
 		m.restart, m.running = false, ""

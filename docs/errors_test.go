@@ -26,7 +26,8 @@ var notCodes = []string{
 	"late_join",                 // how a ticket joined
 	"match_score", "match_wins", // where a leaderboard's scores come from
 	"window_s", "max_players", // of a match's policy
-	"not_clean", // a server given back between two games was not empty: it gets no other, and FluxArena sees to it
+	"not_clean",    // a server given back between two games was not empty: it gets no other, and FluxArena sees to it
+	"other_tenant", // a match came for the game that a server had before: FluxArena finds it another server
 }
 
 var (
