@@ -115,6 +115,49 @@ func TestTenancy(t *testing.T) {
 		}
 	})
 
+	// A server no game has fetches what it is told to have ahead, once it is clean, and starts it with no download.
+	t.Run("empty-fetches-ahead", func(t *testing.T) {
+		t.Parallel()
+		st := newStore(t)
+		r := launch(t, st, "", "")
+		r.m.Configure(r.code[0])
+		r.wait(r.shas[0], natsapi.CodeState_STATE_RUNNING)
+		gets := st.gets.Load()
+		r.m.Configure(none("pol_warm"))
+		r.m.Ahead(&natsapi.CodeAhead{Code: r.code[1]})
+		for end := time.Now().Add(10 * time.Second); r.cleaned.Load() == 0; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("not cleaned: %v", r.m.State())
+			}
+		}
+		time.Sleep(200 * time.Millisecond)
+		if st.gets.Load() != gets {
+			t.Fatal("fetched before the old secrets were gone")
+		}
+		r.m.Settled()
+		for end := time.Now().Add(10 * time.Second); !contains(r.m.State().GetCached(), r.shas[1]); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("not fetched: %v", r.m.State())
+			}
+		}
+		if s := r.m.State(); s.GetState() != natsapi.CodeState_STATE_EMPTY || s.GetRunning() != "" || !r.held.Load() {
+			t.Fatalf("a server with no game: %v, held %v", s, r.held.Load())
+		}
+		gets = st.gets.Load()
+		r.m.Configure(r.code[1])
+		r.m.Ahead(nil)
+		for end := time.Now().Add(10 * time.Second); r.cleaned.Load() < 2; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("not cleaned: %v", r.m.State())
+			}
+		}
+		r.m.Settled()
+		r.wait(r.shas[1], natsapi.CodeState_STATE_RUNNING)
+		if st.gets.Load() != gets {
+			t.Error("the game's code was downloaded again")
+		}
+	})
+
 	t.Run("not-clean", func(t *testing.T) {
 		t.Parallel()
 		for _, who := range []string{"launcher", "agent"} {

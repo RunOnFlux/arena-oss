@@ -45,13 +45,16 @@ func (m *Manager) stopAhead() {
 }
 
 // nextAhead is the version to fetch now, with a context that ends when it is no longer to be: none while the version
-// the slot is to run does not run yet, which goes first.
+// the slot is to run does not run yet, which goes first, nor while what a game left is cleaned up. A server that no game
+// has and that is clean fetches: so it is ready for the game that is given it.
 func (m *Manager) nextAhead(ctx context.Context) (context.Context, *natsapi.CodeAhead) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	sha := m.ahead.want.GetCode().GetSha256()
-	if sha == "" || m.want == nil || sha == m.want.GetSha256() || m.running != m.want.GetSha256() ||
-		m.state.GetState() != natsapi.CodeState_STATE_RUNNING {
+	if sha == "" || m.want == nil || sha == m.want.GetSha256() || m.running != m.want.GetSha256() {
+		return nil, nil
+	}
+	if st := m.state.GetState(); st != natsapi.CodeState_STATE_RUNNING && st != natsapi.CodeState_STATE_EMPTY {
 		return nil, nil
 	}
 	ctx, m.ahead.stop = context.WithCancel(ctx)

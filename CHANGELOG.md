@@ -3,6 +3,11 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## Unreleased
+
+- **Agent:** a server that no game runs on also fetches the code it is told to have ahead, so a game given that server
+  starts without waiting for a download.
+
 ## v0.16.1 (2026-12-28)
 
 Images: none new. No code changed; the web package only follows the version.
