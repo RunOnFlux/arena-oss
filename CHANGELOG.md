@@ -7,6 +7,8 @@ Earlier versions are described by their tags' commits.
 
 - **Agent:** a server that no game runs on also fetches the code it is told to have ahead, so a game given that server
   starts without waiting for a download.
+- **Framework:** a server with room for several matches that is told to exit after one does so at once. It used to finish
+  waiting for the next match first, for up to 30 seconds, and players had to wait for it.
 
 ## v0.16.1 (2026-12-28)
 

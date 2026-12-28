@@ -140,7 +140,8 @@ type Slot struct {
 	matches  map[string]*Match
 	ending   map[string]bool // over, but match/ended is not answered yet: heartbeats still list them
 	draining bool
-	leaving  bool // the agent asked for a restart, or a match's end said to exit
+	leaving  bool               // the agent asked for a restart, or a match's end said to exit
+	stopAsk  context.CancelFunc // ends the call that waits for a match
 }
 
 // New prepares a slot; Run starts it.
@@ -314,6 +315,9 @@ func (s *Slot) change(f func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f()
+	if s.leaving && s.stopAsk != nil { // else the process would stay for the rest of the wait
+		s.stopAsk()
+	}
 	close(s.changed)
 	s.changed = make(chan struct{})
 }
@@ -450,9 +454,18 @@ func (s *Slot) heartbeats(ctx context.Context, every time.Duration) {
 // take waits once for a match and confirms it; nil when none came.
 func (s *Slot) take(ctx, base context.Context) *Match {
 	wait := int(s.o.PollWait.Seconds())
-	resp, err := s.agent.GetAllocationWithResponse(ctx, &agentapi.GetAllocationParams{Wait: &wait})
+	ask, stop := context.WithCancel(ctx)
+	defer stop()
+	s.mu.Lock()
+	s.stopAsk = stop
+	leaving := s.leaving
+	s.mu.Unlock()
+	if leaving {
+		return nil
+	}
+	resp, err := s.agent.GetAllocationWithResponse(ask, &agentapi.GetAllocationParams{Wait: &wait})
 	if err != nil {
-		return nil // ctx ended
+		return nil // ctx ended, or the process is to exit
 	}
 	if resp.JSON200 == nil {
 		if resp.StatusCode() != http.StatusNoContent {

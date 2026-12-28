@@ -348,6 +348,16 @@ func TestSlotLoop(t *testing.T) {
 		r.exits()
 	})
 
+	// A server with room for a second match has asked for one when the first ends and says to exit: it does not wait it out.
+	t.Run("exit-while-asking", func(t *testing.T) {
+		r := newRig(t, mockagent.Config{Next: agentapi.Exit}, func(o *slot.Options) { o.Matches, o.PollWait = 2, time.Minute })
+		r.up()
+		m := r.match("m1", time.Minute)
+		time.Sleep(50 * time.Millisecond) // it asks for the next
+		m.End("", nil)
+		r.exits()
+	})
+
 	t.Run("no-agent-address", func(t *testing.T) {
 		if err := slot.New(slot.Options{}, &game{}).Run(t.Context()); err == nil {
 			t.Error("no error")
