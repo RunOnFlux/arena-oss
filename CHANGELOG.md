@@ -3,6 +3,28 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## Unreleased
+
+One server whose game containers work for two different games (arena plan P2.8 container lending, stage 3).
+
+Images: the agent 0.14.0, `runtime` 0.2.0 and `runtime-go` 0.3.0. Each works with the versions before the others: an older launcher
+is kept to no TCP ports and counts no traffic; an older agent gives its server to one game at a time, as before. A server with one
+game does what it did, but for what is said of level 0 and of empty matches below.
+
+- **Agent, a server for two games:** each container has its own code, secrets, certificate, drain, build check, logs and voice. A
+  release, a clean-up or a restart of one leaves the other's matches alone ([guide](docs/game-server.md#a-server-shared-with-another-game)).
+- **Agent API on a shared server:** `AGENT_URL` ends in a path that is one game's alone, and the API answers that game's container
+  only. **Use `AGENT_URL` as it is**, and add the contract's paths to it. The Go framework and the TypeScript and C# clients do.
+- **Agent, matches with nobody in them** are ended after the time FluxArena sets, with the reason `empty`, in a game that counts its
+  players or reports who leaves ([guide](docs/game-server.md#the-arena-contract)). In the Go framework: `MatchEnded` with `slot.Empty`.
+- **Agent, level 0 on a runtime:** a server that makes no contract calls is Ready when its ports answer, plays one match a process,
+  and its exit ends the match (`exited`). `ARENA_PORTS` lists the build's ports, no longer all of the server's.
+- **Launcher:** on a shared server a game listens only on its own TCP ports and on 7071, the control API's default, where the node's
+  kernel can hold it to them; it counts the container's traffic ([more](launcher/README.md#beside-another-game)).
+- **Launcher, fixed:** now and then a game was not started, with `sandbox not made: landlock: … bad file descriptor`: the sandbox
+  closed a file twice. No game ran without its sandbox.
+- **Test kit:** `mockagent.Agent.Drop` ends a match as the agent ends an empty one.
+
 ## v0.15.0 (2026-12-27)
 
 Servers in C, C++, .NET, Godot and other engines, sent as code like a Go one (arena plan P2.8 container lending, stage 1).
