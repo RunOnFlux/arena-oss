@@ -163,11 +163,14 @@ func stage2() {
 		_, _ = repF.Write(append(b, '\n'))
 		os.Exit(126) //nolint:revive // the second stage ends here when the sandbox cannot be made
 	}
-	b, err := io.ReadAll(io.LimitReader(os.NewFile(3, "spec"), maxSpecBytes))
+	specF := os.NewFile(3, "spec")
+	b, err := io.ReadAll(io.LimitReader(specF, maxSpecBytes))
 	if err != nil {
 		fail("read the spec", err)
 	}
-	_ = unix.Close(3)
+	// By the File, never by its number: the File would close 3 again when it is collected, and by then that may be
+	// Landlock's ruleset.
+	_ = specF.Close()
 	var spec Spec
 	if err := json.Unmarshal(b, &spec); err != nil {
 		fail("read the spec", err)
