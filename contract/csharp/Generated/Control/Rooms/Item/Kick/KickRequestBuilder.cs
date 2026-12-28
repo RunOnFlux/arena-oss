@@ -34,7 +34,7 @@ namespace FluxArena.Contract.Control.Rooms.Item.Kick
         {
         }
         /// <summary>
-        /// Remove a player from a room, optionally banning them from it.
+        /// Kicking a player who is not in the room, or was kicked before, answers `204` too. A game that reads`GET /v1/match/seats` with contract 1.6 also finds the kick there: whichever comes first does it.
         /// </summary>
         /// <param name="body">The player to remove, and for how long they may not rejoin.</param>
         /// <param name="cancellationToken">Cancellation token to use when cancelling requests</param>
@@ -62,7 +62,7 @@ namespace FluxArena.Contract.Control.Rooms.Item.Kick
             await RequestAdapter.SendNoContentAsync(requestInfo, errorMapping, cancellationToken).ConfigureAwait(false);
         }
         /// <summary>
-        /// Remove a player from a room, optionally banning them from it.
+        /// Kicking a player who is not in the room, or was kicked before, answers `204` too. A game that reads`GET /v1/match/seats` with contract 1.6 also finds the kick there: whichever comes first does it.
         /// </summary>
         /// <returns>A <see cref="RequestInformation"/></returns>
         /// <param name="body">The player to remove, and for how long they may not rejoin.</param>

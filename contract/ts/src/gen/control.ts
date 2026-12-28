@@ -102,7 +102,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Remove a player from a room, optionally banning them from it. */
+        /**
+         * Remove a player from a room, optionally banning them from it.
+         * @description Kicking a player who is not in the room, or was kicked before, answers `204` too. A game that reads
+         *     `GET /v1/match/seats` with contract 1.6 also finds the kick there: whichever comes first does it.
+         */
         post: operations["kickPlayer"];
         delete?: never;
         options?: never;

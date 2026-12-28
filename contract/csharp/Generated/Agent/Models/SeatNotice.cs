@@ -8,7 +8,7 @@ using System;
 namespace FluxArena.Contract.Agent.Models
 {
     /// <summary>
-    /// One seat given in a running match.
+    /// One seat given in a running match, or taken back (`kicked`).
     /// </summary>
     [global::System.CodeDom.Compiler.GeneratedCode("Kiota", "1.0.0")]
     public partial class SeatNotice : IAdditionalDataHolder, IParsable
@@ -17,6 +17,8 @@ namespace FluxArena.Contract.Agent.Models
         public IDictionary<string, object> AdditionalData { get; set; }
         /// <summary>When the agent was told.</summary>
         public DateTimeOffset? At { get; set; }
+        /// <summary>The player was removed from the match (1.6): the game closes their connection and takes them out of it, if they are in it. `player` has only their ID, and an empty `seat`. Absent for a seat given.</summary>
+        public bool? Kicked { get; set; }
         /// <summary>A player of the match, with the seat token they join with.</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -24,6 +26,14 @@ namespace FluxArena.Contract.Agent.Models
 #nullable restore
 #else
         public global::FluxArena.Contract.Agent.Models.Player Player { get; set; }
+#endif
+        /// <summary>Why the player was kicked, in the words of whoever did it, when they gave a reason (1.6).</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public string? Reason { get; set; }
+#nullable restore
+#else
+        public string Reason { get; set; }
 #endif
         /// <summary>The player held this seat already and dropped: it was given again with a fresh seat token. The game keeps the player&apos;s place (team, score) and replaces their old connection, if it is still open.</summary>
         public bool? Rejoin { get; set; }
@@ -53,7 +63,9 @@ namespace FluxArena.Contract.Agent.Models
             return new Dictionary<string, Action<IParseNode>>
             {
                 { "at", n => { At = n.GetDateTimeOffsetValue(); } },
+                { "kicked", n => { Kicked = n.GetBoolValue(); } },
                 { "player", n => { Player = n.GetObjectValue<global::FluxArena.Contract.Agent.Models.Player>(global::FluxArena.Contract.Agent.Models.Player.CreateFromDiscriminatorValue); } },
+                { "reason", n => { Reason = n.GetStringValue(); } },
                 { "rejoin", n => { Rejoin = n.GetBoolValue(); } },
             };
         }
@@ -65,7 +77,9 @@ namespace FluxArena.Contract.Agent.Models
         {
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
             writer.WriteDateTimeOffsetValue("at", At);
+            writer.WriteBoolValue("kicked", Kicked);
             writer.WriteObjectValue<global::FluxArena.Contract.Agent.Models.Player>("player", Player);
+            writer.WriteStringValue("reason", Reason);
             writer.WriteBoolValue("rejoin", Rejoin);
             writer.WriteAdditionalData(AdditionalData);
         }
