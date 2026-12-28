@@ -78,7 +78,8 @@ func ServeDriver(ctx context.Context, c DriverConfig) error {
 	if err != nil {
 		return err
 	}
-	slot, err := gameapi.New(gameapi.Config{SlotID: c.SlotID, DataDir: c.GameDir, StateDir: c.StateDir, GameHost: c.GameHost, Ports: c.Ports,
+	restart := func(time.Time) {} // the launcher's, with a bundle
+	slot, err := gameapi.New(gameapi.Config{Restart: func(since time.Time) { restart(since) }, SlotID: c.SlotID, DataDir: c.GameDir, StateDir: c.StateDir, GameHost: c.GameHost, Ports: c.Ports,
 		HeartbeatEvery: time.Duration(c.HeartbeatMs) * time.Millisecond, Log: c.Log,
 		Keys: func(_ context.Context, kid string) (json.RawMessage, bool) { return raw, kid == driverKid },
 		Events: func(e *natsapi.MatchEvent) {
@@ -96,7 +97,7 @@ func ServeDriver(ctx context.Context, c DriverConfig) error {
 	// A runtime slot's .arena/ is its tenancy's before the secrets are written (arena plan P2.8 Q16 A).
 	var launcher http.Handler
 	if c.Bundle != "" {
-		if launcher, err = serveBundle(ctx, c, slot); err != nil {
+		if launcher, restart, err = serveBundle(ctx, c, slot); err != nil {
 			return err
 		}
 	}

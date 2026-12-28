@@ -11,8 +11,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"sync/atomic"
+	"time"
 
 	"github.com/runonflux/arena-oss/agent/code"
+	"github.com/runonflux/arena-oss/agent/comms"
 	"github.com/runonflux/arena-oss/agent/gameapi"
 	"github.com/runonflux/arena-oss/agent/natsapi"
 	"github.com/runonflux/arena-oss/contract/testkit/mockagent"
@@ -21,8 +24,13 @@ import (
 // A slot may have several game containers (arena plan P2.11 D11, D12, D29-D31): game, game2 and so on, each running the
 // same build on the same container ports, with public ports, a volume, secrets and an agent API port of its own. The
 // agent keeps a unit for each: its game side (gameapi) and its code side (code), so one game's crash, hello or watchdog
-// touches its own matches alone. What fleet decides is the whole slot's: the slot config, the term, draining, and a change
-// of version, which waits until no unit holds a match (D34). With one container the slot is as it was before units.
+// touches its own matches alone.
+//
+// The containers of a server work for one game, or each for one of its own (arena plan P2.8 container lending D4). In the
+// first case fleet's slot config names no units and what it says is the whole slot's: draining, the check, the secrets'
+// version, and a change of code, which waits until no unit holds a match (P2.11 D34). In the second each unit has its own
+// config, and is drained, checked, restarted, cleaned and given another game while the others play on. With one container
+// and no units in its config the slot is as it was before units.
 
 // UnitConfig is a game container after the first, whose own are Config's.
 type UnitConfig struct {
@@ -46,10 +54,46 @@ type unit struct {
 	log  *slog.Logger
 	slot *gameapi.Slot
 	code *code.Manager
+	// leaving: its config names another game than the one that is still in it. The agent's lines are then of neither.
+	leaving atomic.Bool
+	talk    comms.Share // what its matches' voices use together
+	// guard is who may call its agent API (guard.go).
+	guard *guard
 	// rec records its game's calls while the suite runs, and secret is its slot secret as written to .arena/secret; a.test.mu
 	// guards them (testnode.go).
 	rec    *mockagent.Recorder
 	secret string
+	// running and asked are the check that runs now and the one its config asks for, "" for none, and stopCheck ends the
+	// suite; a.test.mu guards them.
+	running, asked string
+	stopCheck      context.CancelFunc
+	// The secrets in its volume: their version and whom they are for, which only configure uses, and its certificate's hash,
+	// which a.test.mu guards.
+	secretsVersion, tenancy, certSHA256 string
+}
+
+// group are the units that have one config: all of a slot's whose containers work for one game, else each alone. What fleet
+// says of a slot is done to a group: it drains, is checked and restarts as one, and its first unit keeps its check.
+type group []*unit
+
+// groups are the slot's, as its last config has them.
+func (a *Agent) groups() []group {
+	if !a.apart.Load() {
+		return []group{a.units}
+	}
+	out := make([]group, len(a.units))
+	for i, u := range a.units {
+		out[i] = group{u}
+	}
+	return out
+}
+
+// groupOf is the group a unit is in.
+func (a *Agent) groupOf(u *unit) group {
+	if a.apart.Load() {
+		return group{u}
+	}
+	return a.units
 }
 
 // unitName is a unit's component in the slot's spec: game, game2, game3.
@@ -70,10 +114,11 @@ func (a *Agent) newUnits() error {
 		if len(uc.GamePorts) == 0 {
 			uc.GamePorts = a.cfg.GamePorts
 		}
-		u := &unit{UnitConfig: uc, a: a, n: n, log: a.cfg.Log, rec: &mockagent.Recorder{}}
+		u := &unit{UnitConfig: uc, a: a, n: n, rec: &mockagent.Recorder{}}
+		u.log = slog.New(&tee{next: a.base.Handler(), a: a, u: u})
 		state := a.cfg.StateDir
 		if n > 0 {
-			u.log = a.cfg.Log.With("container", unitName(n))
+			u.log = u.log.With("container", unitName(n))
 			if state != "" { // its own folder, so the first one's files are where an agent before units left them
 				state = filepath.Join(state, unitName(n))
 				if err := os.MkdirAll(state, 0o700); err != nil { //nolint:mnd // the agent's alone
@@ -81,26 +126,44 @@ func (a *Agent) newUnits() error {
 				}
 			}
 		}
+		u.guard = newGuard(uc.GameHost, state, a.cfg, u.log)
 		gc := a.cfg.Game
 		gc.SlotID, gc.DataDir, gc.GameHost, gc.Log = a.cfg.SlotID, uc.GameDir, uc.GameHost, u.log
 		gc.StateDir = state // the matches it holds, re-adopted after a restart (arena plan P2.3 T30)
 		for i, p := range uc.PublicPorts {
 			gc.Ports = append(gc.Ports, gameapi.Port{Public: p, Container: uc.GamePorts[i]})
 		}
+		gc.Restart = func(since time.Time) { u.code.Restart(since) }
 		gc.Keys, gc.Events, gc.Changed, gc.Logs, gc.Comms = a.Key, a.publishEvent, a.poke, u.publishLogs, a.voice.told
 		var err error
 		if u.slot, err = gameapi.New(gc); err != nil {
 			return err
 		}
 		if u.code, err = code.New(code.Config{CacheDir: filepath.Join(a.cfg.StateDir, codeCache), KeepDir: u.keepDir(state),
-			Cache: cache, GameDir: uc.GameDir, Link: a.codeLink, HTTP: a.cfg.CodeHTTP, Idle: a.idle, Hold: u.slot.CodeHold,
-			Changed: a.announceNow, Vacate: u.slot.Vacate, Cleaned: a.configureAgain,
-			Logs: u.launcherLogs, Ports: uc.GamePorts, Log: u.log.With("part", "code")}); err != nil {
+			Cache: cache, GameDir: uc.GameDir, Link: a.codeLink, HTTP: a.cfg.CodeHTTP, Idle: func() bool { return a.groupOf(u).idle() }, Hold: u.slot.CodeHold,
+			Changed: a.announceNow, Vacate: u.vacate, Cleaned: a.configureAgain, Path: u.guard.path, Starts: u.guard.start, Exited: u.slot.ProcessExited, Control: controlPort,
+			ReportEvery: func() time.Duration { return a.settings().announce },
+			Logs:        u.launcherLogs, Ports: uc.GamePorts, Log: u.log.With("part", "code")}); err != nil {
 			return err
 		}
+		u.slot.WorksFor(u.code.For())
 		units = append(units, u)
 	}
 	a.units = units
+	// As it was before this agent started: until the config is here, what it logs of one game is not to reach the other's log.
+	a.apart.Store(slices.ContainsFunc(units, func(u *unit) bool { return u.guard.isOwn() }))
+	return nil
+}
+
+// vacate removes what the agent itself keeps of the unit's last game.
+func (u *unit) vacate() error {
+	if err := u.guard.vacate(); err != nil {
+		return err
+	}
+	if err := u.slot.Vacate(); err != nil {
+		return err
+	}
+	u.a.voice.leave(u)
 	return nil
 }
 
@@ -125,34 +188,34 @@ func (a *Agent) Slots() []*gameapi.Slot {
 }
 
 // idle reports whether no unit holds a match.
-func (a *Agent) idle() bool {
-	return !slices.ContainsFunc(a.units, func(u *unit) bool { return !u.slot.Idle() })
+func (g group) idle() bool {
+	return !slices.ContainsFunc(g, func(u *unit) bool { return !u.slot.Idle() })
 }
 
-// draining reports whether the slot drains: fleet drains every unit at once.
-func (a *Agent) draining() bool { return a.units[0].slot.Draining() }
+// draining reports whether the group drains: it does so as one.
+func (g group) draining() bool { return g[0].slot.Draining() }
 
 // drain starts or stops draining every unit.
-func (a *Agent) drain(on bool) error {
-	return a.each(func(u *unit) error { return u.slot.SetDrain(on) })
+func (g group) drain(on bool) error {
+	return g.each(func(u *unit) error { return u.slot.SetDrain(on) })
 }
 
 // testing holds every unit from Ready, or lets it go.
-func (a *Agent) testing(on bool) {
-	for _, u := range a.units {
+func (g group) testing(on bool) {
+	for _, u := range g {
 		u.slot.Testing(on)
 	}
 }
 
 // restart asks every game to exit with code 0.
-func (a *Agent) restart(now bool) error {
-	return a.each(func(u *unit) error { return u.slot.RequestRestart(now) })
+func (g group) restart(now bool) error {
+	return g.each(func(u *unit) error { return u.slot.RequestRestart(now) })
 }
 
 // each runs f on every unit, whatever fails.
-func (a *Agent) each(f func(*unit) error) error {
+func (g group) each(f func(*unit) error) error {
 	var errs []error
-	for _, u := range a.units {
+	for _, u := range g {
 		if err := f(u); err != nil {
 			errs = append(errs, u.err(err))
 		}
@@ -166,6 +229,14 @@ func (u *unit) err(err error) error {
 		return err
 	}
 	return fmt.Errorf("%s: %w", unitName(u.n), err)
+}
+
+// numbered is the unit fleet names by its number.
+func (a *Agent) numbered(n uint32) (*unit, error) {
+	if n >= uint32(len(a.units)) { //nolint:gosec // a few containers
+		return nil, fmt.Errorf("the slot has no container %d", n)
+	}
+	return a.units[n], nil
 }
 
 // unitAt is the unit whose public port it is, nil for none.
@@ -187,6 +258,16 @@ func (a *Agent) addSeats(matchID string, players []*natsapi.Player, rejoin bool)
 		}
 	}
 	return reason
+}
+
+// holding is the unit that holds the match, nil for none.
+func (a *Agent) holding(matchID string) *unit {
+	for _, u := range a.units {
+		if u.slot.Holds(matchID) {
+			return u
+		}
+	}
+	return nil
 }
 
 // matchJSON is a match the slot holds as its game reads it, of the first unit that holds one.
@@ -243,6 +324,19 @@ func (u *unit) serveAPI(ctx context.Context) error {
 		}
 	}()
 	return nil
+}
+
+// controlPort is the game's control API's where another game's container is beside it (contract/openapi/agent.yaml, Hello:
+// the default). A port that hello names later cannot be opened there.
+const controlPort = 7071
+
+// logOf is where the agent logs what it does for a unit: a server with a game in each container never puts one's matches in
+// another's log.
+func (a *Agent) logOf(u *unit) *slog.Logger {
+	if u != nil && a.apart.Load() {
+		return u.log
+	}
+	return a.cfg.Log
 }
 
 // publishLogs sends a batch of the unit's log lines and crash dumps on slot.<id>.logs.

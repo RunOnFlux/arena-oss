@@ -14,6 +14,13 @@ func (m *Manager) Handler() http.Handler {
 	return launcherapi.Handler(m.launcherKey, backend{m}, m.cfg.PollHold)
 }
 
+type hostKey struct{}
+
+// WithHost is ctx for a launcher's call to host, the address and port in its AGENT_URL: its game is told the same.
+func WithHost(ctx context.Context, host string) context.Context {
+	return context.WithValue(ctx, hostKey{}, host)
+}
+
 // backend is the launcher's side of the Manager.
 type backend struct{ m *Manager }
 
@@ -26,6 +33,9 @@ func (b backend) Desired(ctx context.Context, after uint64) (launcherapi.Desired
 		d, wait := m.desired, m.gencond
 		m.mu.Unlock()
 		if d.Generation > after && d.Action != "" {
+			if host, _ := ctx.Value(hostKey{}).(string); d.AgentURL != "" {
+				d.AgentURL = "http://" + host + d.AgentURL
+			}
 			return d, true
 		}
 		select {
@@ -52,6 +62,9 @@ func (b backend) Actual(a launcherapi.Actual) {
 	if running != prev && running != "" {
 		m.prune(running)
 	}
+	if a.LastExit != nil {
+		m.cfg.Exited(a.LastExit.At)
+	}
 	m.Poke()
 }
 
@@ -59,11 +72,11 @@ func (b backend) Actual(a launcherapi.Actual) {
 func (b backend) Logs(ls []launcherapi.LogLine) {
 	b.m.mu.Lock()
 	b.m.seen = b.m.cfg.Now()
-	since := b.m.cleaned
+	since, tenancy := b.m.cleaned, b.m.kept().For
 	b.m.mu.Unlock()
 	// The last lines of a game that left are not the next one's.
 	ls = slices.DeleteFunc(slices.Clone(ls), func(l launcherapi.LogLine) bool { return l.At.Before(since) })
 	if len(ls) > 0 {
-		b.m.cfg.Logs(ls)
+		b.m.cfg.Logs(tenancy, ls)
 	}
 }

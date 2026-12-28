@@ -28,6 +28,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -49,17 +50,14 @@ const (
 type Agent struct {
 	cfg         Config
 	key         *identity
-	units       []*unit       // the slot's game containers (unit.go)
+	units       group         // the slot's game containers (unit.go)
+	apart       atomic.Bool   // each unit has a config of its own (SlotConfig.units)
 	changed     chan struct{} // announce now
 	reconfigure chan struct{} // ask for the slot config again
-	// secretsVersion is the version of the secrets written to .arena/ (arena plan P1.3 D14); only configure uses it.
-	secretsVersion string
-	// tenancy is whom those secrets are for (SlotCode.tenancy); only configure uses it.
-	tenancy string
-	base    *slog.Logger // cfg.Log before the tee (extras.go)
-	tun     tunables     // the agent's settings in force; mu guards it
-	stop    context.CancelCauseFunc
-	beacon  *beacon.Beacon
+	base        *slog.Logger  // cfg.Log before the tee (extras.go)
+	tun         tunables      // the agent's settings in force; mu guards it
+	stop        context.CancelCauseFunc
+	beacon      *beacon.Beacon
 
 	mu      sync.Mutex
 	nc      *nats.Conn
@@ -70,10 +68,8 @@ type Agent struct {
 	lostAt  time.Time                  // since when the agent has had no NATS connection; zero while it has one
 	link    chan struct{}              // the connection came or went, or the settings changed: exitWatch looks again
 
-	// test is the test-node mode's state (testnode.go); certSHA256 the slot certificate's, as fleet sent it.
-	test       testNode
-	voice      voice // the matches' voice and text (voice.go)
-	certSHA256 string
+	test  testNode // the test-node mode's state (testnode.go)
+	voice voice    // the matches' voice and text (voice.go)
 }
 
 // ErrNoConnection ends Run when the agent has had no NATS connection for the exitAfter setting (arena plan P1.3
@@ -109,7 +105,7 @@ func (a *Agent) PublicKey() string { return a.key.public }
 // accepts debug.exit. The game is served from the start: it may say hello before the agent reaches NATS. A
 // connection that closes is dialled again; after the exitAfter setting without one, Run returns ErrNoConnection.
 func (a *Agent) Run(ctx context.Context) error {
-	defer func() { _ = a.each(func(u *unit) error { return u.slot.Close() }) }()
+	defer func() { _ = a.units.each(func(u *unit) error { return u.slot.Close() }) }()
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	ctx, cancel := context.WithCancelCause(ctx) // stops the server and goroutines below whichever way Run returns
@@ -403,7 +399,7 @@ func (a *Agent) announcement() *natsapi.Announce {
 			m.Game = g
 		}
 		if len(a.units) > 1 {
-			m.Units = append(m.Units, &natsapi.Unit{Game: g, Code: u.code.State()})
+			m.Units = append(m.Units, &natsapi.Unit{Game: g, Code: u.code.State(), NeighbourCalls: u.neighbourCalls()})
 		}
 		for i, public := range u.PublicPorts {
 			m.Ports = append(m.Ports, &natsapi.Port{PublicPort: uint32(public), ContainerPort: uint32(u.GamePorts[i]), Unit: uint32(u.n)}) //nolint:gosec // ports are checked to be 1-65535

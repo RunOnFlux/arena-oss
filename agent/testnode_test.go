@@ -445,7 +445,7 @@ func (n *node) report(t *testing.T, within time.Duration) *natsapi.CheckReport {
 func (n *node) checkRunning() bool {
 	n.a.test.mu.Lock()
 	defer n.a.test.mu.Unlock()
-	return n.a.test.running != ""
+	return n.a.units[0].running != ""
 }
 
 func (n *node) reports() int {

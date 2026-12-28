@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -54,6 +55,8 @@ type Config struct {
 	APIListener net.Listener
 	// WrapAPI, when set, wraps the agent API's handler (tests record the game's calls with it).
 	WrapAPI func(http.Handler) http.Handler
+	// LookupHost finds a game container's addresses by its name (guard.go); nil asks the container's resolver.
+	LookupHost func(ctx context.Context, host string) ([]string, error)
 	// CodeHTTP downloads code versions (arena plan P2.8 T10); nil uses a client of its own.
 	CodeHTTP *http.Client
 	// Game holds the game side's times and caps (heartbeat, watchdog, confirmation, hello, probes, logs, dumps,
@@ -249,6 +252,9 @@ func (c *Config) defaults() {
 	}
 	if c.ExitAfter == 0 {
 		c.ExitAfter = 30 * time.Minute
+	}
+	if c.LookupHost == nil {
+		c.LookupHost = lookupHost
 	}
 	if c.Version == "" {
 		c.Version = "dev"

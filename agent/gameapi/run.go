@@ -35,7 +35,8 @@ func (s *Slot) Run(ctx context.Context) error {
 func (s *Slot) tick(ctx context.Context) {
 	now := s.cfg.Now()
 	s.mu.Lock()
-	silent := !s.helloed && !s.level0 && now.Sub(s.started) >= s.cfg.HelloWithin
+	// On a runtime the time counts from the start of the code.
+	silent := !s.helloed && !s.level0 && now.Sub(s.started) >= s.cfg.HelloWithin && (!s.tenancy || !s.codeHold)
 	if silent {
 		s.level0 = true
 	}
@@ -49,6 +50,8 @@ func (s *Slot) tick(ctx context.Context) {
 		return
 	}
 	s.watchdog(now)
+	s.empties(now)
+	s.undropped(now)
 }
 
 // level0Tick runs a level 0 game: Ready when its ports answer (or its ready file appears, when the build says so),
@@ -60,9 +63,16 @@ func (s *Slot) level0Tick(ctx context.Context, now time.Time) {
 	for _, m := range s.matches {
 		held = m
 	}
-	byFile := s.sc.GetReadiness() == natsapi.SlotConfig_READINESS_FILE
-	awaitExit := s.awaitExit
+	byFile := s.sc.GetReadiness() == natsapi.SlotConfig_READINESS_FILE && !s.tenancy // .arena/ is root's there
+	if s.tenancy && s.restart && !s.awaitExit && held == nil {                       // asked for from outside: no file tells this game
+		s.awaitExit, s.awaitFrom, s.gameReady = true, now, false
+	}
+	awaitExit, awaitFrom, tenancy := s.awaitExit, s.awaitFrom, s.tenancy
 	s.mu.Unlock()
+	if awaitExit && tenancy { // its launcher starts it again, and ProcessExited says when it has
+		s.cfg.Restart(awaitFrom)
+		return
+	}
 
 	up := s.answers(ctx)
 	if held == nil {
@@ -99,9 +109,11 @@ func (s *Slot) level0Tick(ctx context.Context, now time.Time) {
 		return
 	}
 	started := held.ctx.AllocatedAt
-	if ended, results := s.takeEnded(); ended {
-		s.level0Ended(id, "ended_file", now.Sub(started), results)
-		return
+	if !tenancy { // on a runtime .arena/ is root's: the game's exit is its end (ProcessExited)
+		if ended, results := s.takeEnded(); ended {
+			s.level0Ended(id, "ended_file", now.Sub(started), results)
+			return
+		}
 	}
 	if now.After(started.Add(time.Duration(held.ctx.MaxDurationS) * time.Second)) {
 		if err := s.RequestRestart(true); err != nil {
@@ -113,7 +125,7 @@ func (s *Slot) level0Tick(ctx context.Context, now time.Time) {
 
 func (s *Slot) level0Ended(matchID, reason string, took time.Duration, results []byte) {
 	s.mu.Lock()
-	s.gameReady, s.awaitExit = false, true
+	s.gameReady, s.awaitExit, s.awaitFrom = false, true, s.cfg.Now()
 	s.mu.Unlock()
 	s.end(matchID, reason, int(took/time.Second), results, string(agentapi.Exit)) // a level 0 game always exits
 }
@@ -158,12 +170,15 @@ func (s *Slot) watchdog(now time.Time) {
 	}
 }
 
-// answers reports whether every container port of the game answers at GameHost.
+// answers reports whether every port the game is to listen on answers at GameHost.
 func (s *Slot) answers(ctx context.Context) bool {
 	if s.cfg.GameHost == "" {
 		return false
 	}
-	for _, p := range s.cfg.Ports {
+	s.mu.Lock()
+	ports := s.buildPorts()
+	s.mu.Unlock()
+	for _, p := range ports {
 		if !Probe(ctx, s.cfg.GameHost, p.Container, s.cfg.ProbeTimeout) {
 			return false
 		}

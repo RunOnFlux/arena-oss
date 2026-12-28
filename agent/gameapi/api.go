@@ -57,6 +57,8 @@ func (h *server) Hello(_ context.Context, req agentapi.HelloRequestObject) (agen
 	}
 	lost := s.held()
 	s.helloed, s.level0, s.level, s.gameReady, s.awaitExit = true, false, level, false, false
+	s.helloedAt = s.cfg.Now()
+	clear(s.dropping) // the last process's
 	s.restart, s.lastBeat, s.tripped = false, time.Time{}, false
 	s.gameMatches = 0 // this process's own word, not the previous one's
 	if hello.Matches != nil && *hello.Matches > 0 {
@@ -140,17 +142,27 @@ func (h *server) Heartbeat(_ context.Context, req agentapi.HeartbeatRequestObjec
 	s := h.s
 	s.mu.Lock()
 	s.lastBeat, s.tripped = s.cfg.Now(), false
-	listed := map[string]bool{}
+	listed, counts := map[string]bool{}, false
 	for _, l := range req.Body.Matches {
 		listed[l.MatchId] = true
 		if m := s.matches[l.MatchId]; m != nil {
 			m.players = l.Players
+			if l.Players > 0 {
+				m.emptySince = time.Time{}
+				if !s.testing && !s.counted { // the check's own players are not the game's
+					s.counted, counts = true, true
+				}
+			}
 		}
 	}
 	adopting := s.adopting
 	gone := s.adopt(listed)
 	reply := agentapi.Heartbeat200JSONResponse{Drain: s.drain, Restart: s.restart}
 	s.mu.Unlock()
+	s.dropped(func(id string) bool { return !listed[id] })
+	if counts {
+		s.save()
+	}
 	if !adopting {
 		return reply, nil
 	}
@@ -170,8 +182,26 @@ func (h *server) PlayerJoined(ctx context.Context, req agentapi.PlayerJoinedRequ
 	v := h.s.verifySeat(ctx, j.MatchId, j.PlayerId, j.Seat)
 	if !v.Ok {
 		h.s.cfg.Log.Info("a seat refused", "match", j.MatchId, "player", j.PlayerId, "reason", *v.Reason)
+	} else if h.s.joined(j.MatchId, j.PlayerId) {
+		h.s.save()
 	}
 	return agentapi.PlayerJoined200JSONResponse(v), nil
+}
+
+// joined notes a player whose seat was checked for the game, and reports whether that is new.
+func (s *Slot) joined(matchID, playerID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := s.matches[matchID]
+	if m == nil || s.testing || m.joined[playerID] {
+		return false
+	}
+	if m.joined == nil {
+		m.joined = map[string]bool{}
+	}
+	m.joined[playerID], s.checked = true, true
+	m.emptySince = time.Time{}
+	return true
 }
 
 func (s *Slot) verifySeat(ctx context.Context, matchID, playerID, seat string) agentapi.JoinVerdict {
@@ -200,8 +230,15 @@ func (h *server) PlayerLeft(_ context.Context, req agentapi.PlayerLeftRequestObj
 	s, l := h.s, *req.Body
 	s.cfg.Log.Debug("a player left", "match", l.MatchId, "player", l.PlayerId)
 	s.mu.Lock()
-	held := s.matches[l.MatchId] != nil
+	m := s.matches[l.MatchId]
+	held, seated := m != nil, m != nil && m.joined[l.PlayerId]
+	if seated {
+		delete(m.joined, l.PlayerId)
+	}
 	s.mu.Unlock()
+	if seated {
+		s.save()
+	}
 	if held && l.PlayerId != "" {
 		reason := ""
 		if l.Reason != nil {
@@ -303,12 +340,14 @@ func (h *server) MatchEnded(_ context.Context, req agentapi.MatchEndedRequestObj
 		duration = *e.DurationS
 	}
 	s.end(e.MatchId, e.Reason, duration, results, string(next))
+	s.dropped(func(id string) bool { return id == e.MatchId })
 	return agentapi.MatchEnded200JSONResponse{Next: next}, nil
 }
 
 // PostLogs forwards the SDK's log lines to slot.<id>.logs, within the per-match cap (arena plan P1.2 T05). Each
 // line is checked before any is kept; a line's fields follow its message as JSON.
 func (h *server) PostLogs(_ context.Context, req agentapi.PostLogsRequestObject) (agentapi.PostLogsResponseObject, error) {
+	mark := h.s.LogMark() // the lines are this game's, however long they take
 	sc := bufio.NewScanner(req.Body)
 	var lines []agentapi.LogLine
 	for sc.Scan() {
@@ -328,7 +367,7 @@ func (h *server) PostLogs(_ context.Context, req agentapi.PostLogsRequestObject)
 				text += " " + string(b)
 			}
 		}
-		h.s.AddLog(l.Ts, SourceSDK, l.Level, text)
+		h.s.AddLogSince(mark, l.Ts, SourceSDK, l.Level, text)
 	}
 	return agentapi.PostLogs204Response{}, nil
 }

@@ -42,6 +42,7 @@ type tunables struct {
 	exitAfter                         time.Duration // 0: never
 	beaconRate, beaconBurst           int
 	debugCommands                     bool
+	commsRooms, commsVoices           int // of one container; 0: no limit
 }
 
 func (c *Config) tunables() tunables {
@@ -62,6 +63,8 @@ func (t tunables) with(st *natsapi.AgentSettings) tunables {
 	}
 	gameapi.Count(&t.beaconRate, st.BeaconRate)
 	gameapi.Count(&t.beaconBurst, st.BeaconBurst)
+	gameapi.Count(&t.commsRooms, st.CommsRooms)
+	gameapi.Count(&t.commsVoices, st.CommsVoices)
 	t.debugCommands = st.GetDebugCommands()
 	return t
 }
@@ -231,10 +234,12 @@ func readStat(name string) (cpuTimes, error) {
 }
 
 // tee is the agent's log handler: every record goes to the agent's own log, and those at info and above also to
-// slot.<id>.logs as source "agent", so the slot's log holds what the agent saw.
+// slot.<id>.logs as source "agent", so the slot's log holds what the agent saw: that of its first container, or on a server
+// with a game in each, that of the container a line is about.
 type tee struct {
 	next  slog.Handler
 	a     *Agent
+	u     *unit // the container the lines are about; nil: the server
 	attrs string
 	group string
 }
@@ -250,7 +255,17 @@ func (t *tee) Handle(ctx context.Context, r slog.Record) error {
 			sb.WriteString(" " + t.group + at.String())
 			return true
 		})
-		us[0].slot.AddLog(r.Time, gameapi.SourceAgent, strings.ToLower(r.Level.String()), sb.String())
+		level := strings.ToLower(r.Level.String())
+		switch {
+		case !t.a.apart.Load():
+			us[0].slot.AddLog(r.Time, gameapi.SourceAgent, level, sb.String())
+		case t.u == nil: // of the whole server: no studio is shown what its neighbour does
+			us[0].slot.AddOwnLog(r.Time, level, sb.String())
+		case t.u.leaving.Load():
+			t.u.slot.AddOwnLog(r.Time, level, sb.String())
+		default:
+			t.u.slot.AddLog(r.Time, gameapi.SourceAgent, level, sb.String())
+		}
 	}
 	return t.next.Handle(ctx, r)
 }

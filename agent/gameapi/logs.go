@@ -26,6 +26,10 @@ import (
 // counted as dropped. It reports each crash dump it finds in GAME_DUMP_DIR once the file stops growing, and never
 // uploads it. Both folders are the game's, so they are read as the rest of the volume is: through s.root, never
 // through a link (openRegular), and only so much of them.
+//
+// On a server that works for one game after another (arena plan P2.8 container lending T34) a batch names whom its lines were
+// written for, and a line is never given the next one's name: what is still on its way when a game leaves is dropped. The
+// agent's own lines of no game, about the whole server or between two games, go in batches that name none.
 
 // maxBatchText bounds the text of one LogBatch, well under NATS's default 1 MB payload.
 const maxBatchText = 256 << 10
@@ -48,16 +52,26 @@ type logs struct {
 	s *Slot
 
 	mu      sync.Mutex
-	pending map[string][]*natsapi.LogBatch_LogLine // by match ("" for none)
-	used    map[string]*budget
-	dropped map[string]*drops
+	tenant  string // whom the server works for; "" between two games, and while told is false
+	told    bool   // the server works for one game after another: its batches name whom they are for
+	mark    uint64 // one higher for each game that left: a line begun before that is not kept
+	pending map[lineKey][]*natsapi.LogBatch_LogLine
+	used    map[lineKey]*budget
+	dropped map[lineKey]*drops
 	dumps   []*natsapi.CrashDump
 
 	// read by the logs goroutine only
+	at       uint64 // the mark of files and seen
 	files    []*logFile
 	primed   bool // the first scan ran: files already there are followed from their end
 	seen     []*dumpFile
 	nextDump time.Time
+}
+
+// lineKey is what lines are batched and capped by.
+type lineKey struct {
+	match string // "" for none
+	ours  bool   // of no game: the agent's own, for staff
 }
 
 type budget struct {
@@ -85,14 +99,48 @@ type dumpFile struct {
 }
 
 func newLogs(s *Slot) *logs {
-	return &logs{s: s, pending: map[string][]*natsapi.LogBatch_LogLine{}, used: map[string]*budget{},
-		dropped: map[string]*drops{}}
+	return &logs{s: s, pending: map[lineKey][]*natsapi.LogBatch_LogLine{}, used: map[lineKey]*budget{},
+		dropped: map[lineKey]*drops{}}
+}
+
+// WorksFor says whose lines come from now on: the game the server works for, once nothing of the last one is left (Vacate).
+func (s *Slot) WorksFor(tenancy string) {
+	l := s.logs
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.tenant, l.told = tenancy, tenancy != "" || l.told
+}
+
+// LogMark names the game the server works for now, for lines that take a while to come: AddLogSince keeps none of them once
+// that game has left.
+func (s *Slot) LogMark() uint64 {
+	s.logs.mu.Lock()
+	defer s.logs.mu.Unlock()
+	return s.logs.mark
+}
+
+// LogMarkOf is LogMark when the server still works for tenancy.
+func (s *Slot) LogMarkOf(tenancy string) (mark uint64, ok bool) {
+	s.logs.mu.Lock()
+	defer s.logs.mu.Unlock()
+	return s.logs.mark, s.logs.tenant == tenancy
 }
 
 // AddLog queues one line from source ("agent", "sdk" or a file), within the cap of the match the slot holds.
 func (s *Slot) AddLog(at time.Time, source, level, text string) {
+	s.AddLogSince(s.LogMark(), at, source, level, text)
+}
+
+// AddLogSince is AddLog for a line written for the game of mark.
+func (s *Slot) AddLogSince(mark uint64, at time.Time, source, level, text string) {
 	t := s.settings()
-	s.logs.add(s.current(), at, source, level, text, t)
+	s.logs.add(mark, lineKey{match: s.current()}, at, source, level, text, t)
+}
+
+// AddOwnLog queues a line of the agent's that is of no game: no studio is shown it.
+func (s *Slot) AddOwnLog(at time.Time, level, text string) {
+	t := s.settings()
+	s.logs.add(s.LogMark(), lineKey{ours: true}, at, SourceAgent, level, text, t)
 }
 
 // current is the match the slot holds, if it holds exactly one.
@@ -108,39 +156,45 @@ func (s *Slot) current() string {
 	return ""
 }
 
-func (l *logs) add(match string, at time.Time, source, level, text string, t tunables) {
+func (l *logs) add(mark uint64, k lineKey, at time.Time, source, level, text string, t tunables) {
 	if len(text) > t.logLineBytes {
 		text = text[:t.logLineBytes]
 	}
 	text = strings.ToValidUTF8(text, "�")
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.left(match, at, t) < len(text) {
-		d := l.drops(match)
+	if !k.ours && mark != l.mark {
+		return // its game has left
+	}
+	if k.ours = k.ours || l.told && l.tenant == ""; k.ours {
+		k.match = ""
+	}
+	if l.left(k, at, t) < len(text) {
+		d := l.drops(k)
 		d.lines++
 		d.bytes += uint64(len(text))
 		return
 	}
-	l.used[match].used += len(text)
-	l.pending[match] = append(l.pending[match], &natsapi.LogBatch_LogLine{At: timestamppb.New(at), Source: source,
+	l.used[k].used += len(text)
+	l.pending[k] = append(l.pending[k], &natsapi.LogBatch_LogLine{At: timestamppb.New(at), Source: source,
 		Level: level, Text: text})
 }
 
-// left is what match may still send this minute. l.mu is held.
-func (l *logs) left(match string, now time.Time, t tunables) int {
-	b := l.used[match]
+// left is what k may still send this minute. l.mu is held.
+func (l *logs) left(k lineKey, now time.Time, t tunables) int {
+	b := l.used[k]
 	if b == nil || now.Sub(b.start) >= time.Minute {
 		b = &budget{start: now}
-		l.used[match] = b
+		l.used[k] = b
 	}
 	return t.logPerMinute - b.used
 }
 
-func (l *logs) drops(match string) *drops {
-	d := l.dropped[match]
+func (l *logs) drops(k lineKey) *drops {
+	d := l.dropped[k]
 	if d == nil {
 		d = &drops{}
-		l.dropped[match] = d
+		l.dropped[k] = d
 	}
 	return d
 }
@@ -149,13 +203,7 @@ func (l *logs) drops(match string) *drops {
 // ctx ends.
 func (l *logs) run(ctx context.Context) {
 	for {
-		t := l.s.settings()
-		l.tail(t)
-		if now := l.s.cfg.Now(); !now.Before(l.nextDump) {
-			l.scanDumps(t)
-			l.nextDump = now.Add(t.dumpScan)
-		}
-		l.flush()
+		t := l.round()
 		select {
 		case <-ctx.Done():
 			l.flush()
@@ -165,37 +213,59 @@ func (l *logs) run(ctx context.Context) {
 	}
 }
 
+// round reads what is new and sends what there is.
+func (l *logs) round() tunables {
+	t := l.s.settings()
+	if mark := l.s.LogMark(); mark != l.at { // what is known of the last game's files says nothing of the next one's
+		l.at, l.files, l.seen = mark, nil, nil
+	}
+	l.tail(t)
+	if now := l.s.cfg.Now(); !now.Before(l.nextDump) {
+		l.scanDumps(t)
+		l.nextDump = now.Add(t.dumpScan)
+	}
+	l.flush()
+	return t
+}
+
 // flush sends the queued lines, drops and dumps, one or more batches per match.
 func (l *logs) flush() {
 	l.mu.Lock()
-	pending, dropped, dumps := l.pending, l.dropped, l.dumps
-	l.pending, l.dropped, l.dumps = map[string][]*natsapi.LogBatch_LogLine{}, map[string]*drops{}, nil
+	pending, dropped, dumps, tenant, told := l.pending, l.dropped, l.dumps, l.tenant, l.told
+	l.pending, l.dropped, l.dumps = map[lineKey][]*natsapi.LogBatch_LogLine{}, map[lineKey]*drops{}, nil
 	l.mu.Unlock()
-	matches := map[string]bool{}
-	for m := range pending {
-		matches[m] = true
+	keys := map[lineKey]bool{}
+	for k := range pending {
+		keys[k] = true
 	}
-	for m := range dropped {
-		matches[m] = true
+	for k := range dropped {
+		keys[k] = true
 	}
 	for _, d := range dumps {
-		matches[d.GetMatchId()] = true
+		keys[lineKey{match: d.GetMatchId()}] = true
 	}
-	for m := range matches {
-		b := &natsapi.LogBatch{SlotId: l.s.cfg.SlotID, MatchId: m}
-		if d := dropped[m]; d != nil {
+	for k := range keys {
+		batch := func() *natsapi.LogBatch {
+			b := &natsapi.LogBatch{SlotId: l.s.cfg.SlotID, MatchId: k.match, TenancyKnown: told}
+			if !k.ours {
+				b.Tenancy = tenant
+			}
+			return b
+		}
+		b := batch()
+		if d := dropped[k]; d != nil {
 			b.DroppedLines, b.DroppedBytes = d.lines, d.bytes
 		}
 		for _, d := range dumps {
-			if d.GetMatchId() == m {
+			if !k.ours && d.GetMatchId() == k.match {
 				b.Dumps = append(b.Dumps, d)
 			}
 		}
 		size := 0
-		for _, line := range pending[m] {
+		for _, line := range pending[k] {
 			if size+len(line.GetText()) > maxBatchText && len(b.Lines) > 0 {
 				l.s.cfg.Logs(b)
-				b, size = &natsapi.LogBatch{SlotId: l.s.cfg.SlotID, MatchId: m}, 0
+				b, size = batch(), 0
 			}
 			b.Lines = append(b.Lines, line)
 			size += len(line.GetText())
@@ -211,7 +281,7 @@ func (l *logs) flush() {
 func (l *logs) tail(t tunables) {
 	names := l.s.regularFiles(l.s.cfg.LogDir, t.logMaxFiles)
 	var kept []*logFile
-	match := l.s.current()
+	k := lineKey{match: l.s.current()}
 	for _, name := range names {
 		f, fi, err := l.s.openRegular(path.Join(l.s.cfg.LogDir, name))
 		if err != nil {
@@ -228,7 +298,7 @@ func (l *logs) tail(t tunables) {
 			lf.offset, lf.partial, lf.last = 0, nil, nil
 		}
 		lf.name, lf.fi = name, fi
-		l.read(f, lf, match, t)
+		l.read(f, lf, k, t)
 		_ = f.Close()
 		kept = append(kept, lf)
 	}
@@ -256,10 +326,10 @@ func (l *logs) known(fi os.FileInfo) *logFile {
 }
 
 // read sends the whole lines added to lf since its offset, within the match's budget.
-func (l *logs) read(f *os.File, lf *logFile, match string, t tunables) {
+func (l *logs) read(f *os.File, lf *logFile, k lineKey, t tunables) {
 	now := l.s.cfg.Now()
 	l.mu.Lock()
-	room := max(l.left(match, now, t), 0) + t.logLineBytes
+	room := max(l.left(k, now, t), 0) + t.logLineBytes
 	l.mu.Unlock()
 	avail := lf.fi.Size() - lf.offset
 	n := min(avail, int64(room))
@@ -274,7 +344,9 @@ func (l *logs) read(f *os.File, lf *logFile, match string, t tunables) {
 	lf.last = append([]byte(nil), lf.last[max(len(lf.last)-fingerprint, 0):]...)
 	if skipped := avail - int64(got); skipped > 0 { // over the budget: skip to the end
 		l.mu.Lock()
-		l.drops(match).bytes += uint64(skipped)
+		if l.mark == l.at {
+			l.drops(k).bytes += uint64(skipped)
+		}
 		l.mu.Unlock()
 		lf.offset, lf.partial, lf.last = lf.fi.Size(), nil, nil
 	}
@@ -286,11 +358,11 @@ func (l *logs) read(f *os.File, lf *logFile, match string, t tunables) {
 		if i < 0 {
 			break
 		}
-		l.add(match, now, source, "", strings.TrimSuffix(string(data[:i]), "\r"), t)
+		l.add(l.at, k, now, source, "", strings.TrimSuffix(string(data[:i]), "\r"), t)
 		data = data[i+1:]
 	}
 	if len(data) > t.logLineBytes { // a line too long to wait for: send what fits
-		l.add(match, now, source, "", string(data), t)
+		l.add(l.at, k, now, source, "", string(data), t)
 		data = nil
 	}
 	lf.partial = append([]byte(nil), data...)
@@ -300,7 +372,7 @@ func (l *logs) read(f *os.File, lf *logFile, match string, t tunables) {
 func (l *logs) scanDumps(t tunables) {
 	names := l.s.regularFiles(l.s.cfg.DumpDir, t.logMaxFiles)
 	var kept []*dumpFile
-	match := l.s.current()
+	k := lineKey{match: l.s.current()}
 	for _, name := range names {
 		f, fi, err := l.s.openRegular(path.Join(l.s.cfg.DumpDir, name))
 		if err != nil {
@@ -316,7 +388,7 @@ func (l *logs) scanDumps(t tunables) {
 		case df == nil:
 			df = &dumpFile{name: name, fi: fi}
 		case !df.reported && df.fi.Size() == fi.Size() && df.fi.ModTime().Equal(fi.ModTime()):
-			l.report(f, name, fi, match, t)
+			l.report(f, name, fi, k.match, t)
 			df.reported = true
 		default:
 			df.fi = fi
@@ -338,7 +410,9 @@ func (l *logs) report(f *os.File, name string, fi os.FileInfo, match string, t t
 	}
 	l.s.cfg.Log.Warn("the game left a crash dump", "name", name, "size", fi.Size(), "match", match)
 	l.mu.Lock()
-	l.dumps = append(l.dumps, d)
+	if l.mark == l.at { // else its game left meanwhile
+		l.dumps = append(l.dumps, d)
+	}
 	l.mu.Unlock()
 }
 

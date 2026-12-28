@@ -3,7 +3,10 @@ package gameapi
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"path"
+
+	"github.com/runonflux/arena-oss/agent/natsapi"
 )
 
 // Vacate forgets the game the slot worked for (arena plan P2.8 quick start D13): its secret, certificate, match and flag
@@ -18,6 +21,8 @@ func (s *Slot) Vacate() error {
 	err := s.emptyArena()
 	if err == nil {
 		s.helloed, s.level, s.level0, s.gameReady, s.awaitExit, s.gameMatches = false, 0, false, false, false, 0
+		s.counted, s.checked = false, false
+		clear(s.dropping)
 		s.restart, s.tripped, s.adopting, s.pending = false, false, false, nil
 		s.started = s.cfg.Now() // the next game has its whole HelloWithin
 	}
@@ -54,12 +59,15 @@ func (s *Slot) emptyArena() error {
 	return nil
 }
 
-// forget drops the lines, counts and dumps not sent yet.
+// forget drops the lines, counts and dumps of the game that left and are not sent yet, and those still on their way.
 func (l *logs) forget() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	clear(l.pending)
-	clear(l.dropped)
-	clear(l.used)
+	game := func(k lineKey) bool { return !k.ours }
+	maps.DeleteFunc(l.pending, func(k lineKey, _ []*natsapi.LogBatch_LogLine) bool { return game(k) })
+	maps.DeleteFunc(l.dropped, func(k lineKey, _ *drops) bool { return game(k) })
+	maps.DeleteFunc(l.used, func(k lineKey, _ *budget) bool { return game(k) })
 	l.dumps = nil
+	l.tenant, l.told = "", true
+	l.mark++
 }

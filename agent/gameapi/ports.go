@@ -38,11 +38,14 @@ func (s *Slot) group(g int) []Port {
 	return s.cfg.Ports[g*k : (g+1)*k]
 }
 
-// holder is the match on the group, nil for a free one. s.mu is held.
+// holder is the match on the group, or the one that ended as empty and that its game still plays (empty.go); nil for a free
+// group. s.mu is held.
 func (s *Slot) holder(g int) *match {
-	for _, m := range s.matches {
-		if h, ok := s.groupOf(Port{m.ctx.Port, m.ctx.ContainerPort}); ok && h == g {
-			return m
+	for _, ms := range []map[string]*match{s.matches, s.dropping} {
+		for _, m := range ms {
+			if h, ok := s.groupOf(Port{m.ctx.Port, m.ctx.ContainerPort}); ok && h == g {
+				return m
+			}
 		}
 	}
 	return nil

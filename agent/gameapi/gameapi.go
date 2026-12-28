@@ -74,6 +74,9 @@ type Config struct {
 	Changed func()
 	// Logs receives each batch of log lines and crash dumps, for slot.<id>.logs.
 	Logs func(*natsapi.LogBatch)
+	// Restart has the launcher of a runtime image start the game again, unless its process has ended since: a level 0 game
+	// there reads no restart file (exit.go). Nil on an image's slot.
+	Restart func(since time.Time)
 	// Comms is told when the game changes whom a match's voice and text reach.
 	Comms func(agentapi.MatchComms)
 	Now   func() time.Time
@@ -123,6 +126,9 @@ func (c *Config) defaults() {
 	if c.Events == nil {
 		c.Events = func(*natsapi.MatchEvent) {}
 	}
+	if c.Restart == nil {
+		c.Restart = func(time.Time) {}
+	}
 	if c.Changed == nil {
 		c.Changed = func() {}
 	}
@@ -162,6 +168,10 @@ type match struct {
 	seats []agentapi.SeatNotice
 	// comms are whom the match's voice and text reach, once its game said so (contract 1.5).
 	comms *agentapi.MatchComms
+	// joined are the players whose seats were checked and whom the game has not reported as left.
+	joined map[string]bool
+	// confirmedAt is when the game confirmed it, and emptySince since when nobody is in it, zero while somebody is (empty.go).
+	confirmedAt, emptySince time.Time
 }
 
 // Slot is the game's side of one slot.
@@ -188,16 +198,22 @@ type Slot struct {
 	gameReady   bool // the game can take a match: ready at level 1+, its ports or ready file at level 0
 	awaitExit   bool // level 0: a match ended; the game exits before it is ready again
 	matches     map[string]*match
-	pending     []agentapi.MatchContext // allocations the game has not taken through GET /v1/allocation
-	offered     chan struct{}           // closed and replaced when an allocation is queued
-	seated      chan struct{}           // closed and replaced when a seat is given in a held match, or a match ends
-	seq         int64
-	drain       bool
-	restart     bool // asked the game to exit with code 0 after its matches
-	lastBeat    time.Time
-	tripped     bool // the watchdog fired for the current silence
-	events      []time.Time
-	saver       saver
+	// counted and checked: in this tenancy the game has counted a player in a match, and had a seat checked. dropping are the
+	// matches that ended as empty and that its heartbeat still lists (empty.go).
+	counted, checked bool
+	dropping         map[string]*match
+	// helloedAt is when the last process said hello, and awaitFrom since when a level 0 game's exit is waited for.
+	helloedAt, awaitFrom time.Time
+	pending              []agentapi.MatchContext // allocations the game has not taken through GET /v1/allocation
+	offered              chan struct{}           // closed and replaced when an allocation is queued
+	seated               chan struct{}           // closed and replaced when a seat is given in a held match, or a match ends
+	seq                  int64
+	drain                bool
+	restart              bool // asked the game to exit with code 0 after its matches
+	lastBeat             time.Time
+	tripped              bool // the watchdog fired for the current silence
+	events               []time.Time
+	saver                saver
 	// restoredAt is when matches were taken back after a restart, which the watchdog counts from; adopting is true
 	// until the game's first heartbeat since then (state.go).
 	restoredAt time.Time
@@ -226,7 +242,7 @@ func New(cfg Config) (*Slot, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Slot{cfg: cfg, started: cfg.Now(), root: root, matches: map[string]*match{}, offered: make(chan struct{}),
+	s := &Slot{cfg: cfg, started: cfg.Now(), root: root, matches: map[string]*match{}, dropping: map[string]*match{}, offered: make(chan struct{}),
 		seated: make(chan struct{}), tun: cfg.tunables()}
 	s.restore()
 	// The drain flag a previous agent left for the game is not in force until fleet says so again (P2.2 Q17).
@@ -327,7 +343,7 @@ func (s *Slot) allocate(m *natsapi.Match) (agentapi.MatchContext, string, error)
 	if g, _ := s.groupOf(Port{ctx.Port, ctx.ContainerPort}); s.holder(g) != nil {
 		return ctx, PortBusy, nil
 	}
-	if len(s.matches) >= s.limit() {
+	if len(s.matches)+len(s.dropping) >= s.limit() {
 		return ctx, Full, nil
 	}
 	s.seq++
@@ -374,6 +390,7 @@ func (s *Slot) AddSeats(matchID string, players []*natsapi.Player, rejoin bool) 
 		return NoMatch
 	}
 	m.seats = append(m.seats, notices...)
+	m.emptySince = time.Time{} // they are on their way
 	s.wake()
 	s.mu.Unlock()
 	s.save()
@@ -479,7 +496,7 @@ func (s *Slot) confirm(matchID string) {
 		s.mu.Unlock()
 		return
 	}
-	m.confirmed = true
+	m.confirmed, m.confirmedAt = true, s.cfg.Now()
 	if m.timer != nil {
 		m.timer.Stop()
 	}
@@ -563,10 +580,10 @@ func (s *Slot) State() *natsapi.Game {
 	}
 	for _, m := range s.matches {
 		g.Matches = append(g.Matches, &natsapi.RunningMatch{MatchId: m.ctx.MatchId, PublicPort: uint32(m.ctx.Port),
-			Players: uint32(m.players), Confirmed: m.confirmed})
+			Players: uint32(m.players), Confirmed: m.confirmed, Seated: uint32(len(m.joined))})
 	}
 	slices.SortFunc(g.Matches, func(a, b *natsapi.RunningMatch) int { return int(a.PublicPort) - int(b.PublicPort) })
-	free := len(s.matches) < s.limit()
+	free := len(s.matches)+len(s.dropping) < s.limit()
 	if s.helloed || s.level0 {
 		g.MaxMatches = uint32(s.limit()) //nolint:gosec // at most the slot's ports
 	}
@@ -592,6 +609,9 @@ func (s *Slot) CodeHold(on bool) {
 	s.mu.Lock()
 	changed := s.codeHold != on
 	s.codeHold = on
+	if changed && !on && s.tenancy && !s.helloed { // its process starts now: it has its whole HelloWithin
+		s.started = s.cfg.Now()
+	}
 	s.mu.Unlock()
 	if changed {
 		s.cfg.Changed()
@@ -691,7 +711,7 @@ func (s *Slot) limit() int {
 func (s *Slot) FreePorts() []int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.matches) >= s.limit() {
+	if len(s.matches)+len(s.dropping) >= s.limit() {
 		return nil
 	}
 	var free []int

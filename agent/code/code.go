@@ -56,8 +56,18 @@ type Config struct {
 	// server (tenancy.go). Cleaned is called after it: the new secrets are to be written, then Settled called.
 	Vacate  func() error
 	Cleaned func()
-	// Logs takes the game's output and the launcher's events, to send with the slot's logs.
-	Logs func([]launcherapi.LogLine)
+	// Exited is told when the game's process last ended, with each of the launcher's reports that says so.
+	Exited func(at time.Time)
+	// Control is the port of the game's control API, which it may listen on beside Ports.
+	Control int
+	// ReportEvery is how often the launcher is to report its traffic; nil: only with changes.
+	ReportEvery func() time.Duration
+	// Path is what the AGENT_URL of a game started now ends in, empty for the launcher's own as it is; a game that runs with
+	// another is started again once idle. Starts is told of it just before the launcher is.
+	Path   func() string
+	Starts func(path string) error
+	// Logs takes the game's output and the launcher's events, to send with the slot's logs, and whom the server worked for.
+	Logs func(tenancy string, ls []launcherapi.LogLine)
 	// Ports are the game's container ports, given to it as ARENA_PORTS.
 	Ports []int
 	Log   *slog.Logger
@@ -100,6 +110,8 @@ type Manager struct {
 	tenancyRead, vacant bool
 	cleaned             time.Time // when the last tenancy ended
 	running             string    // the version the launcher runs, as it reported
+	restart             bool      // the launcher is to end the game and start it again (Restart)
+	ports               int       // how many of cfg.Ports the build listens on; 0: all
 	ahead               ahead
 }
 
@@ -131,11 +143,23 @@ func New(cfg Config) (*Manager, error) {
 	if cfg.Cleaned == nil {
 		cfg.Cleaned = func() {}
 	}
+	if cfg.ReportEvery == nil {
+		cfg.ReportEvery = func() time.Duration { return 0 }
+	}
+	if cfg.Exited == nil {
+		cfg.Exited = func(time.Time) {}
+	}
+	if cfg.Path == nil {
+		cfg.Path = func() string { return "" }
+	}
+	if cfg.Starts == nil {
+		cfg.Starts = func(string) error { return nil }
+	}
 	if cfg.Idle == nil {
 		cfg.Idle = func() bool { return true }
 	}
 	if cfg.Logs == nil {
-		cfg.Logs = func([]launcherapi.LogLine) {}
+		cfg.Logs = func(string, []launcherapi.LogLine) {}
 	}
 	if cfg.Cache == nil {
 		cfg.Cache = &Cache{}
@@ -184,6 +208,26 @@ func (m *Manager) Configure(sc *natsapi.SlotCode) {
 	}
 }
 
+// Restart has the launcher end the game and start it again, unless its process has ended after since.
+func (m *Manager) Restart(since time.Time) {
+	m.mu.Lock()
+	e := m.actual.LastExit
+	due := m.desired.Action == launcherapi.ActionRun && m.running != "" && !m.restart && (e == nil || !e.At.After(since))
+	m.restart = m.restart || due
+	m.mu.Unlock()
+	if due {
+		m.Poke()
+	}
+}
+
+// SetPorts says on how many of the server's ports, from the first, the build listens; 0 for all. The next start gives the
+// game those (ARENA_PORTS): it is told of no port that it does not declare.
+func (m *Manager) SetPorts(n int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ports = n
+}
+
 // Poke makes Run look again: the slot's matches ended.
 func (m *Manager) Poke() {
 	select {
@@ -206,6 +250,8 @@ func (m *Manager) State() *natsapi.CodeState {
 	if e := m.actual.LastExit; e != nil {
 		s.ExitCode, s.ExitSignal, s.Oom = int32(e.Code), e.Signal, e.OOM //nolint:gosec // an exit code
 	}
+	s.TcpConfined = m.actual.TCPConfined
+	s.BytesSent, s.BytesReceived = m.actual.SentBytes, m.actual.ReceivedBytes
 	s.Cached = m.cachedLocked()
 	s.Tenancy = m.kept().For
 	return s
@@ -321,14 +367,28 @@ func (m *Manager) bringUp(ctx context.Context, sc *natsapi.SlotCode) error {
 	if sha == "" {
 		return m.empty()
 	}
+	path := m.cfg.Path()
 	m.mu.Lock()
-	running, cur := m.running, m.desired.Version
+	if m.desired.Action == launcherapi.ActionStop && m.actual.Generation != m.desired.Generation {
+		m.mu.Unlock()
+		m.watch(sc)
+		return errWait // the launcher has not ended the last process: told of the same game now, it would leave it running
+	}
+	if m.restart {
+		m.restart, m.running = false, ""
+		m.mu.Unlock()
+		m.set(sha, natsapi.CodeState_STATE_STARTING, "", "")
+		m.desire(launcherapi.Desired{Action: launcherapi.ActionStop, Settings: launcherSettings(sc.GetLauncher())})
+		return errWait
+	}
+	running := m.running
+	started := m.desired.Version == sha && m.desired.AgentURL == path
 	m.mu.Unlock()
-	if running == sha && cur == sha {
+	if running == sha && started {
 		m.watch(sc)
 		return errWait
 	}
-	if cur != sha && running != "" && !m.cfg.Idle() {
+	if !started && running != "" && !m.cfg.Idle() {
 		m.set(sha, natsapi.CodeState_STATE_WAITING, "", "the slot holds a match; the new version starts after it")
 		m.cfg.Hold(true)
 		return errWait
@@ -345,7 +405,7 @@ func (m *Manager) bringUp(ctx context.Context, sc *natsapi.SlotCode) error {
 		}
 		return err
 	}
-	if cur != sha {
+	if !started {
 		m.mu.Lock()
 		vacant := m.vacant
 		m.mu.Unlock()
@@ -361,7 +421,11 @@ func (m *Manager) bringUp(ctx context.Context, sc *natsapi.SlotCode) error {
 			m.set(sha, natsapi.CodeState_STATE_FAILED, "volume", err.Error())
 			return fail("volume", false, err)
 		}
-		m.start(sc, mf, uid)
+		if err := m.cfg.Starts(path); err != nil {
+			m.set(sha, natsapi.CodeState_STATE_FAILED, "volume", err.Error())
+			return fail("volume", false, err)
+		}
+		m.start(sc, mf, uid, path)
 		m.set(sha, natsapi.CodeState_STATE_STARTING, "", "")
 	}
 	m.watch(sc)
@@ -389,10 +453,21 @@ func (m *Manager) watch(sc *natsapi.SlotCode) {
 	}
 }
 
-// start gives the launcher its new desired state.
-func (m *Manager) start(sc *natsapi.SlotCode, mf bundle.Manifest, uid int) {
-	m.desire(launcherapi.Desired{Action: launcherapi.ActionRun, UID: uid, GID: uid, Version: sc.GetSha256(),
-		Runtime: mf.Runtime, Entry: mf.Entry, Args: mf.Args, Env: sc.GetEnv(), Ports: m.cfg.Ports,
+// start gives the launcher its new desired state. Its AgentURL is the path alone here: the rest is the address the launcher
+// itself calls (backend.Desired).
+func (m *Manager) start(sc *natsapi.SlotCode, mf bundle.Manifest, uid int, path string) {
+	m.mu.Lock()
+	ports := m.cfg.Ports
+	if m.ports > 0 && m.ports < len(ports) {
+		ports = ports[:m.ports]
+	}
+	m.mu.Unlock()
+	var tcp []int
+	if path != "" { // it has a neighbour of another game: no port of its own that nobody knows of
+		tcp = append(slices.Clone(ports), m.cfg.Control)
+	}
+	m.desire(launcherapi.Desired{Action: launcherapi.ActionRun, TCPPorts: tcp, ReportEvery: launcherapi.Duration(m.cfg.ReportEvery()), UID: uid, GID: uid, Version: sc.GetSha256(),
+		Runtime: mf.Runtime, Entry: mf.Entry, Args: mf.Args, Env: sc.GetEnv(), Ports: ports, AgentURL: path,
 		GoMemLimit: sc.GetGoMemLimit(), GoMaxProcs: int(sc.GetGoMaxProcs()), Settings: launcherSettings(sc.GetLauncher())})
 }
 
@@ -665,8 +740,8 @@ func cutSuffix(s, suffix string) (string, bool) {
 	return "", false
 }
 
-// evict removes the least recently used versions until the new one fits in the slot's cache size, never the one
-// running or wanted.
+// evict removes the least recently used versions until the new one fits in the slot's cache size, never one that a
+// container of the slot runs or waits for.
 func (m *Manager) evict(sc *natsapi.SlotCode, want string) error {
 	limit := int64(sc.GetCacheBytes()) //nolint:gosec // a size
 	if limit <= 0 {
@@ -675,7 +750,7 @@ func (m *Manager) evict(sc *natsapi.SlotCode, want string) error {
 	inUse := map[string]bool{want: true}
 	for _, o := range m.cfg.Cache.all() {
 		o.mu.Lock()
-		inUse[o.running] = true
+		inUse[o.running], inUse[o.want.GetSha256()] = true, true // each container's own, when they run different games
 		o.mu.Unlock()
 	}
 	vs := m.cachedLocked()

@@ -10,6 +10,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/runonflux/arena-oss/agent/code"
 	"github.com/runonflux/arena-oss/agent/natsapi"
 	launcherapi "github.com/runonflux/arena-oss/launcher/api"
 )
@@ -46,14 +47,19 @@ func (a *Agent) codeLink(ctx context.Context, sha string) (*natsapi.CodeLink, er
 	return &l, nil
 }
 
-// launcherLogs adds the game's output and the launcher's events to the unit's logs, by their source.
-func (u *unit) launcherLogs(ls []launcherapi.LogLine) {
+// launcherLogs adds the output of tenancy's game and the launcher's events to the unit's logs, by their source, unless that
+// game has left.
+func (u *unit) launcherLogs(tenancy string, ls []launcherapi.LogLine) {
+	mark, ok := u.slot.LogMarkOf(tenancy)
+	if !ok {
+		return
+	}
 	for _, l := range ls {
 		level := "info"
 		if l.Source == launcherapi.SourceStderr {
 			level = "warn"
 		}
-		u.slot.AddLog(l.At, l.Source, level, l.Text)
+		u.slot.AddLogSince(mark, l.At, l.Source, level, l.Text)
 	}
 }
 
@@ -68,24 +74,32 @@ func (a *Agent) configureAgain() {
 	}
 }
 
-// configureCode gives the code side the slot config's code and, on a runtime slot, makes .arena/'s files the
+// configureCode gives the code side of a group its config's code and, on a runtime slot, makes .arena/'s files the
 // tenancy's (arena plan P2.8 Q16 A) before the secrets are written.
-func (a *Agent) configureCode(sc *natsapi.SlotConfig) error {
+func (a *Agent) configureCode(g group, sc *natsapi.SlotConfig) error {
 	c := sc.GetCode()
-	for _, u := range a.units {
+	for i, u := range g {
+		u.leaving.Store(!u.code.Vacated(c))
+		u.code.SetPorts(len(sc.GetPorts()))
 		u.code.Configure(c)
+		if i == 0 {
+			u.code.Ahead(sc.GetCodeAhead()) // into the cache they share
+		} else {
+			u.code.Ahead(nil)
+		}
 	}
-	a.units[0].code.Ahead(sc.GetCodeAhead()) // into the cache they share
 	if c == nil {
 		return nil
 	}
-	if slices.ContainsFunc(a.units, func(u *unit) bool { return !u.code.Vacated(c) }) {
+	if slices.ContainsFunc(g, func(u *unit) bool { return !u.code.Vacated(c) }) {
 		return errCleaning
 	}
-	if t := c.GetTenancy(); t != a.tenancy {
-		a.tenancy, a.secretsVersion = t, "" // whatever version it held, its files are another's or gone
-	}
-	return a.each(func(u *unit) error {
+	return g.each(func(u *unit) error {
+		if t := c.GetTenancy(); t != u.tenancy {
+			u.tenancy, u.secretsVersion = t, "" // whatever version it held, its files are another's or gone
+		}
+		u.leaving.Store(false)
+		u.slot.WorksFor(c.GetTenancy())
 		uid, err := u.code.User(c.GetLauncher())
 		if err != nil {
 			return fmt.Errorf("slot config: %w", err)
@@ -94,12 +108,13 @@ func (a *Agent) configureCode(sc *natsapi.SlotConfig) error {
 	})
 }
 
-// apiHandler serves the game the agent API and, on its own path, the launcher its API with the slot's key.
+// apiHandler serves the game the agent API, to that game alone when the server has others (guard.go), and, on its own path,
+// the launcher its API with the slot's key.
 func (u *unit) apiHandler() http.Handler {
-	game, launcher := u.recording(u.slot.Handler()), u.code.Handler()
+	game, launcher := u.guarded(u.recording(u.slot.Handler())), u.code.Handler()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, launcherapi.Prefix+"/") {
-			launcher.ServeHTTP(w, r)
+			launcher.ServeHTTP(w, r.WithContext(code.WithHost(r.Context(), r.Host)))
 			return
 		}
 		game.ServeHTTP(w, r)

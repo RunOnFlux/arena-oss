@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -202,7 +203,7 @@ func startIn(t *testing.T, st *store, cache, game string) *harness {
 	}
 	h.idle.Store(true)
 	m, err := New(Config{CacheDir: h.cache, GameDir: h.game, Link: st.link, Idle: h.idle.Load,
-		Hold: h.held.Store, Logs: func(ls []launcherapi.LogLine) {
+		Hold: h.held.Store, Logs: func(_ string, ls []launcherapi.LogLine) {
 			for _, l := range ls {
 				h.logs <- l
 			}
@@ -667,6 +668,34 @@ func TestAgentCode(t *testing.T) {
 			t.Fatal("a slot of an image build is held, or announces code")
 		}
 	})
+}
+
+// TestNeighboursUsers (arena plan P2.8 container lending D39): two containers' games never run as one user, also when one is
+// drawn anew.
+func TestNeighboursUsers(t *testing.T) {
+	ls := &natsapi.LauncherSettings{UserFirst: 300000, UserLast: 300001} // two, so a draw that does not look fails half the time
+	for range 20 {
+		cache := &Cache{}
+		var ms [2]*Manager
+		for i := range ms {
+			m, err := New(Config{CacheDir: t.TempDir(), KeepDir: t.TempDir(), Cache: cache, GameDir: t.TempDir(), Link: (&store{}).link, Log: slog.New(slog.DiscardHandler)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ms[i] = m
+		}
+		a, err := ms[0].User(ls)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := ms[1].User(ls)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a == b {
+			t.Fatalf("both games run as %d", a)
+		}
+	}
 }
 
 func contains(s []string, v string) bool {

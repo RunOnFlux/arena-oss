@@ -36,6 +36,8 @@ type twoUnits struct {
 	nc  *nats.Conn
 	cfg Config
 	sc  atomic.Pointer[natsapi.SlotConfig]
+	// secrets are the slot's, as fleet answers.
+	secrets atomic.Pointer[natsapi.SlotSecrets]
 	// addrs are the agent API's addresses, one a container; agent is the running agent and stop ends it.
 	addrs [2]string
 	agent *Agent
@@ -44,7 +46,7 @@ type twoUnits struct {
 	events, announces, logs *nats.Subscription
 }
 
-func newTwoUnits(t *testing.T, sc *natsapi.SlotConfig, secrets *natsapi.SlotSecrets) *twoUnits {
+func newTwoUnits(t *testing.T, sc *natsapi.SlotConfig, secrets *natsapi.SlotSecrets, with ...func(*twoUnits)) *twoUnits {
 	t.Helper()
 	url := natsServer(t)
 	nc, err := nats.Connect(url)
@@ -54,16 +56,20 @@ func newTwoUnits(t *testing.T, sc *natsapi.SlotConfig, secrets *natsapi.SlotSecr
 	t.Cleanup(nc.Close)
 	w := &twoUnits{t: t, nc: nc, cfg: testConfig(t, url)}
 	w.sc.Store(sc)
+	w.secrets.Store(secrets)
 	w.cfg.GameHost = "127.0.0.2"
 	w.cfg.More = []UnitConfig{{GameHost: "127.0.0.3", GameDir: t.TempDir(), PublicPorts: []int{23421, 23422}}}
 	w.cfg.Game.HeartbeatEvery, w.cfg.Game.Watchdog, w.cfg.Game.LogFlush = 100*time.Millisecond, 3*time.Second, 50*time.Millisecond
 	w.respond("slot.s1.jwks", func(*nats.Msg) []byte { return []byte(`{"keys":[]}`) })
 	w.respond("slot.s1.config", func(*nats.Msg) []byte { b, _ := proto.Marshal(w.sc.Load()); return b })
-	w.respond("slot.s1.secrets", func(*nats.Msg) []byte { b, _ := proto.Marshal(secrets); return b })
+	w.respond("slot.s1.secrets", func(*nats.Msg) []byte { b, _ := proto.Marshal(w.secrets.Load()); return b })
 	w.events, _ = nc.SubscribeSync("slot.s1.match")
 	w.announces, _ = nc.SubscribeSync("slot.s1.announce")
 	w.logs, _ = nc.SubscribeSync("slot.s1.logs")
 	_ = nc.Flush()
+	for _, f := range with {
+		f(w)
+	}
 	w.start()
 	return w
 }

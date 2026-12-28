@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/runonflux/arena-oss/agent/natsapi"
@@ -59,10 +60,11 @@ func (m *Manager) keep(t tenancy) error {
 // User is the slot's tenancy user (and group): drawn once from the launcher's range for each tenancy and kept, so a
 // restarted agent gives the game the same one.
 func (m *Manager) User(ls *natsapi.LauncherSettings) (int, error) {
+	others := m.others()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t := m.kept()
-	uid, err := drawUser(ls, t.UID, 0)
+	uid, err := drawUser(ls, t.UID, others)
 	if err != nil || uid == t.UID {
 		return uid, err
 	}
@@ -70,8 +72,19 @@ func (m *Manager) User(ls *natsapi.LauncherSettings) (int, error) {
 	return uid, m.keep(t)
 }
 
-// drawUser is have while it is in the launcher's range, else a user of the range other than not.
-func drawUser(ls *natsapi.LauncherSettings, have, not int) (int, error) {
+// others are the users of the slot's other containers. A game never shares one with its neighbour: the kernel counts a
+// user's processes (RLIMIT_NPROC) over every container of the machine, so one could use up the other's.
+func (m *Manager) others() (uids []int) {
+	for _, o := range m.cfg.Cache.all() {
+		if o != m {
+			uids = append(uids, o.Tenancy())
+		}
+	}
+	return uids
+}
+
+// drawUser is have while it is in the launcher's range, else a user of the range other than those of not, while it has one.
+func drawUser(ls *natsapi.LauncherSettings, have int, not []int) (int, error) {
 	first, last := int(ls.GetUserFirst()), int(ls.GetUserLast())
 	if first <= 0 || last < first {
 		return 0, fmt.Errorf("the launcher's user range %d-%d is not valid", first, last)
@@ -80,8 +93,10 @@ func drawUser(ls *natsapi.LauncherSettings, have, not int) (int, error) {
 		return have, nil
 	}
 	uid := first + rand.IntN(last-first+1) //nolint:gosec // spreads tenancies; not a secret
-	if uid == not && last > first {
-		uid = first + (uid-first+1)%(last-first+1)
+	for range min(len(not), last-first) {
+		if slices.Contains(not, uid) {
+			uid = first + (uid-first+1)%(last-first+1)
+		}
 	}
 	return uid, nil
 }
@@ -91,6 +106,13 @@ func (m *Manager) Tenancy() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.kept().UID
+}
+
+// For is whom the server works for as the agent has kept it, "" for one that was never told.
+func (m *Manager) For() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.kept().For
 }
 
 // Vacated reports whether nothing of another tenancy than sc's is on the server: before it, no secret of sc's may be
@@ -155,7 +177,7 @@ func (m *Manager) vacate(sc *natsapi.SlotCode) error {
 		return fail(reasonNotClean, true, err)
 	}
 	var uid int
-	uid, err = drawUser(sc.GetLauncher(), 0, t.UID)
+	uid, err = drawUser(sc.GetLauncher(), 0, append(m.others(), t.UID))
 	if err != nil {
 		return fail("volume", false, err)
 	}

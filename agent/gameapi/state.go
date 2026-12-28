@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -64,6 +65,9 @@ type savedState struct {
 	SlotConfig []byte       `json:"slotConfig,omitempty"`
 	Game       savedGame    `json:"game"`
 	Matches    []savedMatch `json:"matches"`
+	// Dropping are the matches that ended as empty and that the game still listed (empty.go): they keep their ports. An older
+	// reader ignores them.
+	Dropping []savedMatch `json:"dropping,omitempty"`
 }
 
 // savedGame is what the agent knows of the game process.
@@ -80,6 +84,12 @@ type savedGame struct {
 	// Matches is the most matches the game said it runs at once (contract 1.3), 0 when it did not; an older reader
 	// ignores it. The build's own number is in SlotConfig.
 	Matches int `json:"matches,omitempty"`
+	// Counted, Checked, HelloedAt and AwaitFrom are the Slot's fields of these names (empty.go, exit.go); an older reader
+	// ignores them.
+	Counted   bool      `json:"counted,omitempty"`
+	Checked   bool      `json:"checked,omitempty"`
+	HelloedAt time.Time `json:"helloedAt,omitzero"`
+	AwaitFrom time.Time `json:"awaitFrom,omitzero"`
 }
 
 // savedMatch is one match the slot holds: its context (its players and allocatedAt, its start, among them), whether
@@ -93,6 +103,10 @@ type savedMatch struct {
 	Seats []agentapi.SeatNotice `json:"seats,omitempty"`
 	// Comms are whom its voice and text reach, once the game said so (contract 1.5); an older reader ignores them.
 	Comms *agentapi.MatchComms `json:"comms,omitempty"`
+	// Joined are the players in it whose seats were checked, and ConfirmedAt when its game confirmed it; an older reader
+	// ignores them.
+	Joined      []string  `json:"joined,omitempty"`
+	ConfirmedAt time.Time `json:"confirmedAt,omitzero"`
 }
 
 // saver orders the writes of stateFile: each save takes a generation under s.mu, and a write older than the last
@@ -146,13 +160,17 @@ func (s *Slot) save() {
 func (s *Slot) snapshot() savedState {
 	st := savedState{Format: stateFormat, SlotID: s.cfg.SlotID, SavedAt: s.cfg.Now().UTC(), Seq: s.seq,
 		Game: savedGame{Helloed: s.helloed, Level: s.level, Level0: s.level0, GameReady: s.gameReady,
-			AwaitExit: s.awaitExit, Restart: s.restart, Matches: s.gameMatches}, Matches: []savedMatch{}}
+			AwaitExit: s.awaitExit, Restart: s.restart, Matches: s.gameMatches, Counted: s.counted, Checked: s.checked,
+			HelloedAt: s.helloedAt, AwaitFrom: s.awaitFrom}, Matches: []savedMatch{}}
 	if s.sc != nil {
 		st.SlotConfig, _ = proto.Marshal(s.sc)
 	}
 	for _, m := range s.matches {
 		st.Matches = append(st.Matches, savedMatch{Context: m.ctx, Confirmed: m.confirmed, Taken: m.taken, Players: m.players,
-			Seats: slices.Clone(m.seats), Comms: m.comms})
+			Seats: slices.Clone(m.seats), Comms: m.comms, Joined: slices.Sorted(maps.Keys(m.joined)), ConfirmedAt: m.confirmedAt})
+	}
+	for _, m := range s.dropping {
+		st.Dropping = append(st.Dropping, savedMatch{Context: m.ctx, Confirmed: true, Taken: true})
 	}
 	slices.SortFunc(st.Matches, func(a, b savedMatch) int { return cmp.Compare(a.Context.Seq, b.Context.Seq) })
 	return st
@@ -234,7 +252,11 @@ func (s *Slot) restore() {
 	// again when its agent announces undrained (arena plan P2.2 Q17). A move's redeployed agent keeps its volume and
 	// must start undrained (P1.3 F34, D58).
 	s.awaitExit, s.restart, s.gameMatches = g.AwaitExit, g.Restart, g.Matches
+	s.counted, s.checked, s.helloedAt, s.awaitFrom = g.Counted, g.Checked, g.HelloedAt, g.AwaitFrom
 	s.restoredAt = s.cfg.Now()
+	if s.awaitExit && s.awaitFrom.IsZero() { // an older agent's state: an exit of long ago is not the one waited for
+		s.awaitFrom = s.restoredAt
+	}
 	verify := !s.level0 // a level 0 game sends no heartbeat to check its match against
 	var ids []string
 	for _, sm := range st.Matches {
@@ -244,7 +266,16 @@ func (s *Slot) restore() {
 		}
 		id := sm.Context.MatchId
 		m := &match{ctx: sm.Context, confirmed: sm.Confirmed, taken: sm.Taken, players: sm.Players, restored: verify,
-			seats: sm.Seats, comms: sm.Comms}
+			seats: sm.Seats, comms: sm.Comms, confirmedAt: sm.ConfirmedAt}
+		if m.confirmed && m.confirmedAt.IsZero() {
+			m.confirmedAt = s.restoredAt
+		}
+		for _, p := range sm.Joined {
+			if m.joined == nil {
+				m.joined = map[string]bool{}
+			}
+			m.joined[p] = true
+		}
 		if !m.confirmed { // its confirmation time starts again: the game may have taken it just before the restart
 			m.timer = time.AfterFunc(s.tun.confirm, func() { s.unconfirmed(id) })
 		}
@@ -254,6 +285,11 @@ func (s *Slot) restore() {
 		s.matches[id] = m
 		s.seq = max(s.seq, m.ctx.Seq)
 		ids = append(ids, id)
+	}
+	for _, sm := range st.Dropping {
+		if s.restorable(sm.Context) == nil {
+			s.dropping[sm.Context.MatchId] = &match{ctx: sm.Context, emptySince: s.restoredAt}
+		}
 	}
 	s.adopting = verify && len(s.matches) > 0
 	if len(ids) > 0 {
