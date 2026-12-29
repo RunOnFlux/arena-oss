@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dependencies": {
+    ".NETStandard,Version=v2.1": {
+      "fluxarena": {
+        "type": "Project"
+      },
+      "unitystubs": {
+        "type": "Project"
+      }
+    }
+  }
+}
