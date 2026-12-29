@@ -39,7 +39,7 @@ public class PackageTests
     {
         var newest = Regex.Match(File.ReadAllText(Path.Combine(Repository(), "CHANGELOG.md")), @"^## v(\d+\.\d+\.\d+)", RegexOptions.Multiline).Groups[1].Value;
         Assert.Equal(newest, Manifest["version"].Text);
-        Assert.Equal("6000.3", Manifest["unity"].Text);
+        Assert.Equal("6000.7", Manifest["unity"].Text);
         Assert.False(Manifest["dependencies"].Exists);
         var sample = Assert.Single(Manifest["samples"].Items);
         Assert.True(File.Exists(Path.Combine(Package, sample["path"].Text!, "CoinsSample.cs")));

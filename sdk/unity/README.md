@@ -1,8 +1,8 @@
 # FluxArena SDK for Unity (preview)
 
 > **This is a preview: it has not been tried inside Unity.** Its C# is built for .NET Standard 2.1 and tested with .NET, outside
-> Unity. **Phones, IL2CPP and WebGL are unproven.** Connecting to a match's server needs TLS 1.3, which Unity has from 6.6 on;
-> Unity 6.3 has not. Please tell us what breaks.
+> Unity. **Phones, IL2CPP and WebGL are unproven.** It needs **Unity 6.7 LTS or newer**, for the TLS 1.3 of a match's
+> server. Please tell us what breaks.
 
 C# for a game's client: sign a player in (`Auth`), find a match (`Matchmaking`) or a lobby (`Lobbies`), connect and join
 (`Connection`), keep their progress (`Saves`), show who is best (`Leaderboards`), and write to friends (`Chat`). No dependency. The

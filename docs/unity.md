@@ -1,7 +1,7 @@
 # The Unity SDK (preview)
 
 > **This is a preview: it has not been tried inside Unity.** Nobody has opened it in the editor or built a game with it yet. Its C#
-> is built as Unity 6.3 builds it (C# 9, .NET Standard 2.1) and tested with .NET on Linux: against `arena dev`, a client plays the
+> is built with what Unity 6 builds (C# 9, .NET Standard 2.1) and tested with .NET on Linux: against `arena dev`, a client plays the
 > coins game beside other players. **Phones, IL2CPP and WebGL are unproven.** Tell us what breaks.
 
 [`sdk/unity`](../sdk/unity) takes a player from your game to a running match: sign in, find a match, connect, join. It is plain C#
@@ -13,19 +13,19 @@ with no dependency and shows players nothing: your game draws. It has the names 
 
 | Unity | Calls to FluxArena | Connecting to a match's server |
 | --- | --- | --- |
-| 6.6, 6.7 LTS | Should work, not tried | Should work, not tried |
-| 6.3 LTS | Should work, not tried | **Does not work with our framework's servers** |
+| **6.7 LTS** or newer | Should work, not tried | Should work, not tried |
+| 6.6 and older | Not supported | Not supported |
 | WebGL, any | No: a browser gives C# no sockets | No |
 
 Our framework's servers take TLS 1.3 only, and so does this SDK. Unity
 [added it in 6.6](https://unity.com/releases/editor/alpha/6000.6.0a3), and
-[did not bring it to 6.3](https://discussions.unity.com/t/unity-tls-1-3-websocket-handshake/1739288). There a connection ends in
-`connect_failed`. The SDK never falls back to an unchecked or older one.
+[did not bring it to 6.3 LTS](https://discussions.unity.com/t/unity-tls-1-3-websocket-handshake/1739288), so 6.7 is the first LTS
+version that can connect. The SDK never falls back to an unchecked or older one.
 
 ## Install it
 
-In Unity, **Window › Package Manager › + › Install package from git URL**, with the newest [release](https://github.com/RunOnFlux/arena-oss/releases)
-after v0.16.1 for `<release>`:
+In Unity, **Window › Package Manager › + › Install package from git URL**, with the newest [release](https://github.com/RunOnFlux/arena-oss/releases),
+v0.17.0 or later, for `<release>`:
 
 ```
 https://github.com/RunOnFlux/arena-oss.git?path=/sdk/unity#<release>
@@ -142,7 +142,7 @@ If the match has more ports than one, `Join` and `Connect` use the first. For an
 | `expired` | The match is over: queue again |
 | `no_usable_transport` | The build does not offer `tcp-tls`: see [Install it](#install-it) |
 | `wrong_certificate` | What answered is not the match's server, or its certificate has expired by this device's clock. Queue again |
-| `connect_failed`, `connection_lost` | Try again, then queue again. In Unity 6.3: see [Which Unity](#which-unity) |
+| `connect_failed`, `connection_lost` | Try again, then queue again. In a Unity older than 6.7: see [Which Unity](#which-unity) |
 | `no_port` | The match has no port of that name: check the build's ports |
 | `no_seat` | The assignment is another player's |
 | Anything else | The server's reason for refusing, such as `bad_signature` |

@@ -34,8 +34,8 @@ Images: the agent 0.15.0, `mockagent` 0.6.0 and `webgame` 0.5.0. An older agent 
   - **`arena dev`** answers both; `--live-config <file>` is the game's live config, read again as you change it.
 - **Unity SDK, a preview**, new ([guide](docs/unity.md)): sign-in, matchmaking, lobbies, connecting, saves, leaderboards and chat, in C#
   with no dependency, installed by its Git address. **It has not been tried inside Unity**: its C# is tested with .NET, and plays the
-  coins example on `arena dev`. **Phones, IL2CPP and WebGL are unproven.** Connecting to a match's server needs TLS 1.3, which Unity
-  has from 6.6 on, and the build's `tcp-tls`. The error code `wrong_certificate` is new, and only this SDK's.
+  coins example on `arena dev`. **Phones, IL2CPP and WebGL are unproven.** It needs **Unity 6.7 LTS or newer**, for the TLS
+  1.3 of a match's server, and the build's `tcp-tls`. The error code `wrong_certificate` is new, and only this SDK's.
 - **`make test MOD=sdk/unity`** runs its tests; `make ui` plays it beside a browser.
 - **`arena contract test`:** a port that misses one look after several matches is asked again for a few seconds before it counts as silent.
 
