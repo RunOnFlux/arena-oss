@@ -113,13 +113,28 @@ func (s *session) checkSeveral(ctx context.Context, h agentapi.Hello, hellos int
 	case !ok:
 		return fail(fmt.Sprintf("once they were over, the next match was not taken within %s", s.o.ConfirmWithin))
 	}
-	if missing, detail, err := s.h.Listening(ctx); err != nil {
+	missing, detail, err := s.stillListening(ctx)
+	if err != nil {
 		return err
-	} else if len(missing) > 0 {
+	}
+	if len(missing) > 0 {
 		return fail("after them a port no longer answers: " + detail)
 	}
 	s.add(12, severalName, severalWhat, viaAgentAPI, Pass, "%d matches at once on %d ports, each ended under its own ID, then %s with the same process", n, n*s.o.PortsPerMatch, next.MatchId)
 	return nil
+}
+
+// stillListening asks the ports again for ConfirmWithin while one does not answer: a look has only a moment for each, in
+// which a busy machine may not answer.
+func (s *session) stillListening(ctx context.Context) (missing []Port, detail string, err error) {
+	for until := time.Now().Add(s.o.ConfirmWithin); ; {
+		if missing, detail, err = s.h.Listening(ctx); err != nil || len(missing) == 0 || time.Now().After(until) {
+			return missing, detail, err
+		}
+		if err := sleep(ctx, poll); err != nil {
+			return nil, "", err
+		}
+	}
 }
 
 func (s *session) severalMatch(ctx context.Context, i int, length time.Duration) (agentapi.MatchContext, error) {

@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -59,5 +60,28 @@ func TestSeveralMatches(t *testing.T) {
 				t.Errorf("item 12: %+v; want it to say %q", r.Checks, c.says)
 			}
 		})
+	}
+}
+
+// slowPorts are a harness's whose ports answer from the nth look on.
+type slowPorts struct {
+	Harness
+	looks, from int
+}
+
+func (h *slowPorts) Listening(context.Context) ([]Port, string, error) {
+	if h.looks++; h.looks < h.from {
+		return []Port{{Number: 1}}, "silent", nil
+	}
+	return nil, "answers", nil
+}
+
+// A port that does not answer at the first look has a while to; one that never does is missing.
+func TestStillListening(t *testing.T) {
+	for from, want := range map[int]int{1: 0, 3: 0, 1 << 30: 1} {
+		s := &session{h: &slowPorts{from: from}, o: Options{ConfirmWithin: time.Second}}
+		if missing, detail, err := s.stillListening(t.Context()); err != nil || len(missing) != want {
+			t.Errorf("answers from look %d: missing %v (%s), %v", from, missing, detail, err)
+		}
 	}
 }
