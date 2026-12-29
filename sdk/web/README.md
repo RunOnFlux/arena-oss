@@ -1,7 +1,7 @@
 # FluxArena Web SDK
 
 TypeScript for browser game clients, compiled to ES modules with no runtime dependency (arena plan P2.5 D10): sign a
-player in (`Auth`), find a match (`Matchmaking`), connect and join (`connect`, `join`), keep their progress (`Saves`), show who is best (`Leaderboards`), and netcode helpers. `@fluxarena/sdk/lobbies`,
+player in (`Auth`), find a match (`Matchmaking`), connect and join (`connect`, `join`), keep their progress (`Saves`) and small values (`Keys`), read the live config (`LiveConfig`), show who is best (`Leaderboards`), and netcode helpers. `@fluxarena/sdk/lobbies`,
 `@fluxarena/sdk/chat` and `@fluxarena/sdk/voice` load on their own. The guide is
 [docs/web-sdk.md](https://github.com/RunOnFlux/arena-oss/blob/main/docs/web-sdk.md). FluxArena shows players nothing: these calls give your client what to draw.
 
@@ -39,6 +39,8 @@ console.log(joined(done), done.options, done.assignment);
 | `joined(ticket)` | `"new"`, `"late_join"` or `"rejoin"` |
 | `tally(vote, option)` | An option's counts, most votes first |
 | `Saves`: `list()`, `get(slot)`, `put(slot, data, replaces)`, `delete(slot, replaces)` | `/v1/players/{playerId}/saves[/{slot}]`; `ArenaError` `version_conflict` and the limits' codes ([guide](../../docs/web-sdk.md#saves)) |
+| `Keys`: `get(key)`, `set(key, value)`, `delete(key)`, `list(prefix)` | `/v1/players/{playerId}/kv[/{key}]` ([guide](../../docs/web-sdk.md#keys)) |
+| `LiveConfig`: `read()`, `watch(changed, signal)`, `values`, `version` | `GET /v1/config`, with the client key ([guide](../../docs/web-sdk.md#live-config)) |
 | `byChooser(options)` | The options of the picker (`player`) and of the vote (`vote`) |
 
 `token` may be a function, asked at each call, for a token that refreshes. The game server learns of late joiners and

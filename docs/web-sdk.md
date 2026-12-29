@@ -138,6 +138,61 @@ Authorization: Bearer <access token>
 `GET` and `DELETE` have the same address, a deletion with `?expectedVersion=1` or `?overwrite=true`, and
 `GET <api>/v1/players/<playerId>/saves` lists them. Your backend makes the same calls with its server key, for any player.
 
+## Keys
+
+Small JSON values by name, for each player: their settings, a counter, what they have unlocked. The game needs **Player data** on.
+
+```ts compile
+import { Auth, Keys } from "@fluxarena/sdk";
+
+const api = "https://api.example.com";
+const auth = new Auth({ api, clientKey: "ck_..." });
+const { playerId } = await auth.signIn();
+const keys = new Keys({ api, playerId, token: () => auth.token() });
+
+await keys.set("settings", { music: false, sens: 0.4 });
+const settings = await keys.get<{ music: boolean }>("settings"); // undefined: no such key
+const hats = await keys.list("hat:"); // a Map of every key that starts with hat:
+```
+
+A player has at most 100 keys of 16 KiB each, unless your game has other limits. A key has 1 to 128 of the characters
+`A-Z a-z 0-9 _ - . :`. Writes count with [saves](#saves): 60 a minute for a player. Past a limit the call throws
+`resource_exhausted`, whose message names the limit.
+
+**Keys or saves?** The last write to a key wins, whichever device it came from. For progress that must not be lost that way, use
+a save. **Trust** is the same: the player's device writes keys, except those that start with `server-`, which only your
+backend writes, with a server key.
+
+The calls, for a client in another language: `PUT <api>/v1/players/<playerId>/kv/<key>` with `{"json": "{\"music\":false}"}`, the
+value as text, which comes back exactly as it was sent; `GET` and `DELETE` at the same address; and
+`GET <api>/v1/players/<playerId>/kv?prefix=hat:` for a list, in pages by `pageToken`.
+
+## Live config
+
+JSON you change while your game runs, without a release: a speed, an event, a switch. The game needs **Player data** on. Publish it
+in the console, at **Players › Live config**, or with your AI agent.
+
+**Every player can read it.** Put no password, key or secret in it, and nothing you want to keep as a surprise.
+
+```ts compile
+import { LiveConfig } from "@fluxarena/sdk";
+
+const config = new LiveConfig<{ speed: number }>({ api: "https://api.example.com", clientKey: "ck_..." });
+const stop = new AbortController();
+void config.watch(({ speed = 5 }) => console.log("speed", speed), stop.signal); // 5 until you publish one
+```
+
+`watch` reads it at once and then about once a minute, and calls you only when it changed. Nobody has to be signed in. Give each
+value a default in your code: before the first version there are none, and the platform may be out of reach. `read()` reads it
+once.
+
+Each publish makes a version, and you can go back to an earlier one. When two people publish at once, the second is told and
+decides again. A config has at most 64 KiB. A player's own device reads it, so let your game server decide what matters.
+
+For a client in another language: `GET <api>/v1/config?version=<the one you have>` with the client key. The answer has `version`,
+`values` and `pollSeconds`, how long to wait before you ask again; when nothing changed, `unchanged` in place of `values`. Take any
+version that differs from yours, also a lower one: that is a rollback.
+
 ## Leaderboards
 
 Who is best, over all time, this week or this month. Like saves they need **Player data** on. You make each leaderboard once, in

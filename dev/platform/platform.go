@@ -6,8 +6,8 @@
 // What it does not play, it refuses with a message that says to use staging (D3): tickets of several players, votes, teams, ratings, server
 // keys, and every call of the API that is not a game client's. Of what the platform answers it leaves out a ticket's team
 // and vote, a queue's options (its list is always empty) and an assignment's nextCertSha256, connectToken and extra. A
-// match's config, as the game reads it, has no policy but late join and rejoin. Players' saves, names, matches, scores, lobbies
-// and chat are kept until it ends, under the limits a game starts with; its leaderboards are those of Config.
+// match's config, as the game reads it, has no policy but late join and rejoin. Players' saves, keys, names, matches, scores,
+// lobbies and chat are kept until it ends, under the limits a game starts with; its leaderboards and its live config are those of Config.
 package platform
 
 import (
@@ -63,6 +63,8 @@ type Config struct {
 	MaxPlayers int
 	// Boards are the game's leaderboards, empty at each start.
 	Boards []Board
+	// LiveConfig is the file of the game's live config, a JSON object, read again as clients ask; none when empty.
+	LiveConfig string
 	// Voice and Text are whom a match's voice and text reach until its game says otherwise, as a queue's config says it;
 	// off by default.
 	Voice, Text comms.Mode
@@ -115,6 +117,8 @@ type Platform struct {
 	order    []string // the tickets' IDs, oldest first
 	matches  map[string]*match
 	saves    saves
+	keys     map[string]map[string]keyValue // by player and key
+	live     live
 	boards   boards
 	server   *Server
 	voice    voice
@@ -158,6 +162,7 @@ func New(ctx context.Context, c Config) (*Platform, error) {
 		return nil, err
 	}
 	p := &Platform{c: c, seats: key, sessions: newSessions(c.Key), tickets: map[string]*ticket{}, matches: map[string]*match{}, saves: newSaves(),
+		keys:    map[string]map[string]keyValue{},
 		lobbies: lobbies{}, chat: newChat(), done: ctx.Done()}
 	if p.boards, err = newBoards(c.Boards, time.Now()); err != nil {
 		return nil, err

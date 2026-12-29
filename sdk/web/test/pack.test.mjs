@@ -22,11 +22,11 @@ test("the packed SDK installs and works in an empty project", () => {
     assert.deepEqual(files.filter((f) => !/^(LICENSE|README\.md|package\.json|dist\/src\/[a-z]+(\.d\.ts|\.js))$/.test(f)), []);
     writeFileSync(join(dir, "package.json"), '{"private":true,"type":"module"}');
     run(dir, "npm", "install", "--offline", "--no-audit", "--no-fund", join(dir, packed.filename));
-    writeFileSync(join(dir, "use.ts"), `import { Auth, Matchmaking, join } from "@fluxarena/sdk";
+    writeFileSync(join(dir, "use.ts"), `import { Auth, Keys, LiveConfig, Matchmaking, join } from "@fluxarena/sdk";
 import { Chat } from "@fluxarena/sdk/chat";
 import { Lobbies, type Lobby } from "@fluxarena/sdk/lobbies";
 import { joinVoice } from "@fluxarena/sdk/voice";
-const all: unknown[] = [Auth, Matchmaking, join, Chat, Lobbies, joinVoice];
+const all: unknown[] = [Auth, Keys, LiveConfig, Matchmaking, join, Chat, Lobbies, joinVoice];
 if (all.some((x) => typeof x !== "function")) throw new Error("something is missing");
 export type L = Lobby;
 `);
