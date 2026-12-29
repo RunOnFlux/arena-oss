@@ -177,6 +177,19 @@ func (d *driven) AddSeats(matchID string, players []agentapi.Player, rejoin bool
 	return addSeats(d.slot, matchID, players, rejoin)
 }
 
+// Kick takes a player's seat in a held match back as Control.kick would (contract 1.6).
+func (d *driven) Kick(matchID, playerID, reason string) error {
+	return kick(d.slot, matchID, playerID, reason)
+}
+
+// kick takes a seat back through slot; the suite sees for itself whether the game reads it.
+func kick(slot *gameapi.Slot, matchID, playerID, reason string) error {
+	if why := slot.Kick(matchID, playerID, reason); why != "" {
+		return errors.New("the agent refused the kick: " + why)
+	}
+	return nil
+}
+
 // addSeats gives seats through slot as allocator's slot.<id>.seats does.
 func addSeats(slot *gameapi.Slot, matchID string, players []agentapi.Player, rejoin bool) error {
 	nm, err := matchOf(agentapi.MatchContext{MatchId: matchID, Players: players})

@@ -137,7 +137,8 @@ the player and its join token. The sample's, one JSON message:
 Your server passes the three to the agent (`POST /v1/players/joined`) and admits the player only on `ok`
 ([game-server.md](game-server.md#the-arena-contract)). A player may connect before the match has reached the server:
 the sample's game then refuses with `no_match`, and the page tries again every second, up to ten times. Other
-refusals come from the agent: `bad_signature`, `expired`, `wrong_match`, `wrong_player`, `unknown_key`.
+refusals come from the agent: `bad_signature`, `expired`, `wrong_match`, `wrong_player`, `unknown_key`, and `kicked` for a
+player who was removed from the match: don't try again.
 
 A player who reconnects (a reloaded page) joins again with the same seat. The sample keeps its dot and drops the old
 connection.

@@ -22,6 +22,7 @@ func (s *Slot) Vacate() error {
 	if err == nil {
 		s.helloed, s.level, s.level0, s.gameReady, s.awaitExit, s.gameMatches = false, 0, false, false, false, 0
 		s.counted, s.checked = false, false
+		s.hears, s.secret = hearing{}, ""
 		clear(s.dropping)
 		s.restart, s.tripped, s.adopting, s.pending = false, false, false, nil
 		s.started = s.cfg.Now() // the next game has its whole HelloWithin

@@ -453,6 +453,37 @@ func TestWebGame(t *testing.T) {
 	})
 }
 
+// TestKickedPlayerDropped (arena plan P2.6 T17): the game tells a kicked player, hangs up and takes their dot from the
+// field; they cannot come back, and the others play on. The last one kicked ends the match.
+func TestKickedPlayerDropped(t *testing.T) {
+	w := start(t, mockagent.Config{}, func(c *Config) { c.IdleAfter = wait })
+	m := w.allocate(t, "m1", time.Minute, "a", "b")
+	a, b := mustJoin(t, dialWS(t, w.port), m, "a"), mustJoin(t, dialWS(t, w.port), m, "b")
+	b.stateWith(2)
+	if err := w.agent.Kick("m1", "a", "spam"); err != nil {
+		t.Fatal(err)
+	}
+	if k := a.expect(wire.Kicked); k.MatchID != "m1" || k.Reason != "spam" {
+		t.Errorf("a was told %+v", k)
+	}
+	if _, err := a.rw.recv(wait); err == nil {
+		t.Error("a is still connected")
+	}
+	if s := b.stateWith(1); s.Dots[0].ID != "b" {
+		t.Errorf("b sees %+v", s.Dots)
+	}
+	w.waitFor(t, "a left", func(o mockagent.Observations) bool {
+		return len(o.Lefts) == 1 && o.Lefts[0].Body.PlayerId == "a" && *o.Lefts[0].Body.Reason == slot.Kicked
+	})
+	if _, r := join(t, dialWS(t, w.port), m, "a"); r.Type != wire.Refused || r.Reason != slot.Kicked {
+		t.Errorf("a joins again: %+v", r)
+	}
+	if err := w.agent.Kick("m1", "b", ""); err != nil {
+		t.Fatal(err)
+	}
+	w.waitFor(t, "match/ended", ended("m1"))
+}
+
 // TestWebGameApart plays five matches at once in one server, two players in each, and nothing of one shows in another
 // (arena plan P2.11 T11): each player sees its own match's dots, and the four matches that wait play on when the first
 // ends.

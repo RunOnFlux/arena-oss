@@ -124,6 +124,22 @@ func (b *battle) Ended(reason string) {
 		"data": map[string]any{"winner": b.sky.winner, "rounds": b.sky.round, "scores": scores}})
 }
 
+// PlayerKicked gives a kicked player's plane to an AI player, tells them and hangs up.
+func (b *battle) PlayerKicked(id, _ string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	s := b.sky.seats.Of(id)
+	if b.over || s == nil {
+		return
+	}
+	if c := s.State.c; c != nil {
+		send(c, map[string]any{"type": "ended", "reason": slot.Kicked})
+		c.Close()
+	}
+	b.sky.leave(id)
+	b.endIfEmpty()
+}
+
 func (b *battle) tick() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -197,8 +213,11 @@ func (b *battle) play(ctx context.Context, id string, c *transport.Conn) {
 func (b *battle) enter(id string, c *transport.Conn) (s *seat, refused string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.over {
+	switch {
+	case b.over:
 		return nil, slot.NoMatch
+	case b.match.Kicked(id):
+		return nil, slot.Kicked
 	}
 	s, how := b.sky.enter(b.now(), id, c)
 	if how == match.Full { // the queue takes more players than there are planes
@@ -236,6 +255,10 @@ func (b *battle) leave(id string, s *seat, c *transport.Conn) {
 	}
 	b.sky.leave(id)
 	b.match.Leave(id, "")
+	b.endIfEmpty()
+}
+
+func (b *battle) endIfEmpty() {
 	if b.sky.seats.People() == 0 { // AI players alone would hold the server for nobody
 		b.over = true
 		b.match.End("everyone_left", nil)
@@ -265,7 +288,7 @@ func main() {
 }
 
 func run(ctx context.Context, env slot.Environment, r rules) error {
-	s := slot.NewPerMatch(slot.Options{AgentURL: env.AgentURL, SDK: "planes/1"}, func(m *slot.Match) slot.MatchHandler { return newBattle(m, r) })
+	s := slot.NewPerMatch(slot.Options{AgentURL: env.AgentURL, SDK: "planes/2", Kicks: true}, func(m *slot.Match) slot.MatchHandler { return newBattle(m, r) })
 	certs := slotcert.New(slotcert.Options{Dir: filepath.Join(env.Volume, ".arena", "tls")})
 	go certs.Watch(ctx)
 	l, err := transport.ListenAll(transport.Options{Certs: certs}, env.Ports(ports...)...)

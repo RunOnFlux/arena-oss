@@ -152,6 +152,13 @@ func (v *voice) event(e *natsapi.MatchEvent) {
 	}
 }
 
+// kick ends a kicked player's connection. They get no other: the slot refuses their token (commsJoin).
+func (v *voice) kick(match, player string) {
+	if r := v.room(match); r != nil {
+		r.Remove(player)
+	}
+}
+
 // told changes a match's room as its game says, if it is open; a room opened later asks the slot (commsJoin).
 func (v *voice) told(c agentapi.MatchComms) {
 	if r := v.room(c.MatchId); r != nil {
@@ -255,6 +262,10 @@ func (a *Agent) commsJoin(match string, j *natsapi.CommsRequest_Join) *natsapi.C
 	case err != nil:
 		a.logOf(in).Debug("a player's offer", "match", match, "err", err)
 		return refused(commsBadOffer)
+	}
+	if in.slot.KickedOut(match, j.GetPlayerId()) { // while they joined
+		r.Remove(j.GetPlayerId())
+		return refused(commsNotSeated)
 	}
 	a.logOf(in).Info("voice and text joined", slog.String("match", match), slog.Int("players", r.Players()))
 	return &natsapi.CommsReply{Answer: answer, Modes: protoModes(r.Modes())}

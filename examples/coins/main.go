@@ -116,6 +116,22 @@ func (r *race) Ended(reason string) {
 	r.match.SetResults(map[string]any{"players": results})
 }
 
+// PlayerKicked removes a player whom you kicked in the console: told, hung up on, and out of the results.
+func (r *race) PlayerKicked(id, _ string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p := r.players[id]
+	if p == nil {
+		return
+	}
+	delete(r.players, id)
+	if p.c != nil {
+		send(p.c, message{Type: "ended", Reason: slot.Kicked})
+		p.c.Close()
+	}
+	r.endIfEmpty()
+}
+
 // tick moves everyone toward where they are going, hands out the coin, and sends the state.
 func (r *race) tick() {
 	r.mu.Lock()
@@ -191,7 +207,7 @@ func (r *race) play(ctx context.Context, id string, c *transport.Conn) {
 func (r *race) enter(id string, c *transport.Conn) *player {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.over {
+	if r.over || r.match.Kicked(id) {
 		return nil
 	}
 	p := r.players[id]
@@ -216,6 +232,11 @@ func (r *race) leave(p *player, c *transport.Conn) {
 	}
 	p.c = nil
 	r.match.Leave(p.ID, "")
+	r.endIfEmpty()
+}
+
+// endIfEmpty ends the match when nobody is connected.
+func (r *race) endIfEmpty() {
 	for _, other := range r.players {
 		if other.c != nil {
 			return
@@ -247,7 +268,7 @@ func main() {
 }
 
 func run(ctx context.Context, env slot.Environment) error {
-	s := slot.NewPerMatch(slot.Options{AgentURL: env.AgentURL, SDK: "coins/2"}, newRace)
+	s := slot.NewPerMatch(slot.Options{AgentURL: env.AgentURL, SDK: "coins/3", Kicks: true}, newRace)
 	certs := slotcert.New(slotcert.Options{Dir: filepath.Join(env.Volume, ".arena", "tls")})
 	go certs.Watch(ctx)
 	l, err := transport.ListenAll(transport.Options{Certs: certs}, env.Ports(ports...)...)

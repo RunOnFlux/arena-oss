@@ -170,13 +170,7 @@ func (c *control) EndRoom(_ context.Context, req controlapi.EndRoomRequestObject
 }
 
 func (c *control) KickPlayer(_ context.Context, req controlapi.KickPlayerRequestObject) (controlapi.KickPlayerResponseObject, error) {
-	err := c.withRoom(req.RoomId, func(r *room) {
-		if r.kicked == nil {
-			r.kicked = map[string]bool{}
-		}
-		r.kicked[req.Body.PlayerId] = true
-		r.Players = slices.DeleteFunc(r.Players, func(p string) bool { return p == req.Body.PlayerId })
-	})
+	err := c.withRoom(req.RoomId, func(r *room) { r.kick(req.Body.PlayerId) })
 	if err != nil {
 		return controlapi.KickPlayer404JSONResponse{NoRoomJSONResponse: controlapi.NoRoomJSONResponse(ctlError("no_room", err.Error()))}, nil
 	}

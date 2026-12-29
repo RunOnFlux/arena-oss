@@ -68,12 +68,12 @@ sample is level 1:
 | Step | Call | When | In [`framework/slot`](../framework/slot/slot.go) |
 | --- | --- | --- | --- |
 | 1. Listen | none | On start, before anything else | `Listen` ([`framework/transport`](../framework/transport)) |
-| 2. Hello | `POST /v1/hello` `{"contract":"1.3","level":1,"matches":1}` | Within 60 s of the agent's start, or the agent runs your game at level 0. Retry while the agent is not up yet: it may start after your game | `hello` |
+| 2. Hello | `POST /v1/hello` `{"contract":"1.6","level":1,"matches":1}` | Within 60 s of the agent's start, or the agent runs your game at level 0. Retry while the agent is not up yet: it may start after your game | `hello` |
 | 3. Heartbeats | `POST /v1/heartbeat` `{"matches":[{"matchId":"...","players":2}]}` (the list may be empty) | Every `heartbeatMs` of the hello reply (5 s). Three missed while you hold a match trip the watchdog: the match ends and the game is asked to restart. The reply carries `drain` (take no more matches) and `restart` (exit 0 once the match ends) | `heartbeats` |
 | 4. Ready | `POST /v1/ready` `{}` | Once you can take a match | `Run` |
 | 5. Wait for a match | `GET /v1/allocation?wait=30` | A long poll: `200` with the match context, or `204`: call again at once | `take` |
 | 6. Confirm it | `POST /v1/ready` `{"matchId":"..."}` | Within 30 s of getting it | `take` |
-| 7. Check each player's seat | `POST /v1/players/joined` `{"matchId","playerId","seat"}` | When a player connects and says who it is. Admit it only on `{"ok":true}`; otherwise `reason` says why (`bad_signature`, `expired`, `wrong_match`, `wrong_player`, `unknown_key`) | `Join` |
+| 7. Check each player's seat | `POST /v1/players/joined` `{"matchId","playerId","seat"}` | When a player connects and says who it is. Admit it only on `{"ok":true}`; otherwise `reason` says why (`bad_signature`, `expired`, `wrong_match`, `wrong_player`, `unknown_key`, `kicked`) | `Join` |
 | 8. Report leavers | `POST /v1/players/left` `{"matchId","playerId","reason"}` | When a player hangs up or goes silent. Arena keeps the seat for the queue's rejoin window | `Leave` |
 | 8a. Seats after the start (1.2) | `GET /v1/match/seats?matchId=...&after=N&wait=30` | Optional: a long poll during the match, `200` with the seats given since `after` and `next` (call again with `after=next`), `204` when none came, `404` once the match is over | `seats` |
 | 9. End the match | `POST /v1/match/ended` `{"matchId","reason","durationS","results"}` | When the game is over, and **never later than `maxDurationS` after `allocatedAt`** | `play` |
@@ -132,6 +132,29 @@ the match is over: drop it then, and stop listing it, or its port stays taken an
 The seat is the player's join token from its assignment ([player-flow.md](player-flow.md)). A player shows it to your
 game over your own protocol, however you like; your game passes it to `players/joined` and never checks it itself.
 The players' protocol is entirely yours: the contract only hears who joined, who left and when the match ended.
+
+### Kicked players
+
+You kick a player from a running match in the console, with the MCP tool `kick_player`, or from your backend with a server key:
+
+```bash
+curl -X POST "$ARENA_API/v1/allocations/m_.../kick" -H "Authorization: Bearer $ARENA_SERVER_KEY" \
+  -H 'Content-Type: application/json' -d '{"playerId":"p_...","reason":"cheating"}'
+```
+
+From then on `players/joined` refuses them with `kicked`, they get no seat in this match again, and their voice and text there end.
+The kick lasts until the match is over: it is no ban, and they may queue for another match.
+
+**Only your game can hang up on a player who is connected.** It hears of a kick in one of two ways (contract 1.6):
+
+- **Level 1:** say `"contract":"1.6"` in the hello, and long-poll `GET /v1/match/seats`. A kick is an entry with `"kicked": true`,
+  the player's ID and, if one was given, a `reason`. It is no seat: remove the player, and report `players/left` with the reason
+  `kicked`.
+- **Level 2:** declare `kick` and `rooms`. The agent finds the match's room in `GET /v1/rooms` by its `matchId`, and calls
+  `POST /v1/rooms/{roomId}/kick` on your control API. Answer `204` also for a player who is not there.
+
+The answer to whoever kicked says whether your game was told, and why not. A game that says neither keeps the player connected until
+they leave. In the Go framework it is [one method](framework.md#kicked-players). `arena contract test` checks it as advice (item 13).
 
 ## The volume
 

@@ -281,6 +281,9 @@ func (a local) RequestRestart(_ context.Context, now bool) error { return a.d.Re
 func (a local) AddSeats(_ context.Context, matchID string, players []agentapi.Player, rejoin bool) error {
 	return a.d.AddSeats(matchID, players, rejoin)
 }
+func (a local) Kick(_ context.Context, matchID, playerID, reason string) error {
+	return a.d.Kick(matchID, playerID, reason)
+}
 func (a local) Call(ctx context.Context, req mockagent.CallRequest) (mockagent.CallReply, error) {
 	return mockagent.Call(ctx, req, a.d.Secret()), nil
 }

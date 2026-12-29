@@ -151,6 +151,8 @@ export interface paths {
          *     before the wait ended; the game then calls again with the same `after`. `404` once the slot no longer holds the
          *     match: with nobody in it for minutes the agent ends a match itself (`empty`), and the game then drops it. The players join with their seat tokens through `players/joined` as any other; the notice may arrive
          *     just after the player connects. A game that holds several matches polls each.
+         *
+         *     An entry with `kicked: true` (1.6) takes a seat back instead: the game removes that player from the match.
          */
         get: operations["getSeats"];
         put?: never;
@@ -477,7 +479,7 @@ export interface components {
             /**
              * @description Why the player is refused, when `ok` is false. Known in 1.0: `bad_signature`, `expired`, `wrong_match`,
              *     `wrong_player`, `unknown_key`. A player given a seat after the start (1.2, `GET /v1/match/seats`) is admitted
-             *     the same way.
+             *     the same way. Since 1.6 also `kicked`: the player was removed from this match and does not come back to it.
              */
             reason?: string;
         };
@@ -516,7 +518,7 @@ export interface components {
             /** @description The `after` of the next call; the number of the match's seat notices so far. */
             next: number;
         };
-        /** @description One seat given in a running match. */
+        /** @description One seat given in a running match, or taken back (`kicked`). */
         SeatNotice: {
             player: components["schemas"]["Player"];
             /** @description The player held this seat already and dropped: it was given again with a fresh seat token. The game keeps the player's place (team, score) and replaces their old connection, if it is still open. */
@@ -526,6 +528,10 @@ export interface components {
              * @description When the agent was told.
              */
             at: string;
+            /** @description The player was removed from the match (1.6): the game closes their connection and takes them out of it, if they are in it. `player` has only their ID, and an empty `seat`. Absent for a seat given. */
+            kicked?: boolean;
+            /** @description Why the player was kicked, in the words of whoever did it, when they gave a reason (1.6). */
+            reason?: string;
         };
         /** @description What the game does after a match. */
         MatchEndedReply: {

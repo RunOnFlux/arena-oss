@@ -45,6 +45,15 @@ type Driven interface {
 	// AddSeats gives seats in a held match after its allocation, or with rejoin gives players their seats again
 	// (contract 1.2): the game reads them through GET /v1/match/seats.
 	AddSeats(matchID string, players []agentapi.Player, rejoin bool) error
+	// Kick takes a player's seat in a held match back (contract 1.6): the game reads it with the match's seats.
+	Kick(matchID, playerID, reason string) error
+}
+
+// KickRequest takes a player's seat in a held match back (Kick).
+type KickRequest struct {
+	MatchID  string `json:"matchId"`
+	PlayerID string `json:"playerId"`
+	Reason   string `json:"reason,omitempty"`
 }
 
 // SeatsRequest gives seats in a held match (AddSeats).
@@ -153,6 +162,12 @@ func NewDriver(a Driven) http.Handler {
 		var req SeatsRequest
 		if decode(w, r, &req) {
 			reply(w, struct{}{}, a.AddSeats(req.MatchID, req.Players, req.Rejoin))
+		}
+	})
+	mux.HandleFunc("POST /kick", func(w http.ResponseWriter, r *http.Request) {
+		var req KickRequest
+		if decode(w, r, &req) {
+			reply(w, struct{}{}, a.Kick(req.MatchID, req.PlayerID, req.Reason))
 		}
 	})
 	mux.HandleFunc("POST /seat", func(w http.ResponseWriter, r *http.Request) {
@@ -288,6 +303,12 @@ func (r *Remote) Seat(ctx context.Context, matchID, playerID string) (string, er
 // before contract 1.2) answers 404.
 func (r *Remote) AddSeats(ctx context.Context, matchID string, players []agentapi.Player, rejoin bool) error {
 	return r.do(ctx, http.MethodPost, "/seats", SeatsRequest{matchID, players, rejoin}, &struct{}{})
+}
+
+// Kick takes a player's seat in a held match back, as Agent.Kick. A driver without the endpoint (an agent or mock agent
+// before contract 1.6) answers 404.
+func (r *Remote) Kick(ctx context.Context, matchID, playerID, reason string) error {
+	return r.do(ctx, http.MethodPost, "/kick", KickRequest{matchID, playerID, reason}, &struct{}{})
 }
 
 // RequestRestart asks the game to exit with code 0, as Agent.RequestRestart.

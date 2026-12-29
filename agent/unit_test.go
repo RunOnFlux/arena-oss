@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -222,6 +223,37 @@ func TestTwoUnits(t *testing.T) {
 	}
 	both := func(a *natsapi.Announce) bool { return held(a) == [2]string{"m1", "m2"} }
 	w.until("a match in each", both)
+
+	// A kick reaches the game that plays the match, in whichever container (arena plan P2.6 T17).
+	kick := func(match string) *natsapi.ControlReply {
+		t.Helper()
+		b, _ := proto.Marshal(&natsapi.Control{Command: &natsapi.Control_Kick_{Kick: &natsapi.Control_Kick{MatchId: match, PlayerId: "p1"}}})
+		m, err := w.nc.Request("slot.s1.control", b, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rep := &natsapi.ControlReply{}
+		if err := proto.Unmarshal(m.Data, rep); err != nil {
+			t.Fatal(err)
+		}
+		return rep
+	}
+	if rep := kick("m2"); rep.GetError() != "" || !rep.GetKick().GetTold() {
+		t.Errorf("a kick from m2: %v", rep)
+	}
+	if rep := kick("m9"); rep.GetKick().GetReason() != "no_match" || rep.GetKick().GetTold() {
+		t.Errorf("a kick from a match the slot does not hold: %v", rep)
+	}
+	for i, want := range []int{http.StatusNoContent, http.StatusOK} {
+		resp, err := http.Get(fmt.Sprintf("http://%s/v1/match/seats?matchId=m%d", w.addrs[i], i+1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("m%d's seats after the kick from m2: %d, want %d", i+1, resp.StatusCode, want)
+		}
+	}
 
 	// The agent restarts: both matches from its first announce on.
 	w.stop()

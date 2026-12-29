@@ -112,6 +112,7 @@ func (s *Slot) WriteSecrets(secret string, cert, key []byte) error {
 			return err
 		}
 	}
+	s.secret = secret
 	if s.tenancy {
 		return s.chown(arena(tlsDir), 0, 0)
 	}

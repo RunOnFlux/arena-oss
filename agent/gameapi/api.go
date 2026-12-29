@@ -61,6 +61,7 @@ func (h *server) Hello(_ context.Context, req agentapi.HelloRequestObject) (agen
 	clear(s.dropping) // the last process's
 	s.restart, s.lastBeat, s.tripped = false, time.Time{}, false
 	s.gameMatches = 0 // this process's own word, not the previous one's
+	s.hears = hearingOf(hello, accepted)
 	if hello.Matches != nil && *hello.Matches > 0 {
 		s.gameMatches = *hello.Matches
 	}
@@ -193,7 +194,7 @@ func (s *Slot) joined(matchID, playerID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m := s.matches[matchID]
-	if m == nil || s.testing || m.joined[playerID] {
+	if m == nil || s.testing || m.joined[playerID] || m.kickedOut(playerID) {
 		return false
 	}
 	if m.joined == nil {
@@ -207,10 +208,14 @@ func (s *Slot) joined(matchID, playerID string) bool {
 func (s *Slot) verifySeat(ctx context.Context, matchID, playerID, seat string) agentapi.JoinVerdict {
 	refused := func(reason string) agentapi.JoinVerdict { return agentapi.JoinVerdict{Ok: false, Reason: &reason} }
 	s.mu.Lock()
-	held := s.matches[matchID] != nil
+	m := s.matches[matchID]
+	kicked := m != nil && m.kickedOut(playerID)
 	s.mu.Unlock()
-	if !held {
+	switch {
+	case m == nil:
 		return refused(jointoken.WrongMatch)
+	case kicked:
+		return refused(Kicked)
 	}
 	_, err := jointoken.Verify(seat, func(kid string) (json.RawMessage, bool) { return s.cfg.Keys(ctx, kid) },
 		jointoken.Want{Slot: s.cfg.SlotID, Match: matchID, Player: playerID, Now: s.cfg.Now()})
@@ -220,6 +225,9 @@ func (s *Slot) verifySeat(ctx context.Context, matchID, playerID, seat string) a
 		return refused(r.Reason)
 	case err != nil:
 		return refused(jointoken.BadSignature)
+	}
+	if s.KickedOut(matchID, playerID) { // while the token was checked, which may ask for a key
+		return refused(Kicked)
 	}
 	return agentapi.JoinVerdict{Ok: true}
 }
@@ -307,7 +315,11 @@ func (h *server) GetSeats(ctx context.Context, req agentapi.GetSeatsRequestObjec
 		}
 		if len(m.seats) > after {
 			out := agentapi.GetSeats200JSONResponse{MatchId: p.MatchId, Seats: slices.Clone(m.seats[after:]), Next: len(m.seats)}
+			kicks := m.handed(out.Seats)
 			s.mu.Unlock()
+			if kicks {
+				s.save()
+			}
 			return out, nil
 		}
 		seated := s.seated

@@ -106,6 +106,57 @@ func (CodeState_State) EnumDescriptor() ([]byte, []int) {
 	return file_agent_v1_agent_proto_rawDescGZIP(), []int{2, 0}
 }
 
+type Game_Kicks int32
+
+const (
+	Game_KICKS_UNSPECIFIED Game_Kicks = 0
+	// The game reads kicks (contract 1.6), or serves the control API's kick.
+	Game_KICKS_TOLD Game_Kicks = 1
+	// It does neither, as at level 0: a kicked player who is connected stays until they leave.
+	Game_KICKS_NOT_TOLD Game_Kicks = 2
+)
+
+// Enum value maps for Game_Kicks.
+var (
+	Game_Kicks_name = map[int32]string{
+		0: "KICKS_UNSPECIFIED",
+		1: "KICKS_TOLD",
+		2: "KICKS_NOT_TOLD",
+	}
+	Game_Kicks_value = map[string]int32{
+		"KICKS_UNSPECIFIED": 0,
+		"KICKS_TOLD":        1,
+		"KICKS_NOT_TOLD":    2,
+	}
+)
+
+func (x Game_Kicks) Enum() *Game_Kicks {
+	p := new(Game_Kicks)
+	*p = x
+	return p
+}
+
+func (x Game_Kicks) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Game_Kicks) Descriptor() protoreflect.EnumDescriptor {
+	return file_agent_v1_agent_proto_enumTypes[1].Descriptor()
+}
+
+func (Game_Kicks) Type() protoreflect.EnumType {
+	return &file_agent_v1_agent_proto_enumTypes[1]
+}
+
+func (x Game_Kicks) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Game_Kicks.Descriptor instead.
+func (Game_Kicks) EnumDescriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{4, 0}
+}
+
 type CommsModes_Mode int32
 
 const (
@@ -143,11 +194,11 @@ func (x CommsModes_Mode) String() string {
 }
 
 func (CommsModes_Mode) Descriptor() protoreflect.EnumDescriptor {
-	return file_agent_v1_agent_proto_enumTypes[1].Descriptor()
+	return file_agent_v1_agent_proto_enumTypes[2].Descriptor()
 }
 
 func (CommsModes_Mode) Type() protoreflect.EnumType {
-	return &file_agent_v1_agent_proto_enumTypes[1]
+	return &file_agent_v1_agent_proto_enumTypes[2]
 }
 
 func (x CommsModes_Mode) Number() protoreflect.EnumNumber {
@@ -192,11 +243,11 @@ func (x SlotConfig_Recycle) String() string {
 }
 
 func (SlotConfig_Recycle) Descriptor() protoreflect.EnumDescriptor {
-	return file_agent_v1_agent_proto_enumTypes[2].Descriptor()
+	return file_agent_v1_agent_proto_enumTypes[3].Descriptor()
 }
 
 func (SlotConfig_Recycle) Type() protoreflect.EnumType {
-	return &file_agent_v1_agent_proto_enumTypes[2]
+	return &file_agent_v1_agent_proto_enumTypes[3]
 }
 
 func (x SlotConfig_Recycle) Number() protoreflect.EnumNumber {
@@ -247,11 +298,11 @@ func (x SlotConfig_Readiness) String() string {
 }
 
 func (SlotConfig_Readiness) Descriptor() protoreflect.EnumDescriptor {
-	return file_agent_v1_agent_proto_enumTypes[3].Descriptor()
+	return file_agent_v1_agent_proto_enumTypes[4].Descriptor()
 }
 
 func (SlotConfig_Readiness) Type() protoreflect.EnumType {
-	return &file_agent_v1_agent_proto_enumTypes[3]
+	return &file_agent_v1_agent_proto_enumTypes[4]
 }
 
 func (x SlotConfig_Readiness) Number() protoreflect.EnumNumber {
@@ -304,11 +355,11 @@ func (x GamePort_Protocol) String() string {
 }
 
 func (GamePort_Protocol) Descriptor() protoreflect.EnumDescriptor {
-	return file_agent_v1_agent_proto_enumTypes[4].Descriptor()
+	return file_agent_v1_agent_proto_enumTypes[5].Descriptor()
 }
 
 func (GamePort_Protocol) Type() protoreflect.EnumType {
-	return &file_agent_v1_agent_proto_enumTypes[4]
+	return &file_agent_v1_agent_proto_enumTypes[5]
 }
 
 func (x GamePort_Protocol) Number() protoreflect.EnumNumber {
@@ -357,11 +408,11 @@ func (x CheckReport_CheckItem_Status) String() string {
 }
 
 func (CheckReport_CheckItem_Status) Descriptor() protoreflect.EnumDescriptor {
-	return file_agent_v1_agent_proto_enumTypes[5].Descriptor()
+	return file_agent_v1_agent_proto_enumTypes[6].Descriptor()
 }
 
 func (CheckReport_CheckItem_Status) Type() protoreflect.EnumType {
-	return &file_agent_v1_agent_proto_enumTypes[5]
+	return &file_agent_v1_agent_proto_enumTypes[6]
 }
 
 func (x CheckReport_CheckItem_Status) Number() protoreflect.EnumNumber {
@@ -822,6 +873,9 @@ type Game struct {
 	// that many ports and tells the game each. 0 from an agent before it, and until it has a config: allocator gives
 	// such a slot no match of a build with more than 1.
 	PortsPerMatch uint32 `protobuf:"varint,8,opt,name=ports_per_match,json=portsPerMatch,proto3" json:"ports_per_match,omitempty"`
+	// Whether the game can be told to remove a player (Control.kick; plan P2.6 D34). Unspecified from an agent before 0.15,
+	// which knows of no kick, and until the game is known.
+	Kicks         Game_Kicks `protobuf:"varint,9,opt,name=kicks,proto3,enum=agent.v1.Game_Kicks" json:"kicks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -910,6 +964,13 @@ func (x *Game) GetPortsPerMatch() uint32 {
 		return x.PortsPerMatch
 	}
 	return 0
+}
+
+func (x *Game) GetKicks() Game_Kicks {
+	if x != nil {
+		return x.Kicks
+	}
+	return Game_KICKS_UNSPECIFIED
 }
 
 // RunningMatch is one match the game holds.
@@ -1486,7 +1547,8 @@ func (x *AddSeatsRequest) GetRejoin() bool {
 type AddSeatsReply struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Accepted bool                   `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
-	// Why the agent refused: "no_match" (the slot does not hold the match) or "bad_request".
+	// Why the agent refused: "no_match" (the slot does not hold the match), "bad_request" or "kicked" (one of the players was
+	// kicked from the match; plan P2.6 D8). A refusal gives none of the seats.
 	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2098,6 +2160,7 @@ type Control struct {
 	//	*Control_Lookup_
 	//	*Control_DrainUnit_
 	//	*Control_RestartUnit_
+	//	*Control_Kick_
 	Command       isControl_Command `protobuf_oneof:"command"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2212,6 +2275,15 @@ func (x *Control) GetRestartUnit() *Control_RestartUnit {
 	return nil
 }
 
+func (x *Control) GetKick() *Control_Kick {
+	if x != nil {
+		if x, ok := x.Command.(*Control_Kick_); ok {
+			return x.Kick
+		}
+	}
+	return nil
+}
+
 type isControl_Command interface {
 	isControl_Command()
 }
@@ -2258,6 +2330,13 @@ type Control_RestartUnit_ struct {
 	RestartUnit *Control_RestartUnit `protobuf:"bytes,8,opt,name=restart_unit,json=restartUnit,proto3,oneof"`
 }
 
+type Control_Kick_ struct {
+	// Take a player's seat in a match back for the rest of it (plan P2.6 D8, T16): the agent refuses the player from now
+	// on, cuts their voice and text, and has the game remove them. The same kick again changes nothing. The agent answers
+	// in ControlReply.kick once the game was told, or could not be. One before 0.15 answers with an error and does nothing.
+	Kick *Control_Kick `protobuf:"bytes,9,opt,name=kick,proto3,oneof"`
+}
+
 func (*Control_Drain) isControl_Command() {}
 
 func (*Control_Restart_) isControl_Command() {}
@@ -2274,6 +2353,8 @@ func (*Control_DrainUnit_) isControl_Command() {}
 
 func (*Control_RestartUnit_) isControl_Command() {}
 
+func (*Control_Kick_) isControl_Command() {}
+
 // ControlReply is the agent's answer: empty, or why it could not.
 type ControlReply struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2281,7 +2362,9 @@ type ControlReply struct {
 	// The reply to inspect: the bytes of .arena/match.json, empty while the slot holds no match.
 	MatchJson []byte `protobuf:"bytes,2,opt,name=match_json,json=matchJson,proto3" json:"match_json,omitempty"`
 	// The reply to lookup: one per name asked, in order.
-	Resolved      []*ControlReply_Resolved `protobuf:"bytes,3,rep,name=resolved,proto3" json:"resolved,omitempty"`
+	Resolved []*ControlReply_Resolved `protobuf:"bytes,3,rep,name=resolved,proto3" json:"resolved,omitempty"`
+	// The reply to kick; unset from an agent that does not know the command.
+	Kick          *ControlReply_Kicked `protobuf:"bytes,4,opt,name=kick,proto3" json:"kick,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2333,6 +2416,13 @@ func (x *ControlReply) GetMatchJson() []byte {
 func (x *ControlReply) GetResolved() []*ControlReply_Resolved {
 	if x != nil {
 		return x.Resolved
+	}
+	return nil
+}
+
+func (x *ControlReply) GetKick() *ControlReply_Kicked {
+	if x != nil {
+		return x.Kick
 	}
 	return nil
 }
@@ -4928,6 +5018,67 @@ func (x *MatchEvent_PlayerLeft) GetReason() string {
 	return ""
 }
 
+type Control_Kick struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	MatchId  string                 `protobuf:"bytes,1,opt,name=match_id,json=matchId,proto3" json:"match_id,omitempty"`
+	PlayerId string                 `protobuf:"bytes,2,opt,name=player_id,json=playerId,proto3" json:"player_id,omitempty"`
+	// Why, for the game to show the player; empty when nobody said.
+	Reason        string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Control_Kick) Reset() {
+	*x = Control_Kick{}
+	mi := &file_agent_v1_agent_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Control_Kick) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Control_Kick) ProtoMessage() {}
+
+func (x *Control_Kick) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Control_Kick.ProtoReflect.Descriptor instead.
+func (*Control_Kick) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18, 0}
+}
+
+func (x *Control_Kick) GetMatchId() string {
+	if x != nil {
+		return x.MatchId
+	}
+	return ""
+}
+
+func (x *Control_Kick) GetPlayerId() string {
+	if x != nil {
+		return x.PlayerId
+	}
+	return ""
+}
+
+func (x *Control_Kick) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
 type Control_DrainUnit struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The container, counted from 0 in the spec's order.
@@ -4939,7 +5090,7 @@ type Control_DrainUnit struct {
 
 func (x *Control_DrainUnit) Reset() {
 	*x = Control_DrainUnit{}
-	mi := &file_agent_v1_agent_proto_msgTypes[48]
+	mi := &file_agent_v1_agent_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4951,7 +5102,7 @@ func (x *Control_DrainUnit) String() string {
 func (*Control_DrainUnit) ProtoMessage() {}
 
 func (x *Control_DrainUnit) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[48]
+	mi := &file_agent_v1_agent_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4964,7 +5115,7 @@ func (x *Control_DrainUnit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Control_DrainUnit.ProtoReflect.Descriptor instead.
 func (*Control_DrainUnit) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18, 0}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18, 1}
 }
 
 func (x *Control_DrainUnit) GetUnit() uint32 {
@@ -4991,7 +5142,7 @@ type Control_RestartUnit struct {
 
 func (x *Control_RestartUnit) Reset() {
 	*x = Control_RestartUnit{}
-	mi := &file_agent_v1_agent_proto_msgTypes[49]
+	mi := &file_agent_v1_agent_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5003,7 +5154,7 @@ func (x *Control_RestartUnit) String() string {
 func (*Control_RestartUnit) ProtoMessage() {}
 
 func (x *Control_RestartUnit) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[49]
+	mi := &file_agent_v1_agent_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5016,7 +5167,7 @@ func (x *Control_RestartUnit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Control_RestartUnit.ProtoReflect.Descriptor instead.
 func (*Control_RestartUnit) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18, 1}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18, 2}
 }
 
 func (x *Control_RestartUnit) GetUnit() uint32 {
@@ -5042,7 +5193,7 @@ type Control_Restart struct {
 
 func (x *Control_Restart) Reset() {
 	*x = Control_Restart{}
-	mi := &file_agent_v1_agent_proto_msgTypes[50]
+	mi := &file_agent_v1_agent_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5054,7 +5205,7 @@ func (x *Control_Restart) String() string {
 func (*Control_Restart) ProtoMessage() {}
 
 func (x *Control_Restart) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[50]
+	mi := &file_agent_v1_agent_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5067,7 +5218,7 @@ func (x *Control_Restart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Control_Restart.ProtoReflect.Descriptor instead.
 func (*Control_Restart) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18, 2}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18, 3}
 }
 
 func (x *Control_Restart) GetNow() bool {
@@ -5085,7 +5236,7 @@ type Control_ConfigChanged struct {
 
 func (x *Control_ConfigChanged) Reset() {
 	*x = Control_ConfigChanged{}
-	mi := &file_agent_v1_agent_proto_msgTypes[51]
+	mi := &file_agent_v1_agent_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5097,7 +5248,7 @@ func (x *Control_ConfigChanged) String() string {
 func (*Control_ConfigChanged) ProtoMessage() {}
 
 func (x *Control_ConfigChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[51]
+	mi := &file_agent_v1_agent_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5110,7 +5261,7 @@ func (x *Control_ConfigChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Control_ConfigChanged.ProtoReflect.Descriptor instead.
 func (*Control_ConfigChanged) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18, 3}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18, 4}
 }
 
 type Control_DebugExit struct {
@@ -5121,7 +5272,7 @@ type Control_DebugExit struct {
 
 func (x *Control_DebugExit) Reset() {
 	*x = Control_DebugExit{}
-	mi := &file_agent_v1_agent_proto_msgTypes[52]
+	mi := &file_agent_v1_agent_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5133,7 +5284,7 @@ func (x *Control_DebugExit) String() string {
 func (*Control_DebugExit) ProtoMessage() {}
 
 func (x *Control_DebugExit) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[52]
+	mi := &file_agent_v1_agent_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5146,7 +5297,7 @@ func (x *Control_DebugExit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Control_DebugExit.ProtoReflect.Descriptor instead.
 func (*Control_DebugExit) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18, 4}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18, 5}
 }
 
 type Control_Inspect struct {
@@ -5157,7 +5308,7 @@ type Control_Inspect struct {
 
 func (x *Control_Inspect) Reset() {
 	*x = Control_Inspect{}
-	mi := &file_agent_v1_agent_proto_msgTypes[53]
+	mi := &file_agent_v1_agent_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5169,7 +5320,7 @@ func (x *Control_Inspect) String() string {
 func (*Control_Inspect) ProtoMessage() {}
 
 func (x *Control_Inspect) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[53]
+	mi := &file_agent_v1_agent_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5182,7 +5333,7 @@ func (x *Control_Inspect) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Control_Inspect.ProtoReflect.Descriptor instead.
 func (*Control_Inspect) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18, 5}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18, 6}
 }
 
 type Control_Lookup struct {
@@ -5194,7 +5345,7 @@ type Control_Lookup struct {
 
 func (x *Control_Lookup) Reset() {
 	*x = Control_Lookup{}
-	mi := &file_agent_v1_agent_proto_msgTypes[54]
+	mi := &file_agent_v1_agent_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5206,7 +5357,7 @@ func (x *Control_Lookup) String() string {
 func (*Control_Lookup) ProtoMessage() {}
 
 func (x *Control_Lookup) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[54]
+	mi := &file_agent_v1_agent_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5219,7 +5370,7 @@ func (x *Control_Lookup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Control_Lookup.ProtoReflect.Descriptor instead.
 func (*Control_Lookup) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18, 6}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{18, 7}
 }
 
 func (x *Control_Lookup) GetNames() []string {
@@ -5227,6 +5378,63 @@ func (x *Control_Lookup) GetNames() []string {
 		return x.Names
 	}
 	return nil
+}
+
+// Kicked is what became of a kick.
+type ControlReply_Kicked struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The game was told: it read the kick, or took it on its control API.
+	Told bool `protobuf:"varint,1,opt,name=told,proto3" json:"told,omitempty"`
+	// Why nothing was done: "no_match" (the slot does not hold the match) or "bad_request". Or why the game was not told,
+	// while the agent refuses the player all the same: "cannot" (the game has no way to be told) or "no_answer" (it did
+	// not read the kick in time; it is there when the game next asks).
+	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ControlReply_Kicked) Reset() {
+	*x = ControlReply_Kicked{}
+	mi := &file_agent_v1_agent_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ControlReply_Kicked) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ControlReply_Kicked) ProtoMessage() {}
+
+func (x *ControlReply_Kicked) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ControlReply_Kicked.ProtoReflect.Descriptor instead.
+func (*ControlReply_Kicked) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{19, 0}
+}
+
+func (x *ControlReply_Kicked) GetTold() bool {
+	if x != nil {
+		return x.Told
+	}
+	return false
+}
+
+func (x *ControlReply_Kicked) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
 }
 
 // Resolved is what one name resolved to in the agent's container, or why it did not.
@@ -5241,7 +5449,7 @@ type ControlReply_Resolved struct {
 
 func (x *ControlReply_Resolved) Reset() {
 	*x = ControlReply_Resolved{}
-	mi := &file_agent_v1_agent_proto_msgTypes[55]
+	mi := &file_agent_v1_agent_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5253,7 +5461,7 @@ func (x *ControlReply_Resolved) String() string {
 func (*ControlReply_Resolved) ProtoMessage() {}
 
 func (x *ControlReply_Resolved) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[55]
+	mi := &file_agent_v1_agent_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5266,7 +5474,7 @@ func (x *ControlReply_Resolved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControlReply_Resolved.ProtoReflect.Descriptor instead.
 func (*ControlReply_Resolved) Descriptor() ([]byte, []int) {
-	return file_agent_v1_agent_proto_rawDescGZIP(), []int{19, 0}
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{19, 1}
 }
 
 func (x *ControlReply_Resolved) GetName() string {
@@ -5309,7 +5517,7 @@ type CheckReport_CheckItem struct {
 
 func (x *CheckReport_CheckItem) Reset() {
 	*x = CheckReport_CheckItem{}
-	mi := &file_agent_v1_agent_proto_msgTypes[56]
+	mi := &file_agent_v1_agent_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5321,7 +5529,7 @@ func (x *CheckReport_CheckItem) String() string {
 func (*CheckReport_CheckItem) ProtoMessage() {}
 
 func (x *CheckReport_CheckItem) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[56]
+	mi := &file_agent_v1_agent_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5402,7 +5610,7 @@ type LogBatch_LogLine struct {
 
 func (x *LogBatch_LogLine) Reset() {
 	*x = LogBatch_LogLine{}
-	mi := &file_agent_v1_agent_proto_msgTypes[57]
+	mi := &file_agent_v1_agent_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5414,7 +5622,7 @@ func (x *LogBatch_LogLine) String() string {
 func (*LogBatch_LogLine) ProtoMessage() {}
 
 func (x *LogBatch_LogLine) ProtoReflect() protoreflect.Message {
-	mi := &file_agent_v1_agent_proto_msgTypes[57]
+	mi := &file_agent_v1_agent_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5512,7 +5720,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\vpublic_port\x18\x01 \x01(\rR\n" +
 	"publicPort\x12%\n" +
 	"\x0econtainer_port\x18\x02 \x01(\rR\rcontainerPort\x12\x12\n" +
-	"\x04unit\x18\x03 \x01(\rR\x04unit\"\xb3\x02\n" +
+	"\x04unit\x18\x03 \x01(\rR\x04unit\"\xa3\x03\n" +
 	"\x04Game\x12\x14\n" +
 	"\x05level\x18\x01 \x01(\x05R\x05level\x12\x14\n" +
 	"\x05ready\x18\x02 \x01(\bR\x05ready\x120\n" +
@@ -5522,7 +5730,13 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x0econfig_version\x18\x06 \x01(\tR\rconfigVersion\x12\x1f\n" +
 	"\vmax_matches\x18\a \x01(\rR\n" +
 	"maxMatches\x12&\n" +
-	"\x0fports_per_match\x18\b \x01(\rR\rportsPerMatch\"\x9a\x01\n" +
+	"\x0fports_per_match\x18\b \x01(\rR\rportsPerMatch\x12*\n" +
+	"\x05kicks\x18\t \x01(\x0e2\x14.agent.v1.Game.KicksR\x05kicks\"B\n" +
+	"\x05Kicks\x12\x15\n" +
+	"\x11KICKS_UNSPECIFIED\x10\x00\x12\x0e\n" +
+	"\n" +
+	"KICKS_TOLD\x10\x01\x12\x12\n" +
+	"\x0eKICKS_NOT_TOLD\x10\x02\"\x9a\x01\n" +
 	"\fRunningMatch\x12\x19\n" +
 	"\bmatch_id\x18\x01 \x01(\tR\amatchId\x12\x1f\n" +
 	"\vpublic_port\x18\x02 \x01(\rR\n" +
@@ -5648,7 +5862,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"PlayerLeft\x12\x1b\n" +
 	"\tplayer_id\x18\x01 \x01(\tR\bplayerId\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reasonB\a\n" +
-	"\x05event\"\xaa\x05\n" +
+	"\x05event\"\xb0\x06\n" +
 	"\aControl\x12\x16\n" +
 	"\x05drain\x18\x01 \x01(\bH\x00R\x05drain\x125\n" +
 	"\arestart\x18\x02 \x01(\v2\x19.agent.v1.Control.RestartH\x00R\arestart\x12H\n" +
@@ -5659,7 +5873,12 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x06lookup\x18\x06 \x01(\v2\x18.agent.v1.Control.LookupH\x00R\x06lookup\x12<\n" +
 	"\n" +
 	"drain_unit\x18\a \x01(\v2\x1b.agent.v1.Control.DrainUnitH\x00R\tdrainUnit\x12B\n" +
-	"\frestart_unit\x18\b \x01(\v2\x1d.agent.v1.Control.RestartUnitH\x00R\vrestartUnit\x1a5\n" +
+	"\frestart_unit\x18\b \x01(\v2\x1d.agent.v1.Control.RestartUnitH\x00R\vrestartUnit\x12,\n" +
+	"\x04kick\x18\t \x01(\v2\x16.agent.v1.Control.KickH\x00R\x04kick\x1aV\n" +
+	"\x04Kick\x12\x19\n" +
+	"\bmatch_id\x18\x01 \x01(\tR\amatchId\x12\x1b\n" +
+	"\tplayer_id\x18\x02 \x01(\tR\bplayerId\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x1a5\n" +
 	"\tDrainUnit\x12\x12\n" +
 	"\x04unit\x18\x01 \x01(\rR\x04unit\x12\x14\n" +
 	"\x05drain\x18\x02 \x01(\bR\x05drain\x1a3\n" +
@@ -5673,12 +5892,16 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\aInspect\x1a\x1e\n" +
 	"\x06Lookup\x12\x14\n" +
 	"\x05names\x18\x01 \x03(\tR\x05namesB\t\n" +
-	"\acommand\"\xd4\x01\n" +
+	"\acommand\"\xbd\x02\n" +
 	"\fControlReply\x12\x14\n" +
 	"\x05error\x18\x01 \x01(\tR\x05error\x12\x1d\n" +
 	"\n" +
 	"match_json\x18\x02 \x01(\fR\tmatchJson\x12;\n" +
-	"\bresolved\x18\x03 \x03(\v2\x1f.agent.v1.ControlReply.ResolvedR\bresolved\x1aR\n" +
+	"\bresolved\x18\x03 \x03(\v2\x1f.agent.v1.ControlReply.ResolvedR\bresolved\x121\n" +
+	"\x04kick\x18\x04 \x01(\v2\x1d.agent.v1.ControlReply.KickedR\x04kick\x1a4\n" +
+	"\x06Kicked\x12\x12\n" +
+	"\x04told\x18\x01 \x01(\bR\x04told\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x1aR\n" +
 	"\bResolved\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\taddresses\x18\x02 \x03(\tR\taddresses\x12\x14\n" +
@@ -5967,183 +6190,189 @@ func file_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_agent_v1_agent_proto_rawDescData
 }
 
-var file_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 58)
+var file_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
+var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 60)
 var file_agent_v1_agent_proto_goTypes = []any{
 	(CodeState_State)(0),              // 0: agent.v1.CodeState.State
-	(CommsModes_Mode)(0),              // 1: agent.v1.CommsModes.Mode
-	(SlotConfig_Recycle)(0),           // 2: agent.v1.SlotConfig.Recycle
-	(SlotConfig_Readiness)(0),         // 3: agent.v1.SlotConfig.Readiness
-	(GamePort_Protocol)(0),            // 4: agent.v1.GamePort.Protocol
-	(CheckReport_CheckItem_Status)(0), // 5: agent.v1.CheckReport.CheckItem.Status
-	(*Announce)(nil),                  // 6: agent.v1.Announce
-	(*Unit)(nil),                      // 7: agent.v1.Unit
-	(*CodeState)(nil),                 // 8: agent.v1.CodeState
-	(*Port)(nil),                      // 9: agent.v1.Port
-	(*Game)(nil),                      // 10: agent.v1.Game
-	(*RunningMatch)(nil),              // 11: agent.v1.RunningMatch
-	(*Match)(nil),                     // 12: agent.v1.Match
-	(*MatchPort)(nil),                 // 13: agent.v1.MatchPort
-	(*Player)(nil),                    // 14: agent.v1.Player
-	(*AllocateRequest)(nil),           // 15: agent.v1.AllocateRequest
-	(*AllocateReply)(nil),             // 16: agent.v1.AllocateReply
-	(*AddSeatsRequest)(nil),           // 17: agent.v1.AddSeatsRequest
-	(*AddSeatsReply)(nil),             // 18: agent.v1.AddSeatsReply
-	(*CommsRequest)(nil),              // 19: agent.v1.CommsRequest
-	(*CommsModes)(nil),                // 20: agent.v1.CommsModes
-	(*CommsLimits)(nil),               // 21: agent.v1.CommsLimits
-	(*CommsReply)(nil),                // 22: agent.v1.CommsReply
-	(*MatchEvent)(nil),                // 23: agent.v1.MatchEvent
-	(*Control)(nil),                   // 24: agent.v1.Control
-	(*ControlReply)(nil),              // 25: agent.v1.ControlReply
-	(*SlotConfigRequest)(nil),         // 26: agent.v1.SlotConfigRequest
-	(*SlotConfig)(nil),                // 27: agent.v1.SlotConfig
-	(*UnitConfig)(nil),                // 28: agent.v1.UnitConfig
-	(*CodeAhead)(nil),                 // 29: agent.v1.CodeAhead
-	(*SlotCode)(nil),                  // 30: agent.v1.SlotCode
-	(*LauncherSettings)(nil),          // 31: agent.v1.LauncherSettings
-	(*CodeLinkRequest)(nil),           // 32: agent.v1.CodeLinkRequest
-	(*CodeLink)(nil),                  // 33: agent.v1.CodeLink
-	(*GamePort)(nil),                  // 34: agent.v1.GamePort
-	(*TestCheck)(nil),                 // 35: agent.v1.TestCheck
-	(*CheckReport)(nil),               // 36: agent.v1.CheckReport
-	(*CheckAck)(nil),                  // 37: agent.v1.CheckAck
-	(*SlotSecretsRequest)(nil),        // 38: agent.v1.SlotSecretsRequest
-	(*SlotSecrets)(nil),               // 39: agent.v1.SlotSecrets
-	(*UnitSecrets)(nil),               // 40: agent.v1.UnitSecrets
-	(*AgentSettings)(nil),             // 41: agent.v1.AgentSettings
-	(*LogBatch)(nil),                  // 42: agent.v1.LogBatch
-	(*CrashDump)(nil),                 // 43: agent.v1.CrashDump
-	(*NodeSample)(nil),                // 44: agent.v1.NodeSample
-	(*CommsRequest_Rekey)(nil),        // 45: agent.v1.CommsRequest.Rekey
-	(*CommsRequest_Join)(nil),         // 46: agent.v1.CommsRequest.Join
-	(*CommsRequest_Renew)(nil),        // 47: agent.v1.CommsRequest.Renew
-	(*CommsRequest_Remove)(nil),       // 48: agent.v1.CommsRequest.Remove
-	(*MatchEvent_Confirmed)(nil),      // 49: agent.v1.MatchEvent.Confirmed
-	(*MatchEvent_Failed)(nil),         // 50: agent.v1.MatchEvent.Failed
-	(*MatchEvent_Ended)(nil),          // 51: agent.v1.MatchEvent.Ended
-	(*MatchEvent_Watchdog)(nil),       // 52: agent.v1.MatchEvent.Watchdog
-	(*MatchEvent_PlayerLeft)(nil),     // 53: agent.v1.MatchEvent.PlayerLeft
-	(*Control_DrainUnit)(nil),         // 54: agent.v1.Control.DrainUnit
-	(*Control_RestartUnit)(nil),       // 55: agent.v1.Control.RestartUnit
-	(*Control_Restart)(nil),           // 56: agent.v1.Control.Restart
-	(*Control_ConfigChanged)(nil),     // 57: agent.v1.Control.ConfigChanged
-	(*Control_DebugExit)(nil),         // 58: agent.v1.Control.DebugExit
-	(*Control_Inspect)(nil),           // 59: agent.v1.Control.Inspect
-	(*Control_Lookup)(nil),            // 60: agent.v1.Control.Lookup
-	(*ControlReply_Resolved)(nil),     // 61: agent.v1.ControlReply.Resolved
-	(*CheckReport_CheckItem)(nil),     // 62: agent.v1.CheckReport.CheckItem
-	(*LogBatch_LogLine)(nil),          // 63: agent.v1.LogBatch.LogLine
-	(*timestamppb.Timestamp)(nil),     // 64: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),       // 65: google.protobuf.Duration
+	(Game_Kicks)(0),                   // 1: agent.v1.Game.Kicks
+	(CommsModes_Mode)(0),              // 2: agent.v1.CommsModes.Mode
+	(SlotConfig_Recycle)(0),           // 3: agent.v1.SlotConfig.Recycle
+	(SlotConfig_Readiness)(0),         // 4: agent.v1.SlotConfig.Readiness
+	(GamePort_Protocol)(0),            // 5: agent.v1.GamePort.Protocol
+	(CheckReport_CheckItem_Status)(0), // 6: agent.v1.CheckReport.CheckItem.Status
+	(*Announce)(nil),                  // 7: agent.v1.Announce
+	(*Unit)(nil),                      // 8: agent.v1.Unit
+	(*CodeState)(nil),                 // 9: agent.v1.CodeState
+	(*Port)(nil),                      // 10: agent.v1.Port
+	(*Game)(nil),                      // 11: agent.v1.Game
+	(*RunningMatch)(nil),              // 12: agent.v1.RunningMatch
+	(*Match)(nil),                     // 13: agent.v1.Match
+	(*MatchPort)(nil),                 // 14: agent.v1.MatchPort
+	(*Player)(nil),                    // 15: agent.v1.Player
+	(*AllocateRequest)(nil),           // 16: agent.v1.AllocateRequest
+	(*AllocateReply)(nil),             // 17: agent.v1.AllocateReply
+	(*AddSeatsRequest)(nil),           // 18: agent.v1.AddSeatsRequest
+	(*AddSeatsReply)(nil),             // 19: agent.v1.AddSeatsReply
+	(*CommsRequest)(nil),              // 20: agent.v1.CommsRequest
+	(*CommsModes)(nil),                // 21: agent.v1.CommsModes
+	(*CommsLimits)(nil),               // 22: agent.v1.CommsLimits
+	(*CommsReply)(nil),                // 23: agent.v1.CommsReply
+	(*MatchEvent)(nil),                // 24: agent.v1.MatchEvent
+	(*Control)(nil),                   // 25: agent.v1.Control
+	(*ControlReply)(nil),              // 26: agent.v1.ControlReply
+	(*SlotConfigRequest)(nil),         // 27: agent.v1.SlotConfigRequest
+	(*SlotConfig)(nil),                // 28: agent.v1.SlotConfig
+	(*UnitConfig)(nil),                // 29: agent.v1.UnitConfig
+	(*CodeAhead)(nil),                 // 30: agent.v1.CodeAhead
+	(*SlotCode)(nil),                  // 31: agent.v1.SlotCode
+	(*LauncherSettings)(nil),          // 32: agent.v1.LauncherSettings
+	(*CodeLinkRequest)(nil),           // 33: agent.v1.CodeLinkRequest
+	(*CodeLink)(nil),                  // 34: agent.v1.CodeLink
+	(*GamePort)(nil),                  // 35: agent.v1.GamePort
+	(*TestCheck)(nil),                 // 36: agent.v1.TestCheck
+	(*CheckReport)(nil),               // 37: agent.v1.CheckReport
+	(*CheckAck)(nil),                  // 38: agent.v1.CheckAck
+	(*SlotSecretsRequest)(nil),        // 39: agent.v1.SlotSecretsRequest
+	(*SlotSecrets)(nil),               // 40: agent.v1.SlotSecrets
+	(*UnitSecrets)(nil),               // 41: agent.v1.UnitSecrets
+	(*AgentSettings)(nil),             // 42: agent.v1.AgentSettings
+	(*LogBatch)(nil),                  // 43: agent.v1.LogBatch
+	(*CrashDump)(nil),                 // 44: agent.v1.CrashDump
+	(*NodeSample)(nil),                // 45: agent.v1.NodeSample
+	(*CommsRequest_Rekey)(nil),        // 46: agent.v1.CommsRequest.Rekey
+	(*CommsRequest_Join)(nil),         // 47: agent.v1.CommsRequest.Join
+	(*CommsRequest_Renew)(nil),        // 48: agent.v1.CommsRequest.Renew
+	(*CommsRequest_Remove)(nil),       // 49: agent.v1.CommsRequest.Remove
+	(*MatchEvent_Confirmed)(nil),      // 50: agent.v1.MatchEvent.Confirmed
+	(*MatchEvent_Failed)(nil),         // 51: agent.v1.MatchEvent.Failed
+	(*MatchEvent_Ended)(nil),          // 52: agent.v1.MatchEvent.Ended
+	(*MatchEvent_Watchdog)(nil),       // 53: agent.v1.MatchEvent.Watchdog
+	(*MatchEvent_PlayerLeft)(nil),     // 54: agent.v1.MatchEvent.PlayerLeft
+	(*Control_Kick)(nil),              // 55: agent.v1.Control.Kick
+	(*Control_DrainUnit)(nil),         // 56: agent.v1.Control.DrainUnit
+	(*Control_RestartUnit)(nil),       // 57: agent.v1.Control.RestartUnit
+	(*Control_Restart)(nil),           // 58: agent.v1.Control.Restart
+	(*Control_ConfigChanged)(nil),     // 59: agent.v1.Control.ConfigChanged
+	(*Control_DebugExit)(nil),         // 60: agent.v1.Control.DebugExit
+	(*Control_Inspect)(nil),           // 61: agent.v1.Control.Inspect
+	(*Control_Lookup)(nil),            // 62: agent.v1.Control.Lookup
+	(*ControlReply_Kicked)(nil),       // 63: agent.v1.ControlReply.Kicked
+	(*ControlReply_Resolved)(nil),     // 64: agent.v1.ControlReply.Resolved
+	(*CheckReport_CheckItem)(nil),     // 65: agent.v1.CheckReport.CheckItem
+	(*LogBatch_LogLine)(nil),          // 66: agent.v1.LogBatch.LogLine
+	(*timestamppb.Timestamp)(nil),     // 67: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),       // 68: google.protobuf.Duration
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
-	9,   // 0: agent.v1.Announce.ports:type_name -> agent.v1.Port
-	10,  // 1: agent.v1.Announce.game:type_name -> agent.v1.Game
-	64,  // 2: agent.v1.Announce.sent_at:type_name -> google.protobuf.Timestamp
-	8,   // 3: agent.v1.Announce.code:type_name -> agent.v1.CodeState
-	7,   // 4: agent.v1.Announce.units:type_name -> agent.v1.Unit
-	10,  // 5: agent.v1.Unit.game:type_name -> agent.v1.Game
-	8,   // 6: agent.v1.Unit.code:type_name -> agent.v1.CodeState
+	10,  // 0: agent.v1.Announce.ports:type_name -> agent.v1.Port
+	11,  // 1: agent.v1.Announce.game:type_name -> agent.v1.Game
+	67,  // 2: agent.v1.Announce.sent_at:type_name -> google.protobuf.Timestamp
+	9,   // 3: agent.v1.Announce.code:type_name -> agent.v1.CodeState
+	8,   // 4: agent.v1.Announce.units:type_name -> agent.v1.Unit
+	11,  // 5: agent.v1.Unit.game:type_name -> agent.v1.Game
+	9,   // 6: agent.v1.Unit.code:type_name -> agent.v1.CodeState
 	0,   // 7: agent.v1.CodeState.state:type_name -> agent.v1.CodeState.State
-	11,  // 8: agent.v1.Game.matches:type_name -> agent.v1.RunningMatch
-	64,  // 9: agent.v1.Game.last_heartbeat:type_name -> google.protobuf.Timestamp
-	14,  // 10: agent.v1.Match.players:type_name -> agent.v1.Player
-	64,  // 11: agent.v1.Match.allocated_at:type_name -> google.protobuf.Timestamp
-	13,  // 12: agent.v1.Match.ports:type_name -> agent.v1.MatchPort
-	4,   // 13: agent.v1.MatchPort.protocol:type_name -> agent.v1.GamePort.Protocol
-	12,  // 14: agent.v1.AllocateRequest.match:type_name -> agent.v1.Match
-	14,  // 15: agent.v1.AddSeatsRequest.players:type_name -> agent.v1.Player
-	46,  // 16: agent.v1.CommsRequest.join:type_name -> agent.v1.CommsRequest.Join
-	47,  // 17: agent.v1.CommsRequest.renew:type_name -> agent.v1.CommsRequest.Renew
-	48,  // 18: agent.v1.CommsRequest.remove:type_name -> agent.v1.CommsRequest.Remove
-	20,  // 19: agent.v1.CommsRequest.modes:type_name -> agent.v1.CommsModes
-	45,  // 20: agent.v1.CommsRequest.rekey:type_name -> agent.v1.CommsRequest.Rekey
-	1,   // 21: agent.v1.CommsModes.voice:type_name -> agent.v1.CommsModes.Mode
-	1,   // 22: agent.v1.CommsModes.text:type_name -> agent.v1.CommsModes.Mode
-	65,  // 23: agent.v1.CommsLimits.quiet:type_name -> google.protobuf.Duration
-	65,  // 24: agent.v1.CommsLimits.texts_every:type_name -> google.protobuf.Duration
-	20,  // 25: agent.v1.CommsReply.modes:type_name -> agent.v1.CommsModes
-	64,  // 26: agent.v1.MatchEvent.at:type_name -> google.protobuf.Timestamp
-	49,  // 27: agent.v1.MatchEvent.confirmed:type_name -> agent.v1.MatchEvent.Confirmed
-	50,  // 28: agent.v1.MatchEvent.failed:type_name -> agent.v1.MatchEvent.Failed
-	51,  // 29: agent.v1.MatchEvent.ended:type_name -> agent.v1.MatchEvent.Ended
-	52,  // 30: agent.v1.MatchEvent.watchdog:type_name -> agent.v1.MatchEvent.Watchdog
-	53,  // 31: agent.v1.MatchEvent.left:type_name -> agent.v1.MatchEvent.PlayerLeft
-	56,  // 32: agent.v1.Control.restart:type_name -> agent.v1.Control.Restart
-	57,  // 33: agent.v1.Control.config_changed:type_name -> agent.v1.Control.ConfigChanged
-	58,  // 34: agent.v1.Control.debug_exit:type_name -> agent.v1.Control.DebugExit
-	59,  // 35: agent.v1.Control.inspect:type_name -> agent.v1.Control.Inspect
-	60,  // 36: agent.v1.Control.lookup:type_name -> agent.v1.Control.Lookup
-	54,  // 37: agent.v1.Control.drain_unit:type_name -> agent.v1.Control.DrainUnit
-	55,  // 38: agent.v1.Control.restart_unit:type_name -> agent.v1.Control.RestartUnit
-	61,  // 39: agent.v1.ControlReply.resolved:type_name -> agent.v1.ControlReply.Resolved
-	2,   // 40: agent.v1.SlotConfig.recycle:type_name -> agent.v1.SlotConfig.Recycle
-	3,   // 41: agent.v1.SlotConfig.readiness:type_name -> agent.v1.SlotConfig.Readiness
-	41,  // 42: agent.v1.SlotConfig.settings:type_name -> agent.v1.AgentSettings
-	64,  // 43: agent.v1.SlotConfig.term_end:type_name -> google.protobuf.Timestamp
-	35,  // 44: agent.v1.SlotConfig.check:type_name -> agent.v1.TestCheck
-	34,  // 45: agent.v1.SlotConfig.ports:type_name -> agent.v1.GamePort
-	30,  // 46: agent.v1.SlotConfig.code:type_name -> agent.v1.SlotCode
-	29,  // 47: agent.v1.SlotConfig.code_ahead:type_name -> agent.v1.CodeAhead
-	28,  // 48: agent.v1.SlotConfig.units:type_name -> agent.v1.UnitConfig
-	65,  // 49: agent.v1.SlotConfig.empty_ends_after:type_name -> google.protobuf.Duration
-	2,   // 50: agent.v1.UnitConfig.recycle:type_name -> agent.v1.SlotConfig.Recycle
-	3,   // 51: agent.v1.UnitConfig.readiness:type_name -> agent.v1.SlotConfig.Readiness
-	34,  // 52: agent.v1.UnitConfig.ports:type_name -> agent.v1.GamePort
-	30,  // 53: agent.v1.UnitConfig.code:type_name -> agent.v1.SlotCode
-	29,  // 54: agent.v1.UnitConfig.code_ahead:type_name -> agent.v1.CodeAhead
-	35,  // 55: agent.v1.UnitConfig.check:type_name -> agent.v1.TestCheck
-	30,  // 56: agent.v1.CodeAhead.code:type_name -> agent.v1.SlotCode
-	31,  // 57: agent.v1.SlotCode.launcher:type_name -> agent.v1.LauncherSettings
-	65,  // 58: agent.v1.SlotCode.retry:type_name -> google.protobuf.Duration
-	65,  // 59: agent.v1.SlotCode.launcher_lost:type_name -> google.protobuf.Duration
-	65,  // 60: agent.v1.LauncherSettings.stop_grace:type_name -> google.protobuf.Duration
-	65,  // 61: agent.v1.LauncherSettings.backoff_first:type_name -> google.protobuf.Duration
-	65,  // 62: agent.v1.LauncherSettings.backoff_max:type_name -> google.protobuf.Duration
-	65,  // 63: agent.v1.LauncherSettings.crash_loop_window:type_name -> google.protobuf.Duration
-	65,  // 64: agent.v1.LauncherSettings.kill_every:type_name -> google.protobuf.Duration
-	64,  // 65: agent.v1.CodeLink.expires_at:type_name -> google.protobuf.Timestamp
-	4,   // 66: agent.v1.GamePort.protocol:type_name -> agent.v1.GamePort.Protocol
-	64,  // 67: agent.v1.TestCheck.deadline:type_name -> google.protobuf.Timestamp
-	65,  // 68: agent.v1.TestCheck.ports_within:type_name -> google.protobuf.Duration
-	65,  // 69: agent.v1.TestCheck.hello_within:type_name -> google.protobuf.Duration
-	65,  // 70: agent.v1.TestCheck.heartbeat:type_name -> google.protobuf.Duration
-	65,  // 71: agent.v1.TestCheck.heartbeat_slack:type_name -> google.protobuf.Duration
-	65,  // 72: agent.v1.TestCheck.confirm_within:type_name -> google.protobuf.Duration
-	65,  // 73: agent.v1.TestCheck.control_within:type_name -> google.protobuf.Duration
-	65,  // 74: agent.v1.TestCheck.match_length:type_name -> google.protobuf.Duration
-	65,  // 75: agent.v1.TestCheck.exit_within:type_name -> google.protobuf.Duration
-	62,  // 76: agent.v1.CheckReport.items:type_name -> agent.v1.CheckReport.CheckItem
-	64,  // 77: agent.v1.CheckReport.at:type_name -> google.protobuf.Timestamp
-	40,  // 78: agent.v1.SlotSecrets.more_units:type_name -> agent.v1.UnitSecrets
-	65,  // 79: agent.v1.AgentSettings.announce:type_name -> google.protobuf.Duration
-	65,  // 80: agent.v1.AgentSettings.heartbeat:type_name -> google.protobuf.Duration
-	65,  // 81: agent.v1.AgentSettings.watchdog:type_name -> google.protobuf.Duration
-	65,  // 82: agent.v1.AgentSettings.confirm:type_name -> google.protobuf.Duration
-	65,  // 83: agent.v1.AgentSettings.jwks_refresh:type_name -> google.protobuf.Duration
-	65,  // 84: agent.v1.AgentSettings.log_flush:type_name -> google.protobuf.Duration
-	65,  // 85: agent.v1.AgentSettings.dump_scan:type_name -> google.protobuf.Duration
-	65,  // 86: agent.v1.AgentSettings.expiry_margin:type_name -> google.protobuf.Duration
-	65,  // 87: agent.v1.AgentSettings.steal_every:type_name -> google.protobuf.Duration
-	65,  // 88: agent.v1.AgentSettings.redial_wait:type_name -> google.protobuf.Duration
-	65,  // 89: agent.v1.AgentSettings.exit_after:type_name -> google.protobuf.Duration
-	63,  // 90: agent.v1.LogBatch.lines:type_name -> agent.v1.LogBatch.LogLine
-	43,  // 91: agent.v1.LogBatch.dumps:type_name -> agent.v1.CrashDump
-	64,  // 92: agent.v1.CrashDump.modified:type_name -> google.protobuf.Timestamp
-	65,  // 93: agent.v1.NodeSample.window:type_name -> google.protobuf.Duration
-	64,  // 94: agent.v1.NodeSample.at:type_name -> google.protobuf.Timestamp
-	64,  // 95: agent.v1.CommsRequest.Join.until:type_name -> google.protobuf.Timestamp
-	20,  // 96: agent.v1.CommsRequest.Join.modes:type_name -> agent.v1.CommsModes
-	21,  // 97: agent.v1.CommsRequest.Join.limits:type_name -> agent.v1.CommsLimits
-	64,  // 98: agent.v1.CommsRequest.Renew.until:type_name -> google.protobuf.Timestamp
-	5,   // 99: agent.v1.CheckReport.CheckItem.status:type_name -> agent.v1.CheckReport.CheckItem.Status
-	64,  // 100: agent.v1.LogBatch.LogLine.at:type_name -> google.protobuf.Timestamp
-	101, // [101:101] is the sub-list for method output_type
-	101, // [101:101] is the sub-list for method input_type
-	101, // [101:101] is the sub-list for extension type_name
-	101, // [101:101] is the sub-list for extension extendee
-	0,   // [0:101] is the sub-list for field type_name
+	12,  // 8: agent.v1.Game.matches:type_name -> agent.v1.RunningMatch
+	67,  // 9: agent.v1.Game.last_heartbeat:type_name -> google.protobuf.Timestamp
+	1,   // 10: agent.v1.Game.kicks:type_name -> agent.v1.Game.Kicks
+	15,  // 11: agent.v1.Match.players:type_name -> agent.v1.Player
+	67,  // 12: agent.v1.Match.allocated_at:type_name -> google.protobuf.Timestamp
+	14,  // 13: agent.v1.Match.ports:type_name -> agent.v1.MatchPort
+	5,   // 14: agent.v1.MatchPort.protocol:type_name -> agent.v1.GamePort.Protocol
+	13,  // 15: agent.v1.AllocateRequest.match:type_name -> agent.v1.Match
+	15,  // 16: agent.v1.AddSeatsRequest.players:type_name -> agent.v1.Player
+	47,  // 17: agent.v1.CommsRequest.join:type_name -> agent.v1.CommsRequest.Join
+	48,  // 18: agent.v1.CommsRequest.renew:type_name -> agent.v1.CommsRequest.Renew
+	49,  // 19: agent.v1.CommsRequest.remove:type_name -> agent.v1.CommsRequest.Remove
+	21,  // 20: agent.v1.CommsRequest.modes:type_name -> agent.v1.CommsModes
+	46,  // 21: agent.v1.CommsRequest.rekey:type_name -> agent.v1.CommsRequest.Rekey
+	2,   // 22: agent.v1.CommsModes.voice:type_name -> agent.v1.CommsModes.Mode
+	2,   // 23: agent.v1.CommsModes.text:type_name -> agent.v1.CommsModes.Mode
+	68,  // 24: agent.v1.CommsLimits.quiet:type_name -> google.protobuf.Duration
+	68,  // 25: agent.v1.CommsLimits.texts_every:type_name -> google.protobuf.Duration
+	21,  // 26: agent.v1.CommsReply.modes:type_name -> agent.v1.CommsModes
+	67,  // 27: agent.v1.MatchEvent.at:type_name -> google.protobuf.Timestamp
+	50,  // 28: agent.v1.MatchEvent.confirmed:type_name -> agent.v1.MatchEvent.Confirmed
+	51,  // 29: agent.v1.MatchEvent.failed:type_name -> agent.v1.MatchEvent.Failed
+	52,  // 30: agent.v1.MatchEvent.ended:type_name -> agent.v1.MatchEvent.Ended
+	53,  // 31: agent.v1.MatchEvent.watchdog:type_name -> agent.v1.MatchEvent.Watchdog
+	54,  // 32: agent.v1.MatchEvent.left:type_name -> agent.v1.MatchEvent.PlayerLeft
+	58,  // 33: agent.v1.Control.restart:type_name -> agent.v1.Control.Restart
+	59,  // 34: agent.v1.Control.config_changed:type_name -> agent.v1.Control.ConfigChanged
+	60,  // 35: agent.v1.Control.debug_exit:type_name -> agent.v1.Control.DebugExit
+	61,  // 36: agent.v1.Control.inspect:type_name -> agent.v1.Control.Inspect
+	62,  // 37: agent.v1.Control.lookup:type_name -> agent.v1.Control.Lookup
+	56,  // 38: agent.v1.Control.drain_unit:type_name -> agent.v1.Control.DrainUnit
+	57,  // 39: agent.v1.Control.restart_unit:type_name -> agent.v1.Control.RestartUnit
+	55,  // 40: agent.v1.Control.kick:type_name -> agent.v1.Control.Kick
+	64,  // 41: agent.v1.ControlReply.resolved:type_name -> agent.v1.ControlReply.Resolved
+	63,  // 42: agent.v1.ControlReply.kick:type_name -> agent.v1.ControlReply.Kicked
+	3,   // 43: agent.v1.SlotConfig.recycle:type_name -> agent.v1.SlotConfig.Recycle
+	4,   // 44: agent.v1.SlotConfig.readiness:type_name -> agent.v1.SlotConfig.Readiness
+	42,  // 45: agent.v1.SlotConfig.settings:type_name -> agent.v1.AgentSettings
+	67,  // 46: agent.v1.SlotConfig.term_end:type_name -> google.protobuf.Timestamp
+	36,  // 47: agent.v1.SlotConfig.check:type_name -> agent.v1.TestCheck
+	35,  // 48: agent.v1.SlotConfig.ports:type_name -> agent.v1.GamePort
+	31,  // 49: agent.v1.SlotConfig.code:type_name -> agent.v1.SlotCode
+	30,  // 50: agent.v1.SlotConfig.code_ahead:type_name -> agent.v1.CodeAhead
+	29,  // 51: agent.v1.SlotConfig.units:type_name -> agent.v1.UnitConfig
+	68,  // 52: agent.v1.SlotConfig.empty_ends_after:type_name -> google.protobuf.Duration
+	3,   // 53: agent.v1.UnitConfig.recycle:type_name -> agent.v1.SlotConfig.Recycle
+	4,   // 54: agent.v1.UnitConfig.readiness:type_name -> agent.v1.SlotConfig.Readiness
+	35,  // 55: agent.v1.UnitConfig.ports:type_name -> agent.v1.GamePort
+	31,  // 56: agent.v1.UnitConfig.code:type_name -> agent.v1.SlotCode
+	30,  // 57: agent.v1.UnitConfig.code_ahead:type_name -> agent.v1.CodeAhead
+	36,  // 58: agent.v1.UnitConfig.check:type_name -> agent.v1.TestCheck
+	31,  // 59: agent.v1.CodeAhead.code:type_name -> agent.v1.SlotCode
+	32,  // 60: agent.v1.SlotCode.launcher:type_name -> agent.v1.LauncherSettings
+	68,  // 61: agent.v1.SlotCode.retry:type_name -> google.protobuf.Duration
+	68,  // 62: agent.v1.SlotCode.launcher_lost:type_name -> google.protobuf.Duration
+	68,  // 63: agent.v1.LauncherSettings.stop_grace:type_name -> google.protobuf.Duration
+	68,  // 64: agent.v1.LauncherSettings.backoff_first:type_name -> google.protobuf.Duration
+	68,  // 65: agent.v1.LauncherSettings.backoff_max:type_name -> google.protobuf.Duration
+	68,  // 66: agent.v1.LauncherSettings.crash_loop_window:type_name -> google.protobuf.Duration
+	68,  // 67: agent.v1.LauncherSettings.kill_every:type_name -> google.protobuf.Duration
+	67,  // 68: agent.v1.CodeLink.expires_at:type_name -> google.protobuf.Timestamp
+	5,   // 69: agent.v1.GamePort.protocol:type_name -> agent.v1.GamePort.Protocol
+	67,  // 70: agent.v1.TestCheck.deadline:type_name -> google.protobuf.Timestamp
+	68,  // 71: agent.v1.TestCheck.ports_within:type_name -> google.protobuf.Duration
+	68,  // 72: agent.v1.TestCheck.hello_within:type_name -> google.protobuf.Duration
+	68,  // 73: agent.v1.TestCheck.heartbeat:type_name -> google.protobuf.Duration
+	68,  // 74: agent.v1.TestCheck.heartbeat_slack:type_name -> google.protobuf.Duration
+	68,  // 75: agent.v1.TestCheck.confirm_within:type_name -> google.protobuf.Duration
+	68,  // 76: agent.v1.TestCheck.control_within:type_name -> google.protobuf.Duration
+	68,  // 77: agent.v1.TestCheck.match_length:type_name -> google.protobuf.Duration
+	68,  // 78: agent.v1.TestCheck.exit_within:type_name -> google.protobuf.Duration
+	65,  // 79: agent.v1.CheckReport.items:type_name -> agent.v1.CheckReport.CheckItem
+	67,  // 80: agent.v1.CheckReport.at:type_name -> google.protobuf.Timestamp
+	41,  // 81: agent.v1.SlotSecrets.more_units:type_name -> agent.v1.UnitSecrets
+	68,  // 82: agent.v1.AgentSettings.announce:type_name -> google.protobuf.Duration
+	68,  // 83: agent.v1.AgentSettings.heartbeat:type_name -> google.protobuf.Duration
+	68,  // 84: agent.v1.AgentSettings.watchdog:type_name -> google.protobuf.Duration
+	68,  // 85: agent.v1.AgentSettings.confirm:type_name -> google.protobuf.Duration
+	68,  // 86: agent.v1.AgentSettings.jwks_refresh:type_name -> google.protobuf.Duration
+	68,  // 87: agent.v1.AgentSettings.log_flush:type_name -> google.protobuf.Duration
+	68,  // 88: agent.v1.AgentSettings.dump_scan:type_name -> google.protobuf.Duration
+	68,  // 89: agent.v1.AgentSettings.expiry_margin:type_name -> google.protobuf.Duration
+	68,  // 90: agent.v1.AgentSettings.steal_every:type_name -> google.protobuf.Duration
+	68,  // 91: agent.v1.AgentSettings.redial_wait:type_name -> google.protobuf.Duration
+	68,  // 92: agent.v1.AgentSettings.exit_after:type_name -> google.protobuf.Duration
+	66,  // 93: agent.v1.LogBatch.lines:type_name -> agent.v1.LogBatch.LogLine
+	44,  // 94: agent.v1.LogBatch.dumps:type_name -> agent.v1.CrashDump
+	67,  // 95: agent.v1.CrashDump.modified:type_name -> google.protobuf.Timestamp
+	68,  // 96: agent.v1.NodeSample.window:type_name -> google.protobuf.Duration
+	67,  // 97: agent.v1.NodeSample.at:type_name -> google.protobuf.Timestamp
+	67,  // 98: agent.v1.CommsRequest.Join.until:type_name -> google.protobuf.Timestamp
+	21,  // 99: agent.v1.CommsRequest.Join.modes:type_name -> agent.v1.CommsModes
+	22,  // 100: agent.v1.CommsRequest.Join.limits:type_name -> agent.v1.CommsLimits
+	67,  // 101: agent.v1.CommsRequest.Renew.until:type_name -> google.protobuf.Timestamp
+	6,   // 102: agent.v1.CheckReport.CheckItem.status:type_name -> agent.v1.CheckReport.CheckItem.Status
+	67,  // 103: agent.v1.LogBatch.LogLine.at:type_name -> google.protobuf.Timestamp
+	104, // [104:104] is the sub-list for method output_type
+	104, // [104:104] is the sub-list for method input_type
+	104, // [104:104] is the sub-list for extension type_name
+	104, // [104:104] is the sub-list for extension extendee
+	0,   // [0:104] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
@@ -6175,6 +6404,7 @@ func file_agent_v1_agent_proto_init() {
 		(*Control_Lookup_)(nil),
 		(*Control_DrainUnit_)(nil),
 		(*Control_RestartUnit_)(nil),
+		(*Control_Kick_)(nil),
 	}
 	file_agent_v1_agent_proto_msgTypes[21].OneofWrappers = []any{}
 	file_agent_v1_agent_proto_msgTypes[22].OneofWrappers = []any{}
@@ -6186,8 +6416,8 @@ func file_agent_v1_agent_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_agent_proto_rawDesc), len(file_agent_v1_agent_proto_rawDesc)),
-			NumEnums:      6,
-			NumMessages:   58,
+			NumEnums:      7,
+			NumMessages:   60,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

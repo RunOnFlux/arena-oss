@@ -65,6 +65,8 @@ type Agent interface {
 	RequestRestart(ctx context.Context, now bool) error
 	// AddSeats gives seats in a held match after its allocation (contract 1.2, item 11).
 	AddSeats(ctx context.Context, matchID string, players []agentapi.Player, rejoin bool) error
+	// Kick takes a player's seat in a held match back (contract 1.6, item 13).
+	Kick(ctx context.Context, matchID, playerID, reason string) error
 	// Call makes a control API call from where the agent runs, with the slot secret when req.Secret is set.
 	Call(ctx context.Context, req mockagent.CallRequest) (mockagent.CallReply, error)
 }

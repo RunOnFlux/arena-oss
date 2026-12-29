@@ -161,6 +161,30 @@ tick, a player coming back to their place, late joiners.
 - `Slot.Run` returns nil when the process should exit: exit with code 0. Another code counts as a crash.
 - Optional methods: `SeatGiven` hears of late joiners and returning players, `Ending` of the longest time coming near.
 
+### Kicked players
+
+You or your backend can kick a player from a running match ([how](game-server.md#kicked-players)). `Slot.Join` refuses them from
+then on by itself. To remove one who is connected, set `slot.Options.Kicks` and give your match this method:
+
+```go
+func (r *room) PlayerKicked(id, reason string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if c := r.players[id]; c != nil {
+		_ = c.Send([]byte(`{"type":"kicked"}`))
+		c.Close()
+		delete(r.players, id)
+	}
+}
+```
+
+- **They may not be connected.** Forget what you keep for their return too.
+- **They may be on their way in.** Where you add a player to your state, under the same lock, turn them away if
+  `Match.Kicked(id)` says so.
+- `reason` is what whoever kicked them wrote, and may be empty. Show it only if your players should read it.
+- The framework reports them as gone; call `Match.Leave` for them or not. End the match if nobody is left.
+- Without `Kicks` a connected player stays until they leave, and the console says so.
+
 ### Several matches at once
 
 A server made with `slot.NewPerMatch` plays up to five matches at once, each on a port of its own (or [several](#several-ports-for-each-match)), and tells the platform

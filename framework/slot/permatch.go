@@ -27,6 +27,12 @@ type MatchSeatHandler interface {
 	SeatGiven(p agentapi.Player, rejoin bool)
 }
 
+// MatchKickHandler is a MatchHandler that removes a player kicked from its match (KickHandler). Set Options.Kicks with it:
+// the hello says so before there is a match to look at.
+type MatchKickHandler interface {
+	PlayerKicked(playerID, reason string)
+}
+
 // MatchEndWarner is a MatchHandler told that its match is about to reach its longest time (EndWarner).
 type MatchEndWarner interface {
 	Ending(in time.Duration)
@@ -47,7 +53,12 @@ func NewPerMatch(o Options, start func(*Match) MatchHandler) *Slot {
 // perMatch is the Handler that passes each match's calls to its own value.
 type perMatch struct{ start func(*Match) MatchHandler }
 
-func (g perMatch) MatchStarted(m *Match) { m.Do(func() { m.h = g.start(m) }) }
+func (g perMatch) MatchStarted(m *Match) {
+	m.Do(func() { m.h = g.start(m) })
+	if _, ok := m.h.(MatchKickHandler); ok != m.s.o.Kicks && m.h != nil {
+		m.Log().Warn("kicked players stay in the match: slot.Options.Kicks and the match's PlayerKicked go together", "kicks", m.s.o.Kicks, "playerKicked", ok)
+	}
+}
 
 func (g perMatch) MatchEnded(m *Match, reason string) {
 	if m.h == nil { // it crashed as it started
@@ -72,6 +83,12 @@ func (g perMatch) MatchEnded(m *Match, reason string) {
 func (g perMatch) SeatGiven(m *Match, p agentapi.Player, rejoin bool) {
 	if h, ok := m.h.(MatchSeatHandler); ok {
 		m.Do(func() { h.SeatGiven(p, rejoin) })
+	}
+}
+
+func (g perMatch) PlayerKicked(m *Match, playerID, reason string) {
+	if h, ok := m.h.(MatchKickHandler); ok {
+		m.Do(func() { h.PlayerKicked(playerID, reason) })
 	}
 }
 

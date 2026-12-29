@@ -58,6 +58,9 @@ func (g *Game) admit(ctx context.Context, j mockwire.Join) (mockwire.Reply, <-ch
 	if g.room != r { // the match ended meanwhile
 		return mockwire.Reply{Reason: mockwire.NoMatch}, nil
 	}
+	if r.kicked[j.PlayerID] { // kicked meanwhile
+		return mockwire.Reply{Reason: "kicked"}, nil
+	}
 	if !slices.Contains(r.Players, j.PlayerID) {
 		r.Players = append(r.Players, j.PlayerID)
 		slices.Sort(r.Players)

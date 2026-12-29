@@ -458,6 +458,11 @@ func (d *checkDriven) AddSeats(matchID string, players []agentapi.Player, rejoin
 	return addSeats(d.u.slot, matchID, players, rejoin)
 }
 
+// Kick takes a player's seat in a held match back as Control.kick would (contract 1.6).
+func (d *checkDriven) Kick(matchID, playerID, reason string) error {
+	return kick(d.u.slot, matchID, playerID, reason)
+}
+
 func (d *checkDriven) Seat(matchID, playerID string) (string, error) {
 	now := time.Now()
 	return jointoken.Sign(d.key, d.kid, jointoken.Claims{Issuer: jointoken.Issuer, Slot: d.u.a.cfg.SlotID, Player: playerID,

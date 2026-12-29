@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Arena Contract — agent API
-  version: 1.5.0
+  version: 1.6.0
   summary: The API the game calls on its agent (game → agent).
   description: |
-    Arena Contract 1.5, agent API (FluxArena Architecture › Game server contract › Agent API). The game finds the agent
+    Arena Contract 1.6, agent API (FluxArena Architecture › Game server contract › Agent API). The game finds the agent
     at `AGENT_URL`, or at `http://fluxagent_${FLUX_APP_NAME}:7070` when `AGENT_URL` is unset (arena plan P1.2 D2).
 
     HTTP/1.1 with JSON bodies. There is no authentication: the API is reachable only from the app's bridge network,
@@ -36,6 +36,13 @@ info:
     Voice and text (1.5): the agent can carry the players' voice and text beside the game. The game does not have to do
     anything: the match's queue, lobby or allocation says whom they reach. `PUT /v1/match/comms` changes it while the match
     is played, such as the team only during a round and everyone after it.
+
+    Kicked players (1.6): the studio, or the game's backend, may take a player's seat in a running match back for the rest
+    of it. From then on `players/joined` answers `kicked` for that player, whatever seat token they show, and
+    `GET /v1/match/seats` lists an entry with `kicked: true`: the game closes the player's connection, takes them out of
+    the match and reports `players/left` with the reason `kicked`. Only a game whose `hello` declares contract 1.6 or
+    later gets such entries, since an earlier one would read them as a player joining. A game that declares the
+    capabilities `kick` and `rooms` also has its control API called (`POST /v1/rooms/{roomId}/kick`).
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -199,6 +206,8 @@ paths:
         before the wait ended; the game then calls again with the same `after`. `404` once the slot no longer holds the
         match: with nobody in it for minutes the agent ends a match itself (`empty`), and the game then drops it. The players join with their seat tokens through `players/joined` as any other; the notice may arrive
         just after the player connects. A game that holds several matches polls each.
+
+        An entry with `kicked: true` (1.6) takes a seat back instead: the game removes that player from the match.
       parameters:
         - name: matchId
           in: query
@@ -645,7 +654,7 @@ components:
           description: |
             Why the player is refused, when `ok` is false. Known in 1.0: `bad_signature`, `expired`, `wrong_match`,
             `wrong_player`, `unknown_key`. A player given a seat after the start (1.2, `GET /v1/match/seats`) is admitted
-            the same way.
+            the same way. Since 1.6 also `kicked`: the player was removed from this match and does not come back to it.
     PlayerLeft:
       type: object
       description: A player who left the match.
@@ -700,7 +709,7 @@ components:
           description: The `after` of the next call; the number of the match's seat notices so far.
     SeatNotice:
       type: object
-      description: One seat given in a running match.
+      description: One seat given in a running match, or taken back (`kicked`).
       required: [player, rejoin, at]
       properties:
         player: { $ref: "#/components/schemas/Player" }
@@ -713,6 +722,14 @@ components:
           type: string
           format: date-time
           description: When the agent was told.
+        kicked:
+          type: boolean
+          description: >
+            The player was removed from the match (1.6): the game closes their connection and takes them out of it, if they
+            are in it. `player` has only their ID, and an empty `seat`. Absent for a seat given.
+        reason:
+          type: string
+          description: Why the player was kicked, in the words of whoever did it, when they gave a reason (1.6).
     MatchEndedReply:
       type: object
       description: What the game does after a match.

@@ -201,7 +201,9 @@ The codes above, and these for what is in the ZIP. `message` names the file.
 | `match_full` | No free seat | Queue for another match |
 | `match_not_alone` | Its server plays other matches, so it can't be ended from outside | End it from the game |
 | `already_seated` | The player has a seat in that match | Use the seat they have |
-| `not_seated` | The player has no seat to come back to | Queue as a new player |
+| `not_seated` | The player has no seat to come back to, or none to be kicked from | Queue as a new player. For a kick: read the match's players again |
+| `kicked` | The player was kicked from that match, and does not come back to it | Tell the player. They may queue for another match |
+| `not_hosted_here` | The match runs on a server of your own, which FluxArena cannot reach | Remove the player there |
 | `rejoin_window_passed` | They left too long ago | Queue again |
 
 A ticket that ends without a match gives its `reason`:
@@ -304,7 +306,7 @@ A failed check names an item. `arena check` runs the same suite on your machine.
 | 4 | A player with a bad seat is kept out | Admit a player only after `Slot.Join` says yes. *Not run* means that no player joined |
 | 5 | The control API refuses calls without its secret | Check the secret on each call |
 | 8 | The next match after `reset`, in the same process | Don't exit after a match; end it by its longest time |
-| 10, 11 | Advice only | They fail no build |
+| 10, 11, 13 | Advice only | They fail no build. 13: [remove kicked players](game-server.md#kicked-players), or the console says that your game can't |
 | 12 | Several matches at once, kept apart | Keep a match's state in its own value ([framework.md](framework.md#several-matches-at-once)) |
 
 ## A server that does not start or stops

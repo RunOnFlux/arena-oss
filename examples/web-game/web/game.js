@@ -183,6 +183,7 @@ function run(conn, joined) {
       if (m.type === "state") draw(canvas, m.dots || [], joined.playerId);
       if (m.type === "pong") show("rtt", `${(performance.now() - m.t).toFixed(1)} ms`);
       if (m.type === "ended") finish(`The match is over (${m.reason}). Press Play for another.`);
+      if (m.type === "kicked") finish(`You were removed from the match${m.reason ? `: ${m.reason}` : ""}. Press Play for another.`);
       if (m.type === "seat") show("news", m.rejoin ? `${m.playerId} is coming back` : `${m.playerId} is joining late`);
     };
     conn.onclose = () => finish("Disconnected from the game server. Press Play to try again.");
