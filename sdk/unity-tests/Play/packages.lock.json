@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "fluxarena": {
+        "type": "Project"
+      },
+      "fluxarena.unity": {
+        "type": "Project",
+        "dependencies": {
+          "FluxArena": "[1.0.0, )",
+          "UnityStubs": "[1.0.0, )"
+        }
+      },
+      "unitystubs": {
+        "type": "Project"
+      }
+    }
+  }
+}
