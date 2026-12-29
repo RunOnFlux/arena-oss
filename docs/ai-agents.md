@@ -417,6 +417,8 @@ without an account.
 | Friends to play and write together | `chat` | [Chat](web-sdk.md#chat) |
 | Voice and text in a match | `voice`, `chat` | `comms` under `arena` in the queue's config, with `save_queue`; then [Voice](web-sdk.md#voice) |
 | Progress on every device | `playerdata` | [Saves](web-sdk.md#saves) |
+| Settings, counters and unlocks of a player | `playerdata` | [Keys](web-sdk.md#keys) |
+| Values to change while the game runs | `playerdata` | `publish_live_config`, then [Live config](web-sdk.md#live-config). A studio may keep publishing to its members |
 | Best players, weekly seasons | `playerdata` | `create_leaderboard`, then [Leaderboards](web-sdk.md#leaderboards) and the [form of results](game-server.md#results) |
 | A link that opens the game | none | [Your browser game](deploy.md#your-browser-game) |
 

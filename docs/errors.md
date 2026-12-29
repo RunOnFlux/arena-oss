@@ -275,11 +275,12 @@ player's data too: `writes_per_player` and `storage_max_bytes` are under [saves]
 
 ### Players' saves
 
-What each means for a game, and how to use saves: [web-sdk.md](web-sdk.md#saves).
+What each means for a game, and how to use saves: [web-sdk.md](web-sdk.md#saves). [Keys](web-sdk.md#keys) share the last three. The
+limits on keys and on the live config answer `resource_exhausted`, whose `message` names the limit.
 
 | Code | Cause | Fix |
 | --- | --- | --- |
-| `version_conflict` | The save is not the version you named: another device wrote or deleted it since, or your own write arrived and its answer was lost | Read the save. Let the game or the player decide what to keep, then write with the version you read |
+| `version_conflict` | The save is not the version you named: another device wrote or deleted it since, or your own write arrived and its answer was lost. Of a [live config](web-sdk.md#live-config): someone else published or rolled back since you read it | Read the save. Let the game or the player decide what to keep, then write with the version you read. The same for a live config |
 | `saves_max_bytes` | The save is larger than the game may keep; `message` has both sizes | Save less, or split it over slots |
 | `saves_max_per_player` | Every slot this player may fill holds a save | Delete one, or write over one |
 | `saves_max_slots` | The player used too many different slot names, deleted saves included | Use the same few names again |

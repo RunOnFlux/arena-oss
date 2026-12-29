@@ -21,6 +21,10 @@ Earlier versions are described by their tags' commits.
   - **`arena contract test`:** item 13, advice: a kicked player is removed.
   - **Test kit:** `mockagent.Agent.Kick`.
   - **Examples:** the web game, coins and planes remove kicked players.
+- **Keys and live config.** FluxArena's servers answer them from their next update on.
+  - **Web SDK:** `Keys`, a player's small JSON values by name ([guide](docs/web-sdk.md#keys)), and `LiveConfig`, JSON you change while
+    the game runs ([guide](docs/web-sdk.md#live-config)).
+  - **`arena dev`** answers both; `--live-config <file>` is the game's live config, read again as you change it.
 - **Unity SDK, a preview**, new ([guide](docs/unity.md)): sign-in, matchmaking, lobbies, connecting, saves, leaderboards and chat, in C#
   with no dependency, installed by its Git address. **It has not been tried inside Unity**: its C# is tested with .NET, and plays the
   coins example on `arena dev`. **Phones, IL2CPP and WebGL are unproven.** Connecting to a match's server needs TLS 1.3, which Unity
