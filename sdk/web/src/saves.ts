@@ -91,8 +91,8 @@ export class Saves {
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const json = (await r.json().catch(() => ({}))) as { code?: string; message?: string };
-    if (!r.ok) throw new ArenaError(r.status, json.code ?? String(r.status), json.message ?? `${method} ${at}: ${r.status}`);
+    const json = (await r.json().catch(() => ({}))) as { code?: string; message?: string; until?: string };
+    if (!r.ok) throw new ArenaError(r.status, json.code ?? String(r.status), json.message ?? `${method} ${at}: ${r.status}`, json.until);
     return json as T;
   }
 }

@@ -9,6 +9,9 @@ Earlier versions are described by their tags' commits.
   starts without waiting for a download.
 - **Framework:** a server with room for several matches that is told to exit after one does so at once. It used to finish
   waiting for the next match first, for up to 30 seconds, and players had to wait for it.
+- **Banned players.** A studio can ban a player from a game. The API then answers `player_banned` with `until`
+  ([guide](docs/player-flow.md#1-sign-in)): the Web SDK's `ArenaError` has `until`, `Auth` does not sign a banned player in again,
+  and the live connection ends with `player_banned` instead of coming back.
 - **Kick a player from a match** ([guide](docs/game-server.md#kicked-players), arena plan P2.6 T16, T17). FluxArena's servers offer it
   from their next update on.
   - **Arena Contract 1.6:** `players/joined` refuses with `kicked`; `GET /v1/match/seats` says who was kicked, to a game whose hello

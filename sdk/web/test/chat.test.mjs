@@ -2,6 +2,8 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { Chat } from "../dist/src/chat.js";
+import { Live } from "../dist/src/live.js";
+import { ArenaError } from "../dist/src/matchmaking.js";
 
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
 
@@ -128,6 +130,33 @@ test("a send whose answer was lost goes again with the same ID; a refusal does n
   const refused = new Chat({ api: "http://api.test", playerId: "p_1", token: "t", fetch: async () => { p.n = (p.n ?? 0) + 1; return new Response('{"code":"rate_limited"}', { status: 429 }); } });
   await assert.rejects(refused.send("ch_a", "hi"), (e) => e.code === "rate_limited");
   assert.equal(p.n, 1);
+});
+
+test("a banned player's connection ends for good, whichever way it learns of the ban", async () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  try {
+    const p = platform();
+    await p.chat.start();
+    await settle();
+    p.sockets[0].open();
+    p.sockets[0].end(4405);
+    mock.timers.tick(100_000);
+    await settle();
+    assert.equal(p.sockets.length, 1);
+    assert.equal(p.got.at(-1), "player_banned");
+    // The next token is refused before any connection.
+    const ends = [];
+    const live = new Live({ api: "http://api.test", playerId: "p_1", WebSocket: class { constructor() { ends.push("opened"); } },
+      token: async () => { throw new ArenaError(403, "player_banned", "banned", "2027-01-31T00:00:00Z"); } },
+      { onevent() {}, oncatchup() {}, onend: (e) => ends.push(e.until) });
+    await settle();
+    mock.timers.tick(100_000);
+    await settle();
+    assert.deepEqual(ends, ["2027-01-31T00:00:00Z"]);
+    live.close();
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test("the connection comes back by its close code, renews its token, and polling stands in for it", async () => {

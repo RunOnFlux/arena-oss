@@ -42,6 +42,10 @@ The same `deviceId` signs the same player in again. The sample makes a random on
 expires, `POST <api>/v1/auth/players/refresh` with the client key trades the refresh token for new tokens; a refresh
 token works once.
 
+A **banned** player gets HTTP 403 with the code `player_banned` from every call, also with a token they already had, and `until`,
+the time the ban ends (absent when it has no end). Show both to the player, and don't sign them in again. The reason is the
+studio's and not in the answer. In a match they are [kicked](game-server.md#kicked-players), with the reason `banned`.
+
 ## 2. Queue a ticket, and wait
 
 ```http
