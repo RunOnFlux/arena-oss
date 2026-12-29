@@ -134,6 +134,14 @@ func Run(ctx context.Context, o Options) (ok bool, err error) {
 			return false, fmt.Errorf("--page: %w", err)
 		}
 	}
+	if f := &o.Matchmaking.LiveConfig; *f != "" {
+		if *f, err = filepath.Abs(*f); err != nil {
+			return false, err
+		}
+		if _, err := platform.ReadLiveConfig(*f); err != nil {
+			return false, fmt.Errorf("--live-config: %w", err)
+		}
+	}
 	if o.Cmd == "" {
 		if err := needsGo(ctx, o.Dir); err != nil {
 			return false, err

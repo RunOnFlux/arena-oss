@@ -18,7 +18,7 @@ bin/arena dev . --page page
    `ARENA_PORTS`, `ARENA_DATA_DIR` and a data folder, which is deleted at the end. Anything that is not Go starts with
    `--cmd "<command>"`, run in the folder.
 2. **Answers the calls of [player-flow.md](player-flow.md)** at `http://localhost:8787`: sign in, queue, wait, cancel, a player's
-   [saves](web-sdk.md#saves), [leaderboards](web-sdk.md#leaderboards), [lobbies](web-sdk.md#lobbies) and [chat](web-sdk.md#chat). It gives the server its matches and checks each player's seat, as the agent does.
+   [saves](web-sdk.md#saves), [keys](web-sdk.md#keys), [live config](web-sdk.md#live-config), [leaderboards](web-sdk.md#leaderboards), [lobbies](web-sdk.md#lobbies) and [chat](web-sdk.md#chat). It gives the server its matches and checks each player's seat, as the agent does.
 3. **Shows a page** at the same address: what the server does, its log, the matches and their results, and *Add a player*.
 4. **Builds again** when a file changes. A match in play ends with *replaced by the new version*. When the build fails, the
    server before goes on and the page shows why. `--no-watch` turns it off.
@@ -67,6 +67,9 @@ gets their seat back when they queue again within two minutes.
 **Saves** are kept until `arena dev` ends, with the limits a game starts with. A page left open across a restart finds none, and
 starts at `expectedVersion` 0 again.
 
+**Keys** ([Web SDK](web-sdk.md#keys)) are kept the same way. **Live config** ([Web SDK](web-sdk.md#live-config)) is a file you name,
+`--live-config config.json`: change it while the game runs, and clients get it within seconds. Without the flag it is empty.
+
 **Leaderboards** are those you name, empty at each start: `--leaderboard wins:sum:match_wins:weekly` is a name, an order
 (`highest`, `lowest`, `sum`), where scores come from (`match_score`, `match_wins`, `player`) and a reset (`never`, `weekly`,
 `monthly`). Only the name is needed: the rest is `highest`, `match_score` and `never`. Repeat it for several. A match's
@@ -95,6 +98,7 @@ with a message that says so.
 | `--max-match 30m` | The longest a match may run |
 | `--env KEY=VALUE` | A variable of the server. `ARENA_TOKEN` is never passed on |
 | `--leaderboard wins:sum:match_wins` | A [leaderboard](#matches) of the game. Repeat it for several |
+| `--live-config config.json` | The game's [live config](#matches), a file with a JSON object |
 | `--port 8787` | The page's port. When it is taken, another is used and printed |
 
 `ARENA_LISTEN=127.0.0.1` tells [`framework/transport`](framework.md) to serve this computer only. A server that listens by
