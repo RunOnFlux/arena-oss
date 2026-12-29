@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The plain C# client of the Unity package, as Unity builds it from FluxArena.asmdef: no engine, no dependency. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>FluxArena</AssemblyName>
+    <Nullable>disable</Nullable> <!-- Unity's default: each file turns it on itself -->
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../unity/Runtime/Client/**/*.cs" />
+  </ItemGroup>
+</Project>
