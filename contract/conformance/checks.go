@@ -27,16 +27,19 @@ func checkHeartbeats(beats []mockagent.Timed[agentapi.Heartbeat], every, slack t
 }
 
 // checkSeat is item 4: after the agent refused refused's seat in matchID, the game's heartbeats for the match no
-// longer count that player. It reads the last heartbeat for the match after the refusal and before the match ended.
+// longer count that player. It reads the last heartbeat for the match after the refusal and before the match ended. A
+// player whose leave was reported before the heartbeat ahead of that one is not counted as admitted: item 13 has a player
+// kicked, whose place a refused one would else take unseen.
 func checkSeat(o mockagent.Observations, matchID, refused string) (Status, string) {
 	var refusedAt time.Time
-	admitted := 0
+	admitted, joined := 0, map[string]time.Time{}
 	for _, j := range o.Joins {
 		if j.Body.Request.MatchId != matchID {
 			continue
 		}
 		if j.Body.Verdict.Ok {
 			admitted++
+			joined[j.Body.Request.PlayerId] = j.At
 		} else if j.Body.Request.PlayerId == refused {
 			refusedAt = j.At
 		}
@@ -51,16 +54,23 @@ func checkSeat(o mockagent.Observations, matchID, refused string) (Status, strin
 		}
 	}
 	last := -1
+	var at, before time.Time // of that heartbeat and the one ahead of it
 	for _, b := range o.Heartbeats {
 		if b.At.Before(refusedAt) || (!end.IsZero() && b.At.After(end)) {
 			continue
 		}
 		if n, ok := testkit.Players(b.Body, matchID); ok {
-			last = n
+			last, before, at = n, at, b.At
 		}
 	}
 	if last < 0 {
 		return NotRun, "no heartbeat for the match came after the agent refused the seat, so the check could not run"
+	}
+	for _, l := range o.Lefts {
+		if in, ok := joined[l.Body.PlayerId]; ok && l.Body.MatchId == matchID && l.At.After(in) && l.At.Before(before) {
+			admitted--
+			delete(joined, l.Body.PlayerId)
+		}
 	}
 	if last > admitted {
 		return Fail, fmt.Sprintf("after the agent refused %s, the game still counts %d player(s) in the match; the agent admitted %d", refused, last, admitted)

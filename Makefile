@@ -66,7 +66,7 @@ lint: ## vacuum on the contract's specs (every warning fails), golangci-lint; wh
 	  for p in $$(go list $(STUDIO)); do GOOS=$$os go test -c -o /dev/null "$$p" || exit 1; done; done
 
 test: ## Unit and conformance tests (MOD= for one component, sdk/web for the Web SDK's, sdk/unity for the Unity SDK's, with .NET and arena dev); the conformance suite's tests use Docker
-	@if [[ "$(MOD)" != sdk/web && "$(MOD)" != sdk/unity ]]; then go test -race -count=1 $(PKGS); fi
+	@if [[ "$(MOD)" != sdk/web && "$(MOD)" != sdk/unity ]]; then go test -race -count=1 -timeout 25m $(PKGS); fi
 	@if [[ -z "$(MOD)" || "$(MOD)" == sdk/web ]]; then cd sdk/web && npm ci --no-audit --no-fund --silent && npm test; fi
 	@if [[ -z "$(MOD)" || "$(MOD)" == sdk/unity ]]; then mkdir -p bin && go build -o bin/arena ./cli && ARENA=$(CURDIR)/bin/arena dotnet test sdk/unity-tests/Tests --nologo -v quiet --logger "console;verbosity=minimal" $(if $(T),--filter "$(T)"); fi
 

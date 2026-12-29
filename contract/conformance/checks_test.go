@@ -53,6 +53,10 @@ func TestCheckSeat(t *testing.T) {
 		return mockagent.Timed[agentapi.Heartbeat]{At: t0.Add(at), Body: testkit.Beat(agentapi.MatchLoad{MatchId: id, Players: players})}
 	}
 	joins := []mockagent.Timed[mockagent.Join]{join(1, "good", true), join(2, "bad", false)}
+	three := append(slices.Clone(joins), join(2, "late", true))
+	left := func(at time.Duration) []mockagent.Timed[agentapi.PlayerLeft] {
+		return []mockagent.Timed[agentapi.PlayerLeft]{{At: t0.Add(at), Body: agentapi.PlayerLeft{MatchId: id, PlayerId: "late"}}}
+	}
 	for name, c := range map[string]struct {
 		o    mockagent.Observations
 		want Status
@@ -63,6 +67,9 @@ func TestCheckSeat(t *testing.T) {
 		"no join":         {mockagent.Observations{Joins: joins[:1], Heartbeats: []mockagent.Timed[agentapi.Heartbeat]{beat(3, 1)}}, NotRun},
 		"after the end": {mockagent.Observations{Joins: joins, Heartbeats: []mockagent.Timed[agentapi.Heartbeat]{beat(3, 1), beat(6, 2)},
 			Ended: []mockagent.Timed[agentapi.MatchEnded]{{At: t0.Add(5), Body: agentapi.MatchEnded{MatchId: id}}}}, Pass},
+		"kept in a kicked one's place": {mockagent.Observations{Joins: three, Lefts: left(4), Heartbeats: []mockagent.Timed[agentapi.Heartbeat]{beat(3, 3), beat(5, 2), beat(6, 2)}}, Fail},
+		"one kicked":                   {mockagent.Observations{Joins: three, Lefts: left(4), Heartbeats: []mockagent.Timed[agentapi.Heartbeat]{beat(3, 2), beat(5, 2), beat(6, 1)}}, Pass},
+		"one kicked, beat on its way":  {mockagent.Observations{Joins: three, Lefts: left(4), Heartbeats: []mockagent.Timed[agentapi.Heartbeat]{beat(3, 2), beat(5, 2)}}, Pass},
 	} {
 		if got, detail := checkSeat(c.o, id, "bad"); got != c.want {
 			t.Errorf("%s: %s (%s), want %s", name, got, detail, c.want)
