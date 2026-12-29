@@ -14,7 +14,7 @@ export async function call(cfg, method, at, body) {
     });
     const json = (await r.json().catch(() => ({})));
     if (!r.ok)
-        throw new ArenaError(r.status, json.code ?? String(r.status), json.message ?? `${method} ${at}: ${r.status}`);
+        throw new ArenaError(r.status, json.code ?? String(r.status), json.message ?? `${method} ${at}: ${r.status}`, json.until);
     return json;
 }
 /** Whether the same call may work a moment later: the network, or the platform for now. */

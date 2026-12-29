@@ -3,13 +3,17 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## Unreleased
+## v0.17.0 (2026-12-29)
+
+Kick and ban players, small values for each player, a config you change while the game runs, and a preview for Unity.
+
+Images: the agent 0.15.0, `mockagent` 0.6.0 and `webgame` 0.5.0. An older agent runs its game as before; it kicks nobody.
 
 - **Agent:** a server that no game runs on also fetches the code it is told to have ahead, so a game given that server
   starts without waiting for a download.
 - **Framework:** a server with room for several matches that is told to exit after one does so at once. It used to finish
   waiting for the next match first, for up to 30 seconds, and players had to wait for it.
-- **Banned players.** A studio can ban a player from a game. The API then answers `player_banned` with `until`
+- **Banned players.** A studio can ban a player from a game, once FluxArena's servers have their next update. The API then answers `player_banned` with `until`
   ([guide](docs/player-flow.md#1-sign-in)): the Web SDK's `ArenaError` has `until`, `Auth` does not sign a banned player in again,
   and the live connection ends with `player_banned` instead of coming back.
 - **Kick a player from a match** ([guide](docs/game-server.md#kicked-players), arena plan P2.6 T16, T17). FluxArena's servers offer it
@@ -33,6 +37,7 @@ Earlier versions are described by their tags' commits.
   coins example on `arena dev`. **Phones, IL2CPP and WebGL are unproven.** Connecting to a match's server needs TLS 1.3, which Unity
   has from 6.6 on, and the build's `tcp-tls`. The error code `wrong_certificate` is new, and only this SDK's.
 - **`make test MOD=sdk/unity`** runs its tests; `make ui` plays it beside a browser.
+- **`arena contract test`:** a port that misses one look after several matches is asked again for a few seconds before it counts as silent.
 
 ## v0.16.1 (2026-12-28)
 

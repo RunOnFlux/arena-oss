@@ -281,7 +281,7 @@ export class Voice {
         });
         const json = (await r.json().catch(() => ({})));
         if (!r.ok)
-            throw new ArenaError(r.status, json.code ?? String(r.status), json.message ?? `POST ${path}: ${r.status}`);
+            throw new ArenaError(r.status, json.code ?? String(r.status), json.message ?? `POST ${path}: ${r.status}`, json.until);
         return json;
     }
 }

@@ -6,6 +6,7 @@ import { tokenOf } from "./http.js";
 const ends = {
     4400: ["bad_message", "the platform did not understand this client"],
     4403: ["not_found", "the game was deleted"],
+    4405: ["player_banned", "the player is banned from this game"],
     4409: ["replaced", "another tab or device of the player took this connection's place"],
 };
 const jitterMs = 2000;
@@ -40,7 +41,9 @@ export class Live {
         try {
             token = await tokenOf(this.cfg);
         }
-        catch {
+        catch (e) {
+            if (!this.closed && e instanceof ArenaError && e.code === "player_banned")
+                return this.end(e);
             return this.again();
         }
         if (this.closed)
@@ -123,12 +126,13 @@ export class Live {
     lost(code) {
         this.drop();
         const end = ends[code];
-        if (end) {
-            this.closed = true;
-            this.on.onend(new ArenaError(0, ...end));
-            return;
-        }
+        if (end)
+            return this.end(new ArenaError(0, ...end));
         this.again(code);
+    }
+    end(e) {
+        this.closed = true;
+        this.on.onend(e);
     }
     /** Opens another after a while: a random one, so the players of a stopped gateway do not all come at once. */
     again(code = 0) {

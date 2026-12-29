@@ -40,7 +40,9 @@ export class Auth {
                     return await this.keep(await this.post("/v1/auth/players/refresh", { refreshToken: kept.refreshToken }));
                 }
                 catch (e) {
-                    // Only the API's own refusal ends the session; a lost network or a server error does not.
+                    // Only the API's own refusal ends the session; a lost network or a server error does not. A banned player is told so.
+                    if (e instanceof ArenaError && e.code === "player_banned")
+                        throw e;
                     if (!(e instanceof ArenaError) || e.status < 400 || e.status >= 500 || e.status === 429)
                         throw e;
                 }
@@ -95,7 +97,7 @@ export class Auth {
         });
         const json = (await r.json().catch(() => ({})));
         if (!r.ok || !json.tokens)
-            throw new ArenaError(r.status, json.code ?? String(r.status), json.message ?? `POST ${path}: ${r.status}`);
+            throw new ArenaError(r.status, json.code ?? String(r.status), json.message ?? `POST ${path}: ${r.status}`, json.until);
         return json.tokens;
     }
 }
