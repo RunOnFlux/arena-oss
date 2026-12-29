@@ -74,6 +74,10 @@ as `bad_bundle` from a server. The fix is always to build again with `arena buil
 | `unauthenticated` | The token is missing, unknown, revoked or expired. From an MCP client: HTTP 401 | Ask a member for a new agent token. Put it in the client's settings and restart the client |
 | `player_banned` | The studio, or FluxArena, banned this player from the game's environment. The answer's `until` is when the ban ends; without it, it has no end | Tell the player, and until when; don't sign them in again. A member lifts a ban in the console, Players › Bans |
 | `not_banned` | The player has no ban to lift: it ended, or somebody lifted it | Nothing |
+| `player_deleting` | The player's data is being deleted, so they can't sign in or call | Tell the player. Once it is deleted, signing in again makes them a new player |
+| `player_deleted` | Your backend wrote for a player whose data was deleted. `until` is how long that is refused | Stop writing for them. A player of your own who comes back before `until` needs a new ID |
+| `privacy_request_off` | A player asked for their data, or for its deletion, in a game that doesn't take such requests from players | Point the player to you: a member or your backend can ask. Or turn it on in the console |
+| `export_not_ready` | The export is still being gathered | Read the request until it is done, then the export |
 | `permission_denied` | The token's role lacks the right, or an agent may never make this call | Ask a member to do it, or to connect the agent with a higher role |
 | `agent_not_allowed` | An agent asked for a server key, or an agent limited to some games for a new game | A member does it in the console |
 | `module_not_enabled` | The game has the feature off, such as hosting or matchmaking | `enable_module`, or the console |
