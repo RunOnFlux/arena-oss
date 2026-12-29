@@ -296,10 +296,22 @@ limits on keys and on the live config answer `resource_exhausted`, whose `messag
 | `storage_max_bytes` | All players' data of the game together is at its limit. Reading and deleting still work | Delete saves nobody needs, or ask FluxArena to raise it |
 | `storage_full` | FluxArena takes no more player data for the moment (503). Reading and deleting still work | Keep the progress on the device and try again later |
 
+### Restarting a server
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `server_starting` | The server isn't running yet | Try again once it runs |
+| `server_stopping` | The server is stopping | Nothing. Its matches end first, and new ones start on other servers |
+| `server_failed` | The server stopped answering, or FluxArena stopped it | Wait: FluxArena replaces one that doesn't come back. One that FluxArena's staff stopped stays stopped until they start it; ask FluxArena |
+| `server_moving` | The server is changing to another build or machine | Ask again when it runs |
+| `server_testing` | A new build is being checked on this server | Wait until the check is over |
+| `rate_limited` | The game's servers were restarted too often in the last hour | Wait. If the game keeps hanging, read its logs or roll back |
+
 ### Logs
 
 | Code | Cause | Fix |
 | --- | --- | --- |
+| `output_in_logs` | You asked for a server's output, but it runs uploaded code, whose output is in the logs already | Read the logs |
 | `logs_unavailable` | The logs can't be read now; none are lost | Try again in a few minutes |
 | `range_too_wide` | The query reads too much | Narrow the time, or name a server or a match |
 

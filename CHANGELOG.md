@@ -3,6 +3,13 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## v0.17.1 (unreleased)
+
+Images: none new.
+
+- **Docs:** [errors.md](docs/errors.md) explains the answers to a server's restart and to a request for its output, once
+  FluxArena's servers have their next update.
+
 ## v0.17.0 (2026-12-29)
 
 Kick and ban players, small values for each player, a config you change while the game runs, and a preview for Unity.
