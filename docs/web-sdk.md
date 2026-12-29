@@ -242,7 +242,7 @@ const chat = new Chat({
   onmessage: (m) => console.log(m.channelId, m.senderId, m.text),
   onjoined: (c) => console.log("now in", c.kind, c.channelId),
   onleft: (channelId) => console.log("out of", channelId),
-  onclose: (e) => console.log("no more messages:", e.code), // `replaced`: another tab took over
+  onclose: (e) => console.log("no more messages:", e.code), // `replaced`: another tab took over; `player_banned`
 });
 const channels = await chat.start();
 for (const c of channels) console.log((await chat.history(c.channelId)).messages);

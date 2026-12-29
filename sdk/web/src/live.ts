@@ -13,7 +13,7 @@ export interface LiveHandlers {
   onevent: (event: string, data: unknown) => void;
   /** Read what may have been missed: the connection is there, or events were lost. */
   oncatchup: () => void;
-  /** It will not come back by itself: `replaced` (another tab or device took its place), `not_found` (the game is gone) or `bad_message`. */
+  /** It will not come back by itself: `replaced` (another tab or device took its place), `player_banned`, `not_found` (the game is gone) or `bad_message`. */
   onend: (error: ArenaError) => void;
 }
 
@@ -22,6 +22,7 @@ type Frame = { type?: string; expiresAt?: string; pingSeconds?: number; event?: 
 const ends: Record<number, [string, string]> = {
   4400: ["bad_message", "the platform did not understand this client"],
   4403: ["not_found", "the game was deleted"],
+  4405: ["player_banned", "the player is banned from this game"],
   4409: ["replaced", "another tab or device of the player took this connection's place"],
 };
 const jitterMs = 2000;
@@ -58,7 +59,8 @@ export class Live {
     let token: string;
     try {
       token = await tokenOf(this.cfg);
-    } catch {
+    } catch (e) {
+      if (!this.closed && e instanceof ArenaError && e.code === "player_banned") return this.end(e);
       return this.again();
     }
     if (this.closed) return;
@@ -134,12 +136,13 @@ export class Live {
   private lost(code: number): void {
     this.drop();
     const end = ends[code];
-    if (end) {
-      this.closed = true;
-      this.on.onend(new ArenaError(0, ...end));
-      return;
-    }
+    if (end) return this.end(new ArenaError(0, ...end));
     this.again(code);
+  }
+
+  private end(e: ArenaError): void {
+    this.closed = true;
+    this.on.onend(e);
   }
 
   /** Opens another after a while: a random one, so the players of a stopped gateway do not all come at once. */

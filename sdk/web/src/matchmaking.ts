@@ -101,6 +101,8 @@ export class ArenaError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** Of `player_banned`: when the ban ends, in RFC 3339; absent for one without an end. */
+    readonly until?: string,
   ) {
     super(message);
     this.name = "ArenaError";
@@ -202,7 +204,7 @@ export class Matchmaking {
     if (!r.ok) {
       const code = typeof json.code === "string" ? json.code : String(r.status);
       const message = typeof json.message === "string" ? json.message : `${method} ${path}: ${r.status}`;
-      throw new ArenaError(r.status, code, message);
+      throw new ArenaError(r.status, code, message, typeof json.until === "string" ? json.until : undefined);
     }
     return json as T;
   }

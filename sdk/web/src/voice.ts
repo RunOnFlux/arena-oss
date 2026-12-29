@@ -305,8 +305,8 @@ export class Voice {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ joinToken: this.token, ...body }),
     });
-    const json = (await r.json().catch(() => ({}))) as { code?: string; message?: string };
-    if (!r.ok) throw new ArenaError(r.status, json.code ?? String(r.status), json.message ?? `POST ${path}: ${r.status}`);
+    const json = (await r.json().catch(() => ({}))) as { code?: string; message?: string; until?: string };
+    if (!r.ok) throw new ArenaError(r.status, json.code ?? String(r.status), json.message ?? `POST ${path}: ${r.status}`, json.until);
     return json as T;
   }
 }

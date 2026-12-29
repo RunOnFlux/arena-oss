@@ -69,6 +69,15 @@ test("a refused refresh signs the guest in again and says so; a server error kee
   assert.equal(a.calls.at(-1).body.deviceId, a.calls[0].body.deviceId);
 });
 
+test("a banned player is told until when, and is not signed in again", async () => {
+  const until = "2027-01-31T00:00:00Z";
+  const a = api({ lifeMs: 1000, refresh: () => new Response(JSON.stringify({ code: "player_banned", message: "banned", until }), { status: 403 }) });
+  const auth = make(a);
+  await auth.signIn();
+  await assert.rejects(auth.token(), (e) => e instanceof ArenaError && e.code === "player_banned" && e.until === until);
+  assert.deepEqual(a.calls.map((c) => c.path.split("/").pop()), ["anonymous", "refresh"]);
+});
+
 test("a storage that holds nonsense is a new sign-in", async () => {
   const a = api(), storage = memory();
   storage.setItem("fluxarena.tokens", "{cut of");

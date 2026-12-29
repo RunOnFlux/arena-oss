@@ -72,6 +72,8 @@ as `bad_bundle` from a server. The fix is always to build again with `arena buil
 | Code | Cause | Fix |
 | --- | --- | --- |
 | `unauthenticated` | The token is missing, unknown, revoked or expired. From an MCP client: HTTP 401 | Ask a member for a new agent token. Put it in the client's settings and restart the client |
+| `player_banned` | The studio, or FluxArena, banned this player from the game's environment. The answer's `until` is when the ban ends; without it, it has no end | Tell the player, and until when; don't sign them in again. A member lifts a ban in the console, Players › Bans |
+| `not_banned` | The player has no ban to lift: it ended, or somebody lifted it | Nothing |
 | `permission_denied` | The token's role lacks the right, or an agent may never make this call | Ask a member to do it, or to connect the agent with a higher role |
 | `agent_not_allowed` | An agent asked for a server key, or an agent limited to some games for a new game | A member does it in the console |
 | `module_not_enabled` | The game has the feature off, such as hosting or matchmaking | `enable_module`, or the console |
@@ -212,6 +214,7 @@ A ticket that ends without a match gives its `reason`:
 | --- | --- | --- |
 | `expired` | Nobody to play with in time | Queue again. Alone in a test, use a queue whose match takes one player |
 | `no_regions` | The game has no region on | `set_region` |
+| `player_banned` | The player, or one of their party, was banned while they waited | The others may queue again |
 | `queue_deleted` | The queue was deleted | Queue in another |
 | `player_left_vote` | Someone left during the vote | The others are queued again by themselves |
 | `vote_lost` | The vote could not be read | The players are queued again by themselves |
@@ -226,6 +229,7 @@ A ticket that ends without a match gives its `reason`:
 | `chat_channel_max_members` | The channel has as many players as it may | Make another channel |
 | `chat_player_max_channels` | The player is in as many channels as they may | Leave one first |
 | `replaced` | The live connection ended because the player opened too many: another tab or device took its place | Tell the player where they are playing now; `start` a new `Chat` when they come back to this one |
+| `player_banned` | The live connection ended because the player was banned (close code 4405) | Tell the player. Don't connect again |
 | `bad_message` | The live connection did not understand its client | Use a newer SDK, or in your own client send only `auth` |
 | `upgrade_required` | `/v1/realtime` was called as an ordinary request | Open it as a WebSocket |
 
