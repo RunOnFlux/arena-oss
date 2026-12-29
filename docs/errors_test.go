@@ -19,6 +19,7 @@ var (
 	codeFolders = []string{"agent", "cli", "dev/platform", "framework", "launcher", "sdk/go"}
 	noCodes     = []string{"agent/natsapi", "launcher/sandbox", "launcher/hostile", "launcher/internal"}
 	webFolder   = "sdk/web/src"
+	unityFolder = "sdk/unity/Runtime"
 )
 
 // notCodes are snake case strings that are no code a studio sees.
@@ -33,8 +34,9 @@ var notCodes = []string{
 var (
 	snake = regexp.MustCompile(`^[a-z]+(_[a-z0-9]+)+$`)
 	// reasons is how the comment of a group of codes starts, so one-word codes are found too.
-	reasons   = regexp.MustCompile(`^(The reasons|The rules a bundle|Why a |\w+ is (the reason|why) )`)
-	webErrors = regexp.MustCompile(`new ConnectError\("([a-z_]+)"|"([a-z]+(?:_[a-z]+)+)"`)
+	reasons     = regexp.MustCompile(`^(The reasons|The rules a bundle|Why a |\w+ is (the reason|why) )`)
+	unityErrors = regexp.MustCompile(`new (?:ConnectException\(|ArenaException\(0, )"([a-z_]+)"`)
+	webErrors   = regexp.MustCompile(`new ConnectError\("([a-z_]+)"|"([a-z]+(?:_[a-z]+)+)"`)
 )
 
 // TestErrorCodes (arena plan P2.10 T36): every code this repository's code answers is on errors.md. A new one fails here
@@ -53,7 +55,16 @@ func TestErrorCodes(t *testing.T) {
 			found[m[1]+m[2]] = path
 		}
 	})
-	for _, known := range []string{"bad_entry", "full", "crashed", "no_usable_transport", "unsupported_contract", "dot-dot"} {
+	walk(t, unityFolder, ".cs", func(path string) {
+		b, err := os.ReadFile(path) //nolint:gosec // this repository's own source
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range unityErrors.FindAllStringSubmatch(string(b), -1) {
+			found[m[1]] = path
+		}
+	})
+	for _, known := range []string{"bad_entry", "full", "crashed", "no_usable_transport", "wrong_certificate", "unsupported_contract", "dot-dot"} {
 		if found[known] == "" {
 			t.Errorf("%s is not found in the code: the search is broken", known)
 		}

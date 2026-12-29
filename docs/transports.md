@@ -178,7 +178,8 @@ conn, err := tls.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)), conf)
 player can lose the result you sent last. Send it, end your side (`conn.CloseWrite()`), and read until the player hangs up,
 for a few seconds at most. `framework/transport`'s `Conn.Close` does this.
 
-The Go SDK does exactly this ([`framework/transport`](../framework/transport), `Dial`). The server side uses the same `GetCertificate` as WebTransport. On a port that also serves `ws`, read each
+The Go SDK does exactly this ([`framework/transport`](../framework/transport), `Dial`), and so does the [Unity SDK](unity.md),
+which also refuses a certificate that has expired. The server side uses the same `GetCertificate` as WebTransport. On a port that also serves `ws`, read each
 connection's first byte and hand it on with that byte (`framework/transport`, `tcp`):
 
 ```go

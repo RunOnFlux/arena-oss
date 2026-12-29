@@ -2,7 +2,7 @@
 
 How a player gets from your game client to a match on your server: sign in, queue a ticket, wait for its assignment,
 connect, and show the seat. The Web SDK does all of it ([web-sdk.md](web-sdk.md)), and the Go SDK for native
-clients and bots ([`sdk/go`](../sdk/go)). The sample's page uses the Web SDK
+clients and bots ([`sdk/go`](../sdk/go)). For Unity there is a preview ([unity.md](unity.md)). The sample's page uses the Web SDK
 ([`examples/web-game/web/game.js`](../examples/web-game/web/game.js), steps 2 to 6); a native client makes the same
 calls.
 
