@@ -183,6 +183,14 @@ The codes above, and these for what is in the ZIP. `message` names the file.
 | `no_previous_build` | There is nothing to roll back to | `release` any build |
 | `tag_moved` | The older build's image tag now points elsewhere | Tell the user first. Then `rollback` with `allow_moved_tag` |
 
+### Paying
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `out_of_credit` | The studio's balance is used up, or its bank asks a payment back, so no new match of any of its games starts and no servers can be reserved. Running matches play on | Have a member who manages billing top up in Billing › Payment. If the balance is not used up, ask FluxArena |
+| `billing_off` | FluxArena doesn't charge yet, so there is no balance to read or to top up | Nothing. Your games run as before |
+| `payments_unavailable` | No payment can be made at the moment. Nothing was charged | Try again later. The balance you have still counts |
+
 ### Queues, tickets and matches
 
 | Code | Cause | Fix |

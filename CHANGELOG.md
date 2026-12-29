@@ -3,6 +3,13 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## v0.17.2 (not released)
+
+Images: none new.
+
+- **Docs:** [errors.md](docs/errors.md) explains the answers about a studio's balance and payments, once FluxArena starts
+  to charge.
+
 ## v0.17.1 (2026-12-29)
 
 Images: none new.
