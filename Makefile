@@ -65,19 +65,21 @@ lint: ## vacuum on the contract's specs (every warning fails), golangci-lint; wh
 	  GOOS=$$os go vet $(STUDIO) && GOOS=$$os go build -o /dev/null ./cli || exit 1; \
 	  for p in $$(go list $(STUDIO)); do GOOS=$$os go test -c -o /dev/null "$$p" || exit 1; done; done
 
-test: ## Unit and conformance tests (MOD= for one component, sdk/web for the Web SDK's); the conformance suite's tests use Docker
-	@if [[ "$(MOD)" != sdk/web ]]; then go test -race -count=1 $(PKGS); fi
+test: ## Unit and conformance tests (MOD= for one component, sdk/web for the Web SDK's, sdk/unity for the Unity SDK's, with .NET and arena dev); the conformance suite's tests use Docker
+	@if [[ "$(MOD)" != sdk/web && "$(MOD)" != sdk/unity ]]; then go test -race -count=1 $(PKGS); fi
 	@if [[ -z "$(MOD)" || "$(MOD)" == sdk/web ]]; then cd sdk/web && npm ci --no-audit --no-fund --silent && npm test; fi
+	@if [[ -z "$(MOD)" || "$(MOD)" == sdk/unity ]]; then mkdir -p bin && go build -o bin/arena ./cli && ARENA=$(CURDIR)/bin/arena dotnet test sdk/unity-tests/Tests --nologo -v quiet --logger "console;verbosity=minimal" $(if $(T),--filter "$(T)"); fi
 
 e2e: ## Nothing to do: flow tests live in arena
 	@echo "e2e: flow tests live in arena (test/e2e)"
 
-ui: ## The Web SDK and arena dev in real Chromium (arena plans P2.5 T05, P2.5-arena-dev T4, P2.5-game-parts T4): SKIPPED where Playwright's pinned Chromium is not installed
+ui: ## The Web SDK and arena dev in real Chromium, and the Unity SDK's client beside it (arena plans P2.5 T05, P2.5-arena-dev T4, P2.5-game-parts T4, P2.5-unity U2): SKIPPED where Playwright's pinned Chromium is not installed
 	@cd sdk/web && npm ci --no-audit --no-fund --silent && npm run -s build
 	@mkdir -p bin && go build -o bin/web-sdk-browser ./sdk/web/browser && go build -o bin/arena ./cli
+	@dotnet build sdk/unity-tests/Play -o bin/unity-play -v quiet --nologo
 	@if ! node -e 'process.exit(require("fs").existsSync(require("./sdk/web/node_modules/playwright-core").chromium.executablePath()) ? 0 : 1)'; then \
 	  echo "ui: SKIPPED: no Chromium (npx playwright-core install chromium, in sdk/web)"; \
-	else SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/run.mjs && SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/voice.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/planes.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev-voice.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev-social.mjs; fi
+	else SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/run.mjs && SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/voice.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/planes.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev-voice.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev-social.mjs && UNITY_PLAY=$(CURDIR)/bin/unity-play/Play.dll ARENA=$(CURDIR)/bin/arena node sdk/web/browser/unity.mjs; fi
 
 ui-visual: ## Nothing to do: no UI in arena-oss
 	@echo "ui-visual: no UI in arena-oss"

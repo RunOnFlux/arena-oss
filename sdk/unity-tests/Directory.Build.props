@@ -1,0 +1,12 @@
+<Project>
+  <!-- What Unity 6.3 compiles with: C# 9.0 against .NET Standard 2.1 (docs/unity.md). The package itself is ../unity and holds
+       none of this. -->
+  <PropertyGroup>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

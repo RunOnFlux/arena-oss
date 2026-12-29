@@ -6,3 +6,5 @@ contract/csharp/bin/
 contract/csharp/obj/
 examples/dotnet-server/bin/
 examples/dotnet-server/obj/
+sdk/unity-tests/*/bin/
+sdk/unity-tests/*/obj/

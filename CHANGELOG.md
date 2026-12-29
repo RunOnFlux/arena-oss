@@ -21,6 +21,11 @@ Earlier versions are described by their tags' commits.
   - **`arena contract test`:** item 13, advice: a kicked player is removed.
   - **Test kit:** `mockagent.Agent.Kick`.
   - **Examples:** the web game, coins and planes remove kicked players.
+- **Unity SDK, a preview**, new ([guide](docs/unity.md)): sign-in, matchmaking, lobbies, connecting, saves, leaderboards and chat, in C#
+  with no dependency, installed by its Git address. **It has not been tried inside Unity**: its C# is tested with .NET, and plays the
+  coins example on `arena dev`. **Phones, IL2CPP and WebGL are unproven.** Connecting to a match's server needs TLS 1.3, which Unity
+  has from 6.6 on, and the build's `tcp-tls`. The error code `wrong_certificate` is new, and only this SDK's.
+- **`make test MOD=sdk/unity`** runs its tests; `make ui` plays it beside a browser.
 
 ## v0.16.1 (2026-12-28)
 

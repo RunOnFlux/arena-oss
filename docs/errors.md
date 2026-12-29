@@ -345,14 +345,15 @@ Your server tells the player why. `Slot.Join` gives the reason, the SDKs pass it
 | `wrong_player` | The seat is another player's | Send the `playerId` beside the token |
 | `unknown_key` | The seat was signed with a key the server does not have | Queue again; if it stays, ask FluxArena |
 
-The Web SDK's `ConnectError` adds these. The Go SDK has them as the errors `ErrExpired`, `ErrNoTransport`, `ErrNoSeat` and
-`ErrNoPort`.
+The Web SDK's `ConnectError` and the [Unity SDK](unity.md)'s `ConnectException` add these. The Go SDK has them as the errors
+`ErrExpired`, `ErrNoTransport`, `ErrNoSeat` and `ErrNoPort`, and `transport.ErrPin` for `wrong_certificate`.
 
 | Code | Cause | Fix |
 | --- | --- | --- |
 | `no_seat` | The assignment is not this player's | Use the ticket of the player who joins |
 | `no_port` | The match has no port of that name | Use a name from the assignment's `ports` |
-| `no_usable_transport` | This page can use none of the server's transports | An `https://` page can't open `ws://`. Offer `webtransport:/play` first ([transports.md](transports.md)) |
+| `no_usable_transport` | This page can use none of the server's transports | An `https://` page can't open `ws://`. Offer `webtransport:/play` first ([transports.md](transports.md)). Unity: offer `tcp-tls` too |
+| `wrong_certificate` | Unity: what answered is not the match's server, or its certificate has expired by the device's clock | Queue again. If it stays, check the device's date |
 | `connect_failed` | No transport connected | A firewall, or a match that is over. Queue again |
 | `connection_lost` | The connection ended before the answer | The SDK tries again |
 

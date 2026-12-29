@@ -420,5 +420,6 @@ without an account.
 | Best players, weekly seasons | `playerdata` | `create_leaderboard`, then [Leaderboards](web-sdk.md#leaderboards) and the [form of results](game-server.md#results) |
 | A link that opens the game | none | [Your browser game](deploy.md#your-browser-game) |
 
-The SDK is for browsers. A client in another language makes the same calls, which each guide names or
+The SDK is for browsers. **A Unity game** has [an SDK of its own](unity.md), a preview: it has not been tried inside Unity, and
+connecting needs Unity 6.6 or newer. A client in another language makes the same calls, which each guide names or
 [player-flow.md](player-flow.md) shows.

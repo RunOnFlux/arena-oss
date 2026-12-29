@@ -1,0 +1,5 @@
+{
+    "name": "FluxArena.Unity",
+    "references": ["FluxArena"],
+    "autoReferenced": true
+}
