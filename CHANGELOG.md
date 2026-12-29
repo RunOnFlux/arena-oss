@@ -8,7 +8,7 @@ Earlier versions are described by their tags' commits.
 Images: none new.
 
 - **Docs:** [errors.md](docs/errors.md) explains the answers about a studio's balance and payments, once FluxArena starts
-  to charge.
+  to charge, and [billing.md](docs/billing.md) how a studio pays: the balance, prices, topping up, what happens at zero, invoices.
 
 ## v0.17.1 (2026-12-29)
 

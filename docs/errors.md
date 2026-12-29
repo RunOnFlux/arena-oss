@@ -187,7 +187,7 @@ The codes above, and these for what is in the ZIP. `message` names the file.
 
 | Code | Cause | Fix |
 | --- | --- | --- |
-| `out_of_credit` | The studio's balance is used up, or its bank asks a payment back, so no new match of any of its games starts and no servers can be reserved. Running matches play on | Have a member who manages billing top up in Billing › Payment. If the balance is not used up, ask FluxArena |
+| `out_of_credit` | The studio's balance is used up, or its bank asks a payment back, so no new match of any of its games starts and no servers can be reserved. Running matches play on | Have a member who manages billing top up in Billing › Payment. If the balance is not used up, ask FluxArena. More in [billing.md](billing.md) |
 | `billing_off` | FluxArena doesn't charge yet, so there is no balance to read or to top up | Nothing. Your games run as before |
 | `payments_unavailable` | No payment can be made at the moment. Nothing was charged | Try again later. The balance you have still counts |
 

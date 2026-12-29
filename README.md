@@ -85,7 +85,7 @@ tells you which level it passes. With `--matches <n>` it also checks that severa
 | The same game in C#, on the contract's C# client, sent as native code | [`examples/dotnet-server/`](examples/dotnet-server) | Available |
 | Web game: a browser game over WebTransport and WebSocket, with its page | [`examples/web-game/`](examples/web-game) | Available |
 | `arena dev`: your game on your own computer, with players in browser tabs, no account and no Docker | [`dev/`](dev), [guide](docs/arena-dev.md) | Available, not yet run on Windows or macOS |
-| Guides for game developers: [your game server](docs/game-server.md), [transports](docs/transports.md), [the player flow](docs/player-flow.md), [deploying](docs/deploy.md), [every error code](docs/errors.md); for AI agents, [from an empty folder to a live match](docs/ai-agents.md) | [`docs/`](docs) | Available |
+| Guides for game developers: [your game server](docs/game-server.md), [transports](docs/transports.md), [the player flow](docs/player-flow.md), [deploying](docs/deploy.md), [balance and payments](docs/billing.md), [every error code](docs/errors.md); for AI agents, [from an empty folder to a live match](docs/ai-agents.md) | [`docs/`](docs) | Available |
 | Dockerfiles of our images (agent, mock agent, sample game, web game) | [`images/`](images) | Available |
 | Arena Server, an open-source Go game-server framework | [`framework/`](framework) | Coming |
 | Web SDK, first part: matchmaking calls for a game client (options, tickets, votes, late join and rejoin) | [`sdk/web/`](sdk/web) | Available (unpublished) |
