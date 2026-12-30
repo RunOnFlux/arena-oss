@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Arena Contract — agent API
-  version: 1.6.0
+  version: 1.7.0
   summary: The API the game calls on its agent (game → agent).
   description: |
-    Arena Contract 1.6, agent API (FluxArena Architecture › Game server contract › Agent API). The game finds the agent
+    Arena Contract 1.7, agent API (FluxArena Architecture › Game server contract › Agent API). The game finds the agent
     at `AGENT_URL`, or at `http://fluxagent_${FLUX_APP_NAME}:7070` when `AGENT_URL` is unset (arena plan P1.2 D2).
 
     HTTP/1.1 with JSON bodies. There is no authentication: the API is reachable only from the app's bridge network,
@@ -43,6 +43,14 @@ info:
     the match and reports `players/left` with the reason `kicked`. Only a game whose `hello` declares contract 1.6 or
     later gets such entries, since an earlier one would read them as a player joining. A game that declares the
     capabilities `kick` and `rooms` also has its control API called (`POST /v1/rooms/{roomId}/kick`).
+
+    One match ended from outside (1.7): the studio, or the game's backend, may end a running match while the process's other
+    matches play on. A game says that it can with the capability `match.end`, at any level from 1. It then finds `end` in the
+    answer of `GET /v1/match/seats`: it ends that match as it ends any other, with its results so far, and reports
+    `match/ended` with the reason `end` names. A game that declares `rooms` has its control API called instead
+    (`POST /v1/rooms/{roomId}/end`). Once asked, the match is over within a time FluxArena sets (30 s): the agent then ends
+    it by itself, `GET /v1/match/seats` answers `404`, and the process takes no new match until it lists that one no more. A
+    game with neither capability is started again, and only while it holds no other match.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -208,6 +216,9 @@ paths:
         just after the player connects. A game that holds several matches polls each.
 
         An entry with `kicked: true` (1.6) takes a seat back instead: the game removes that player from the match.
+
+        `end` (1.7) asks the game to end the match now. Only a game that declares `match.end` gets it. It counts as one
+        notice in `next`, so the next call does not answer it again.
       parameters:
         - name: matchId
           in: query
@@ -417,7 +428,8 @@ components:
       description: |
         A named capability. Known in 1.0: `drain`, `rooms`, `kick`, `broadcast`, `pause`, `config.reload`,
         `loglevel`, `metrics`, `commands`, `capacity`, `multiroom`, `snapshot`, `restore`, `replay`, `spectate`,
-        `profile`, `tls.reload`, `restart`. Unknown names are ignored, so newer games run against older agents.
+        `profile`, `tls.reload`, `restart`. Since 1.7: `match.end`, which a game of level 1 may declare too. Unknown names
+        are ignored, so newer games run against older agents.
       minLength: 1
     Command:
       type: object
@@ -703,10 +715,23 @@ components:
           type: array
           description: The seat notices from `after` on, oldest first.
           items: { $ref: "#/components/schemas/SeatNotice" }
+        end: { $ref: "#/components/schemas/EndNotice" }
         next:
           type: integer
           minimum: 0
-          description: The `after` of the next call; the number of the match's seat notices so far.
+          description: The `after` of the next call; the number of the match's notices so far, `end` included.
+    EndNotice:
+      type: object
+      description: The match is to end now (1.7), for a game that declares `match.end`. Absent otherwise.
+      required: [reason, at]
+      properties:
+        reason:
+          type: string
+          description: What the game reports as the reason in `match/ended`, such as `ended_by_request`.
+        at:
+          type: string
+          format: date-time
+          description: When the agent was told.
     SeatNotice:
       type: object
       description: One seat given in a running match, or taken back (`kicked`).

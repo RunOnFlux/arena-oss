@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Arena Contract — control API
-  version: 1.6.0
+  version: 1.7.0
   summary: The API a level 2+ game serves to its agent (agent → game).
   description: |
-    Arena Contract 1.6, control API (FluxArena Architecture › Game server contract › Control API). The game serves it
+    Arena Contract 1.7, control API (FluxArena Architecture › Game server contract › Control API). The game serves it
     on the `controlPort` it declared in `hello` (default 7071), on the bridge network or loopback, never in the app's
     published ports. Calls start in the admin console or a central service, travel as NATS requests on
     `slot.<id>.control`, and the agent makes the HTTP call. Timeout 5 s; `GET`s and idempotent `POST`s are retried
@@ -114,6 +114,9 @@ paths:
       tags: [rooms]
       x-capability: rooms
       summary: End a room's match.
+      description: |
+        The other rooms play on. Ending a room that is ending already answers `202` too. The game reports `match/ended` as for
+        any other end, with this `reason`, within the time FluxArena gives it (30 s); the agent ends the match by itself then.
       parameters: [{ $ref: "#/components/parameters/RoomId" }]
       requestBody:
         description: Why the match is ended.

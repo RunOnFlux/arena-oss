@@ -148,6 +148,8 @@ func (a *Agent) control(msg *nats.Msg) {
 			rep.MatchJson, err = a.matchJSON()
 		case *natsapi.Control_Lookup_:
 			rep.Resolved, err = a.lookup(cmd.Lookup.GetNames())
+		case *natsapi.Control_EndMatch_:
+			rep.End = a.endMatch(cmd.EndMatch.GetMatchId())
 		default:
 			err = errors.New("unknown control command")
 		}
@@ -178,6 +180,20 @@ func (a *Agent) kick(k *natsapi.Control_Kick) *natsapi.ControlReply_Kicked {
 		rep.Told, rep.Reason = in.slot.TellKick(ctx, id, player, k.GetReason())
 	}
 	a.logOf(in).Info("a player kicked", "match", id, "player", player, "told", rep.Told, "reason", rep.Reason)
+	return rep
+}
+
+// endMatch has one match end, in the container that holds it (arena plan P2.3 D8, D58, T07). A container that must start its
+// game again for it does so alone: the others of the server, of this game or another, play on.
+func (a *Agent) endMatch(id string) *natsapi.ControlReply_Ending {
+	rep := &natsapi.ControlReply_Ending{Reason: gameapi.NoMatch}
+	in := a.holding(id)
+	for _, u := range a.units {
+		if rep.Reason = u.slot.EndMatch(id); rep.Reason != gameapi.NoMatch {
+			break
+		}
+	}
+	a.logOf(in).Info("a match is to end", "match", id, "refused", rep.Reason)
 	return rep
 }
 

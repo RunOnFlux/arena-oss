@@ -3,19 +3,26 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## Not released: voice
+## v0.18.0 (not released)
 
-Images: `arena-agent`, for what a match without one of the two modules says.
+A new game in one command, and end one match while the server's others play on.
 
+Images: the agent 0.16.0, `mockagent` 0.7.0 and `webgame` 0.6.0. An older agent runs its game as before; it ends a match only by
+starting its server's game again.
+
+- **End one match from outside** ([guide](docs/game-server.md#matches-ended-from-outside), arena plan P2.3 T07). FluxArena's servers
+  offer it from their next update on.
+  - **Arena Contract 1.7:** a game that declares the capability `match.end` finds `end` in `GET /v1/match/seats` when its match is to
+    end. A game that declares `rooms` has its control API's room end called, as the contract always said.
+  - **Agent:** it asks the game that plays the match, in whichever container, and ends the match itself when the game does not in
+    time. A game that can't end one match is started again, and only if it has no other match.
+  - **Go framework:** every game on it can: the match ends with `slot.EndedByRequest` and its results so far
+    ([guide](docs/framework.md#matches-ended-from-outside)). Build again to get it.
+  - **Test kit:** `mockagent.Agent.EndMatch`, and `NoMatchEnd` and `IgnoreMatchEnd` of `mockgame`'s misbehaviours.
 - **Voice** (arena plan P2.4 voice T06): `joinVoice` leaves no worker or listener behind when a match has no voice or cannot be
   connected. A match whose game has only one of Voice and Text chat says the other is `off`, whatever its queue or game server asks
   for; that part comes with the agent's next version. [web-sdk.md](docs/web-sdk.md#voice) says whom `team` reaches with each kind of
   teams, and which browsers voice was tried in: Chrome only, where it named Firefox and Safari too.
-
-## Not released: getting started
-
-Images: none new.
-
 - **The guides are held to the code** (arena plan P2.10 T22): `make test MOD=tools/docscheck` fails on a page with a dead link, a
   command, flag, file, setting, tool, API path or error code that does not exist, or a sample that does not build. What it found is
   fixed: `arena deploy` without `--upload` in [unity.md](docs/unity.md), a wrong name in a sample of

@@ -10,7 +10,7 @@ package testkit
 import "slices"
 
 // Contract is the contract version the test doubles speak.
-const Contract = "1.6"
+const Contract = "1.7"
 
 // Major is the contract major version they support.
 const Major = 1
@@ -21,6 +21,10 @@ var Required = map[int][]string{
 	2: {"drain", "restart", "rooms", "kick", "broadcast", "config.reload", "loglevel", "metrics"},
 	3: {"capacity", "snapshot", "restore", "replay", "spectate", "profile"},
 }
+
+// MatchEnd is the capability of a game that ends one match when the agent asks, while its others play on (contract 1.7). A
+// game of level 1 may declare it, and it decides no level.
+const MatchEnd = "match.end"
 
 // Optional lists capabilities a game may add at any level of 2 or more without them deciding its level.
 var Optional = []string{"pause", "commands", "tls.reload"}

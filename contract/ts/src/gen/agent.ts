@@ -153,6 +153,9 @@ export interface paths {
          *     just after the player connects. A game that holds several matches polls each.
          *
          *     An entry with `kicked: true` (1.6) takes a seat back instead: the game removes that player from the match.
+         *
+         *     `end` (1.7) asks the game to end the match now. Only a game that declares `match.end` gets it. It counts as one
+         *     notice in `next`, so the next call does not answer it again.
          */
         get: operations["getSeats"];
         put?: never;
@@ -329,7 +332,8 @@ export interface components {
         /**
          * @description A named capability. Known in 1.0: `drain`, `rooms`, `kick`, `broadcast`, `pause`, `config.reload`,
          *     `loglevel`, `metrics`, `commands`, `capacity`, `multiroom`, `snapshot`, `restore`, `replay`, `spectate`,
-         *     `profile`, `tls.reload`, `restart`. Unknown names are ignored, so newer games run against older agents.
+         *     `profile`, `tls.reload`, `restart`. Since 1.7: `match.end`, which a game of level 1 may declare too. Unknown names
+         *     are ignored, so newer games run against older agents.
          */
         Capability: string;
         /** @description A custom admin command the game serves on `POST /v1/commands/{name}` of its control API. */
@@ -515,8 +519,19 @@ export interface components {
             matchId: string;
             /** @description The seat notices from `after` on, oldest first. */
             seats: components["schemas"]["SeatNotice"][];
-            /** @description The `after` of the next call; the number of the match's seat notices so far. */
+            end?: components["schemas"]["EndNotice"];
+            /** @description The `after` of the next call; the number of the match's notices so far, `end` included. */
             next: number;
+        };
+        /** @description The match is to end now (1.7), for a game that declares `match.end`. Absent otherwise. */
+        EndNotice: {
+            /** @description What the game reports as the reason in `match/ended`, such as `ended_by_request`. */
+            reason: string;
+            /**
+             * Format: date-time
+             * @description When the agent was told.
+             */
+            at: string;
         };
         /** @description One seat given in a running match, or taken back (`kicked`). */
         SeatNotice: {

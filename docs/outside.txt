@@ -47,6 +47,8 @@ operation listInvoices
 operation listPayments
 operation listPrices
 
+path /v1/allocations/{matchId}
+
 module playerdata
 module webgames
 
