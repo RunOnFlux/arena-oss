@@ -127,10 +127,10 @@ func (r *Repo) read(f, text string) {
 // repository beside this one: only their links are held.
 func (r *Repo) Pages() (pages, linksOnly []string) {
 	for f := range r.files {
-		if !strings.HasSuffix(f, ".md") || strings.HasPrefix(f, "tools/docscheck/") {
+		if !strings.HasSuffix(f, ".md") && f != "llms.txt" || strings.HasPrefix(f, "tools/docscheck/") {
 			continue
 		}
-		if f == "CHANGELOG.md" || f == "CLAUDE.md" || strings.HasSuffix(f, "LICENSE.md") {
+		if f == "CHANGELOG.md" || f == "CLAUDE.md" || f == "llms.txt" || strings.HasSuffix(f, "LICENSE.md") {
 			linksOnly = append(linksOnly, f)
 		} else {
 			pages = append(pages, f)

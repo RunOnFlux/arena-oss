@@ -1,0 +1,19 @@
+# FluxArena
+
+> Dedicated game servers and a game backend for multiplayer games: FluxArena gives each match a server, and has matchmaking, lobbies, saves, leaderboards, chat and voice. This repository is its open-source half: the Go server framework, the SDKs, the arena CLI and the examples.
+
+Addresses are files of the repository https://github.com/RunOnFlux/arena-oss, from its root. llms-full.txt holds all the guides in one file.
+
+## Guides
+
+- [From an empty folder to a live match, for an AI agent](docs/ai-agents.md): Every step an AI agent takes to put a new multiplayer game on FluxArena, with what each command prints.
+- [Your game on your own computer: arena dev](docs/arena-dev.md): `arena dev` builds and runs your game's server, stands in for FluxArena, and opens players in browser tabs.
+- [The Go server framework](docs/framework.md): Write your game's rules; the framework does the rest of a FluxArena server.
+- [The Web SDK](docs/web-sdk.md): `sdk/web` takes a player from your page to a running match: sign in, find a match, connect, join.
+- [The player flow: from your page to your game server](docs/player-flow.md): How a player gets from your game client to a match on your server: sign in, queue a ticket, wait for its assignment, connect, and show the seat.
+- [Your game server on FluxArena](docs/game-server.md): What a game server sees when FluxArena runs it: the container it runs in, its ports, the agent beside it and the Arena Contract calls it makes, and the files on its volume.
+- [Transports: how players reach your game](docs/transports.md): Players connect straight to the node that runs your server, at its IP address and the match's public port: no domain, no proxy in between.
+- [Deploying your game server](docs/deploy.md): How to put your game server on FluxArena: as Go code or as an image, how to check it first, its settings, and how to release it.
+- [The Unity SDK (preview)](docs/unity.md): `sdk/unity` takes a player from your game to a running match: sign in, find a match, connect, join.
+- [Balance, prices and payments](docs/billing.md): How your studio pays for FluxArena, once it charges: what counts, where you see it, how to top up, and what happens when the balance is used up.
+- [Every error code, its cause and its fix](docs/errors.md): Search this page for the code you got.

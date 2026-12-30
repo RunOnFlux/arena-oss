@@ -12,6 +12,8 @@ Images: none new.
   fixed: `arena deploy` without `--upload` in [unity.md](docs/unity.md), a wrong name in a sample of
   [framework.md](docs/framework.md#voice-and-text), an old image in the web game's README. Read by hand and fixed: Unity 6.6 for 6.7 LTS, which
   of the Web SDK's files a page needs, that v0.14.0's package has no keys and no live config, and what is available in the README.
+- **`llms.txt` and `llms-full.txt`** at the root, the guides for a language model: a list with what each is about, and all of them in one
+  file. `make gen` makes them from the guides, whose Go package now has `docs.Pages` (arena plan P2.10 T23).
 
 ## v0.17.2 (not released)
 
