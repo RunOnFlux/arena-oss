@@ -3,7 +3,7 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## v0.18.0 (not released)
+## v0.18.0 (2026-12-30)
 
 A new game in one command, and end one match while the server's others play on.
 
