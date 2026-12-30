@@ -1,4 +1,4 @@
-// Package game is FluxArena's sample web game: players move dots in a shared field from a browser. It is a server on
+// Package game is a small web game: players move dots in a shared field from a browser. It is a server on
 // FluxArena's framework (docs/framework.md), with its own rules and protocol, to read from top to bottom:
 //
 //   - framework/slot runs the Arena Contract at level 1 and makes a room for each match, up to five at once;
@@ -8,7 +8,7 @@
 //   - this file is the game: it admits each player whose seat the agent accepts, moves a room's dots TickHz times a
 //     second and sends its players the field, and ends the match when every player has left.
 //
-// Players speak the web game's own protocol (package wire, README.md); the page in web/ is its client.
+// Players speak the web game's own protocol (package wire); the page in web/ is its client.
 package game
 
 import (
@@ -29,8 +29,7 @@ import (
 	"github.com/runonflux/arena-oss/framework/transport"
 )
 
-// The game's fixed settings. Its container ports are part of the image, as any game's are: the build declares them
-// (Architecture › Build settings), fleet maps each to a public port, and players learn theirs from their assignment.
+// The game's fixed settings.
 const (
 	allocationWait = 30                    // seconds per long-poll, as in the contract's examples
 	retryEvery     = time.Second           // while the agent is not reachable yet
@@ -47,8 +46,7 @@ const (
 // Path is where players connect by WebSocket and by WebTransport (tcp-tls has no path).
 const Path = transport.DefaultPath
 
-// Config is what the image's main sets (examples/web-game: AGENT_URL, ports 7001 to 7005, /data/.arena/tls); tests set other
-// ports and shorter times. Zero values take the defaults above.
+// Config is what main sets: AGENT_URL, the ports and the certificate's folder; tests set other ports and shorter times. Zero values take the defaults above.
 type Config struct {
 	// AgentURL is the agent's API.
 	AgentURL string

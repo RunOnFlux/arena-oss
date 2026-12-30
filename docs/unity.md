@@ -24,17 +24,18 @@ version that can connect. The SDK never falls back to an unchecked or older one.
 
 ## Install it
 
-In Unity, **Window › Package Manager › + › Install package from git URL**, with the newest [release](https://github.com/RunOnFlux/arena-oss/releases),
-v0.17.0 or later, for `<release>`:
+In Unity, **Window › Package Manager › + › Install package from git URL**, with the newest [version](https://github.com/RunOnFlux/arena-oss/tags),
+v0.17.0 or later, for `<version>`:
 
-```
-https://github.com/RunOnFlux/arena-oss.git?path=/sdk/unity#<release>
+```text
+https://github.com/RunOnFlux/arena-oss.git?path=/sdk/unity#<version>
 ```
 
 **Your build must offer `tcp-tls`.** On our framework it lists only the browsers' transports when nothing is said, so say all three:
 
 ```sh
-arena deploy <folder> --transport webtransport:/play --transport ws:/play --transport tcp-tls
+bin/arena deploy --upload <folder> --project <prj_...> \
+  --transport webtransport:/play --transport ws:/play --transport tcp-tls
 ```
 
 A client without it gets `no_usable_transport`. For a build that is there already, *how players connect* in the console does the same.

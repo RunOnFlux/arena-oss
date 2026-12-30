@@ -1,4 +1,8 @@
-// Command arena is the FluxArena CLI (Project Structure › arena-oss). It has five commands so far:
+// Command arena is the FluxArena CLI (Project Structure › arena-oss). It has six commands so far:
+//
+//	arena init <template> <folder> [--module <path>]
+//
+// makes a new game's folder from a template, ready to play with arena dev (arena plan P2.10 T26; init.go).
 //
 //	arena build [dir] [--runtime go] [-o file]
 //
@@ -65,6 +69,9 @@ const usage = "usage: arena contract test --image <ref> --agent-image <ref> [--a
 	"                           [--client-image <ref> [--client-env KEY=VALUE]...] [--bundle <file>] [--matches <n>] [--ports-per-match <n>] [--json]"
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) >= 1 && args[0] == "init" {
+		return runInit(ctx, args[1:], stdout, stderr)
+	}
 	if len(args) >= 1 && args[0] == "build" {
 		return runBuild(ctx, args[1:], stdout, stderr)
 	}
@@ -79,6 +86,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) < 2 || args[0] != "contract" || args[1] != "test" {
 		_, _ = fmt.Fprintln(stderr, usage)
+		_, _ = fmt.Fprintln(stderr, initUsage)
 		_, _ = fmt.Fprintln(stderr, buildUsage)
 		_, _ = fmt.Fprintln(stderr, checkUsage)
 		_, _ = fmt.Fprintln(stderr, deployUsage)

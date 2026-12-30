@@ -78,22 +78,25 @@ tells you which level it passes. With `--matches <n>` it also checks that severa
 
 | Part | Where | Status |
 | --- | --- | --- |
-| Arena Contract 1.3: spec, JSON Schemas, Go, TypeScript and C# clients | [`contract/`](contract) | Available |
+| Arena Contract 1.6: spec, JSON Schemas, Go, TypeScript and C# clients | [`contract/`](contract) | Available |
 | Conformance suite and `arena contract test` | [`contract/conformance/`](contract/conformance), [`cli/`](cli) | Available |
 | The agent that runs beside every game server | [`agent/`](agent) | Available |
 | Echo game: a level 1 example in one readable file | [`examples/echo-game/`](examples/echo-game) | Available |
 | The same game in C#, on the contract's C# client, sent as native code | [`examples/dotnet-server/`](examples/dotnet-server) | Available |
 | Web game: a browser game over WebTransport and WebSocket, with its page | [`examples/web-game/`](examples/web-game) | Available |
+| A new game from a template: `arena init web-game <folder>` | [`templates/`](templates), [`cli/`](cli) | Available |
 | `arena dev`: your game on your own computer, with players in browser tabs, no account and no Docker | [`dev/`](dev), [guide](docs/arena-dev.md) | Available, not yet run on Windows or macOS |
-| Guides for game developers: [your game server](docs/game-server.md), [transports](docs/transports.md), [the player flow](docs/player-flow.md), [deploying](docs/deploy.md), [balance and payments](docs/billing.md), [every error code](docs/errors.md); for AI agents, [from an empty folder to a live match](docs/ai-agents.md) | [`docs/`](docs) | Available |
+| Guides for game developers: [your game server](docs/game-server.md), [transports](docs/transports.md), [the player flow](docs/player-flow.md), [deploying](docs/deploy.md), [balance and payments](docs/billing.md), [every error code](docs/errors.md); for AI agents, [from an empty folder to a live match](docs/ai-agents.md), and all of them as [`llms.txt`](llms.txt) and [`llms-full.txt`](llms-full.txt) | [`docs/`](docs) | Available |
 | Dockerfiles of our images (agent, mock agent, sample game, web game) | [`images/`](images) | Available |
-| Arena Server, an open-source Go game-server framework | [`framework/`](framework) | Coming |
-| Web SDK, first part: matchmaking calls for a game client (options, tickets, votes, late join and rejoin) | [`sdk/web/`](sdk/web) | Available (unpublished) |
+| Arena Server, an open-source Go game-server framework | [`framework/`](framework), [guide](docs/framework.md) | Available |
+| Web SDK: sign-in, matchmaking, lobbies, connecting, netcode, saves, keys, live config, leaderboards, chat, voice | [`sdk/web/`](sdk/web), [guide](docs/web-sdk.md) | Available, not on npm yet |
 | Unity SDK: sign-in, matchmaking, lobbies, connecting, saves, leaderboards, chat | [`sdk/unity/`](sdk/unity), [guide](docs/unity.md) | Preview: it has not been tried inside Unity |
-| Engine SDKs: the rest of web, TypeScript server, Go | [`sdk/`](sdk) | Coming |
+| Go SDK of a player: sign-in, matchmaking, connecting, for bots and tests | [`sdk/go/`](sdk/go) | Available |
+| TypeScript server SDK | [`sdk/`](sdk) | Coming |
 | Code bundles and `arena build` for Go servers: one static linux/amd64 binary in a bundle named by its SHA-256 | [`launcher/bundle/`](launcher/bundle), [`cli/`](cli) | Available, with `arena deploy --upload` (a member's or AI agent's token in `ARENA_TOKEN`). `--runtime native` checks and packs a Linux server that other tools built |
-| Launcher for running your code on our runtime images: the sandbox and the process's life | [`launcher/`](launcher) | In development: `runtime-go` 0.3.0; `runtime` 0.2.0, one image for Go and native Linux servers (C, C++, .NET, Godot), built and not released yet |
-| Schema compiler and MCP tools for AI agents | [`schema/`](schema), [`mcp/`](mcp) | Coming |
+| Launcher for running your code on our runtime images: the sandbox and the process's life | [`launcher/`](launcher) | In development: `runtime-go` 0.3.0; `runtime` 0.2.0, one image for Go and native Linux servers (C, C++, .NET, Godot) |
+| Schema compiler | [`schema/`](schema) | Coming |
+| MCP server, through which an AI agent creates, releases and runs a game | FluxArena hosts it, at `/mcp` on the API's address ([guide](docs/ai-agents.md#1-connect)) | Available |
 
 ## Try it
 
@@ -103,6 +106,12 @@ dev container.
 ```sh
 make build                                                   # the CLI, the agent and the example games into bin/
 go test ./examples/echo-game -run TestPassesConformance -v   # the echo game through the conformance suite
+```
+
+Start a game of your own, a small browser game with its server, page and bot ([guide](docs/ai-agents.md#2-make-the-server)):
+
+```sh
+bin/arena init web-game ../my-game --sdk .        # a release of the CLI needs no --sdk
 ```
 
 Play a small game in browser tabs, on your own computer ([guide](docs/arena-dev.md)):
@@ -142,10 +151,8 @@ bin/arena contract test --image <runtime image> --bundle game.arenabundle \
 
 ## On the roadmap
 
-Matchmaking with code hooks and a simulator, lobbies and a server browser, a hosted player backend (accounts, saves,
-leaderboards, live config), text and voice chat, running your code without building an image (upload it or connect
-a Git repository), web game publishing, a local emulator of the whole stack, and an MCP server so an AI agent can
-build, ship and test a multiplayer game end to end.
+Code hooks in matchmaking, builds from a connected Git repository, servers in TypeScript, the Web SDK on
+npm, and more engines.
 
 ## Contributing
 

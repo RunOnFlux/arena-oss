@@ -159,7 +159,7 @@ they leave. In the Go framework it is [one method](framework.md#kicked-players).
 ### Matches ended from outside
 
 You end one running match in the console, with the MCP tool `end_match`, or from your backend with a server key
-(`DELETE $ARENA_API/v1/allocations/m_...`). The server's other matches play on. What happens to the match depends on your game:
+(`DELETE $ARENA_API/v1/allocations/{matchId}`). The server's other matches play on. What happens to the match depends on your game:
 
 - **It can end one match** (contract 1.7). It is asked to, ends the match with its results so far, and goes on with the others. There
   are two ways:

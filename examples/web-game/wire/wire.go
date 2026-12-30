@@ -1,7 +1,7 @@
 // Package wire is the web game's own protocol between players and the game: JSON messages, one per WebSocket text
 // message, or one per line on the WebTransport stream the player opens. It is the example's, not the Arena
 // Contract's: a game speaks whatever protocol it likes to its players, and only tells the agent who joined, who left
-// and when the match ended (examples/web-game/README.md).
+// and when the match ended.
 package wire
 
 import (

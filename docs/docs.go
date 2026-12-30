@@ -4,10 +4,15 @@ package docs
 import (
 	_ "embed"
 	"regexp"
+	"strings"
 )
 
-//go:embed errors.md
-var errorsPage string
+var (
+	//go:embed errors.md
+	errorsPage string
+	//go:embed outside.txt
+	outside string
+)
 
 var (
 	codeCell = regexp.MustCompile("(?m)^\\| (`[^|]+`) \\|")
@@ -24,4 +29,17 @@ func ErrorCodes() map[string]bool {
 		}
 	}
 	return codes
+}
+
+// Outside are the names on the pages that stand nowhere in this repository's source, each with its kind (outside.txt). A
+// test here refuses a page any other unknown name, and arena's own test holds those of FluxArena's side to the platform,
+// from the arena-oss version it requires.
+func Outside() map[string]string {
+	names := map[string]string{}
+	for line := range strings.Lines(outside) {
+		if kind, name, ok := strings.Cut(strings.TrimSpace(line), " "); ok && kind != "#" {
+			names[name] = kind
+		}
+	}
+	return names
 }

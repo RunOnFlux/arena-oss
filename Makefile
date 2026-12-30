@@ -39,7 +39,7 @@ sources-check: ## Nothing to do: arena-oss cites no pinned Flux sources
 
 KIOTA := kiota generate -l CSharp --clean-output --exclude-backward-compatible --log-level Warning
 
-gen: ## Generate from contract/openapi: JSON Schemas, the Go client and server, the TypeScript and C# clients (P1.2 T01); the Web SDK's modules into the web game's page (arena plan P2.3 T06)
+gen: ## Generate from contract/openapi: JSON Schemas, the Go client and server, the TypeScript and C# clients (P1.2 T01); the Web SDK's modules into the web game's page (arena plan P2.3 T06); llms.txt from the guides (P2.10 T23)
 	go run ./tools/genschema
 	cd contract/agentapi && go tool oapi-codegen -config oapi-codegen.yaml ../openapi/agent.yaml
 	cd contract/controlapi && go tool oapi-codegen -config oapi-codegen.yaml ../openapi/control.yaml
@@ -49,6 +49,7 @@ gen: ## Generate from contract/openapi: JSON Schemas, the Go client and server, 
 	cd sdk/web && npm ci --no-audit --no-fund --silent && npm run -s build
 	mkdir -p examples/web-game/web/sdk && cp sdk/web/dist/src/{matchmaking,auth,net}.js examples/web-game/web/sdk/
 	for game in coins planes; do mkdir -p examples/$$game/page/sdk && cp sdk/web/dist/src/*.js examples/$$game/page/sdk/ || exit 1; done
+	go run ./tools/gendocs
 
 gen-check: gen ## Fail if make gen changes any file
 	@if [[ -n "$$(git status --porcelain)" ]]; then git status --short; echo "gen-check: make gen changed files; commit them"; exit 1; fi
@@ -73,13 +74,13 @@ test: ## Unit and conformance tests (MOD= for one component, sdk/web for the Web
 e2e: ## Nothing to do: flow tests live in arena
 	@echo "e2e: flow tests live in arena (test/e2e)"
 
-ui: ## The Web SDK and arena dev in real Chromium, and the Unity SDK's client beside it (arena plans P2.5 T05, P2.5-arena-dev T4, P2.5-game-parts T4, P2.5-unity U2): SKIPPED where Playwright's pinned Chromium is not installed
+ui: ## The Web SDK and arena dev in real Chromium, and the Unity SDK's client beside it (arena plans P2.5 T05, P2.5-arena-dev T4, P2.5-game-parts T4, P2.5-unity U2, P2.10 T26): SKIPPED where Playwright's pinned Chromium is not installed
 	@cd sdk/web && npm ci --no-audit --no-fund --silent && npm run -s build
 	@mkdir -p bin && go build -o bin/web-sdk-browser ./sdk/web/browser && go build -o bin/arena ./cli
 	@dotnet build sdk/unity-tests/Play -o bin/unity-play -v quiet --nologo
 	@if ! node -e 'process.exit(require("fs").existsSync(require("./sdk/web/node_modules/playwright-core").chromium.executablePath()) ? 0 : 1)'; then \
 	  echo "ui: SKIPPED: no Chromium (npx playwright-core install chromium, in sdk/web)"; \
-	else SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/run.mjs && SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/voice.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/planes.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev-voice.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev-social.mjs && UNITY_PLAY=$(CURDIR)/bin/unity-play/Play.dll ARENA=$(CURDIR)/bin/arena node sdk/web/browser/unity.mjs; fi
+	else SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/run.mjs && SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/voice.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/planes.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/template.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev-voice.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev-social.mjs && UNITY_PLAY=$(CURDIR)/bin/unity-play/Play.dll ARENA=$(CURDIR)/bin/arena node sdk/web/browser/unity.mjs; fi
 
 ui-visual: ## Nothing to do: no UI in arena-oss
 	@echo "ui-visual: no UI in arena-oss"

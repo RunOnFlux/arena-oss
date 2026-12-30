@@ -20,6 +20,9 @@ which runs them all: the gate before every push. There is no CI for now (arena p
 container on the committed tree. A step with nothing to test prints SKIPPED and is listed when `make check` ends
 (arena plan P1.0 D27).
 
+`make test MOD=tools/docscheck` checks every page: links, names and samples. A name that is FluxArena's own goes into
+`docs/outside.txt` once you looked it up; a part of a program is a plain `go`, `ts` or `js` block, a whole one `go compile`.
+
 ## Rules
 
 - **Public code:** nothing here may hold secrets, staff tools or cross-tenant logic; that belongs in `arena`.

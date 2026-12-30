@@ -1,0 +1,2992 @@
+# FluxArena
+
+> Dedicated game servers and a game backend for multiplayer games: FluxArena gives each match a server, and has matchmaking, lobbies, saves, leaderboards, chat and voice. This repository is its open-source half: the Go server framework, the SDKs, the arena CLI and the examples.
+
+The guides of docs/, one after the other. A link in one is relative to docs/.
+
+<!-- docs/ai-agents.md -->
+
+# From an empty folder to a live match, for an AI agent
+
+Every step an AI agent takes to put a new multiplayer game on FluxArena, with what each command prints. About ten commands,
+no Docker needed. A step that fails gives a code: look it up in [errors.md](errors.md).
+
+- **You are the agent.** Replace what is in `<angle brackets>`. Never print a token or paste one into the conversation.
+- **Versions.** `arena init` needs a CLI newer than v0.17.2; an older one prints its usage instead. Install it again as in step 2.
+- **What was run.** Steps marked *run* were run on Linux and show their real output. Those marked *not run* are written
+  from the code. On Windows, `arena build` and `arena dev` with bots were run, on another game; the other
+  Windows commands were not.
+
+| Step | Where | Costs money |
+| --- | --- | --- |
+| [1. Connect](#1-connect) | A person, then you | No |
+| [2. Make the server](#2-make-the-server), and [play it](#play-it-here-first) | Your machine | No |
+| [3. Build and check it](#3-build-and-check-it) | Your machine | No |
+| [4. Send it](#4-send-it) | CLI or MCP | No |
+| [5. Release it to staging](#5-release-it-to-staging) | MCP | No |
+| [6. Play a match](#6-play-a-match) | Your machine, and a server in staging | Yes: the match |
+| [7. Go live](#7-go-live) | MCP | Yes: the matches played |
+
+## 1. Connect
+
+**A person does this once.** In the console, **Developers › AI agents**, they connect an agent with the role *developer*. The
+token, `ak_…`, is shown once. They also give you the API's address, `<api>`, such as `https://<domain>`.
+
+Put the token in an environment variable, where both the MCP client and the CLI find it.
+
+Linux and macOS:
+
+```sh
+export ARENA_TOKEN='<ak_...>' ARENA_API='<api>'
+```
+
+Windows, PowerShell:
+
+```powershell
+$env:ARENA_TOKEN = '<ak_...>'; $env:ARENA_API = '<api>'
+```
+
+Add the MCP server. For Claude Code, a file `.mcp.json` in the project's folder keeps the token out of the file (*not
+run*):
+
+```json
+{
+  "mcpServers": {
+    "fluxarena": {
+      "type": "http",
+      "url": "<api>/mcp",
+      "headers": { "Authorization": "Bearer ${ARENA_TOKEN}" }
+    }
+  }
+}
+```
+
+**Then restart the client**, from a shell that has the variable. A client reads its MCP servers when it starts, so a server
+added while it runs has no tools. Check before you go on:
+
+1. `/mcp` in Claude Code lists `fluxarena` as connected.
+2. You have tools such as `whoami`, `create_game` and `add_build`. If not, the client was not restarted, or the token was not
+   in its shell.
+3. Call `whoami`. It names you, your role, and the games you may see.
+
+No MCP? The CLI sends code with the same token (step 4). Releases then happen in the console.
+
+## 2. Make the server
+
+*Run on Linux.* You need Go, in the version [`go.mod`](../go.mod) names or newer. Install the CLI, then let it make the game: a
+small one that works, with a server, a page, a bot and tests, to change into yours.
+
+Linux and macOS:
+
+```sh
+go install github.com/runonflux/arena-oss/cli@latest
+mv "$(go env GOPATH)/bin/cli" "$(go env GOPATH)/bin/arena"
+export PATH="$PATH:$(go env GOPATH)/bin"
+arena init web-game my-game
+cd my-game
+```
+
+Windows, PowerShell (*not run*):
+
+```powershell
+go install github.com/runonflux/arena-oss/cli@latest
+Move-Item -Force "$(go env GOPATH)\bin\cli.exe" "$(go env GOPATH)\bin\arena.exe"
+$env:PATH += ";$(go env GOPATH)\bin"
+arena init web-game my-game
+cd my-game
+```
+
+`arena init` writes the files, pins FluxArena's version to the CLI's own in `go.mod`, and prints the next commands. It never writes into
+a folder that holds anything. `--module <path>` names the Go module; without it, it is `example.com/my-game`. The MCP tool
+`scaffold` answers these commands too, since the server cannot write to your machine.
+
+| File | What |
+| --- | --- |
+| `game/`, `wire/`, `main.go` | The server, on FluxArena's framework: players move dots in a field they share |
+| `web/` | The page, on the [Web SDK](web-sdk.md), whose files are in `web/sdk/` |
+| `bot/` | A player that needs no browser |
+| `queue.json` | A queue's config, for `save_queue` or the console |
+| `README.md`, `AGENTS.md` | Each command, and what an AI agent needs to know |
+
+The rest of this page writes `arena`, run in the game's folder. The other guides write `bin/arena`, which `make build` makes in a
+checkout of this repository: it is the same command.
+
+### Play it here first
+
+`arena dev` plays the game on your own machine, with a stand-in for FluxArena: no account, no token, no upload, no Docker.
+
+**You, without a browser:** one match of two bots, and an exit code (*run on Linux; on Windows with another game*):
+
+```sh
+arena dev . --bots 2 --bot-cmd "go run ./bot -for 5s" --exit-after 1 --timeout 2m
+```
+
+```text
+arena | open http://localhost:8787
+arena | building
+arena | built in 3.1 s
+arena | starting the server
+arena | running: 5 matches at once. Players connect by webtransport:/play, ws:/play (our framework's default)
+arena | match m_…VBRM8B formed: p_…MDKVQN, p_…YGWGQ0
+arena | match m_…VBRM8B: p_…MDKVQN joined
+arena | match m_…VBRM8B: p_…YGWGQ0 joined
+bot 2 | played 5s, with at most 2 in the field
+bot 1 | played 5s, with at most 2 in the field
+arena | match m_…VBRM8B: p_…YGWGQ0 left (disconnected)
+arena | match m_…VBRM8B: p_…MDKVQN left (disconnected)
+arena | match m_…VBRM8B ended after 6 s: completed {"data":{"playersAtEnd":0},"players":[]}
+```
+
+The server's own lines, `game  | …`, are left out here. Exit code 0: the match ended by itself. Add `--json` for one event a line.
+
+**A person, in a browser:** `arena dev . --page web --late-join`, then open `http://localhost:8787`, press *Add a player* twice, and
+*Play* in both tabs. Leave it running: each file you save is built, and the next match plays it. [arena-dev.md](arena-dev.md) has
+every flag, and what only staging plays.
+
+### Change it into your game
+
+Change `game/game.go`, and with it `wire/`, `web/game.js`, `bot/` and the tests. [framework.md](framework.md) explains each part.
+Three rules break games most often:
+
+- Keep a match's state in its own value. One server plays five matches at once.
+- Admit a player only after `Slot.Join` says yes.
+- Tell the players how it ended in `Ended`: `Send` the result, then `Close`. Players who still send get it too.
+
+And one for a game people compete in: **let the server move the players**, as this one does. If clients must say where they are,
+[check it](framework.md#checks-against-cheats).
+
+**A game with AI players, late joiners, a start countdown or a vote?** Do not write those parts: the framework has them
+([parts for a match](framework.md#parts-for-a-match)). Two other games of this repository show more, each with a page (`page/`) and a
+bot: [`examples/coins`](../examples/coins), a race for coins in one file, has a winner, results, saves and leaderboards, and
+[`examples/planes`](../examples/planes), a small air battle, has AI players that people take over. To start from one, copy it
+instead of `arena init`:
+
+```sh
+mkdir my-game && cd my-game
+go mod init example.com/my-game
+go get github.com/runonflux/arena-oss@latest
+cp -r "$(go list -m -f '{{.Dir}}' github.com/runonflux/arena-oss)"/examples/coins/. .
+chmod -R u+w .
+go mod tidy
+```
+
+**A game whose server is not in Go** skips the framework. Copy [`examples/dotnet-server`](../examples/dotnet-server) for C#, or make the
+[contract's calls](game-server.md#the-arena-contract) from C++ or your engine; build it with your own tools for linux/amd64, then pack it
+with `arena build <folder> --runtime native --entry <program>` in the next step. The rules it must keep, and how to deploy it, are in
+[deploy.md](deploy.md#a-native-linux-server).
+
+## 3. Build and check it
+
+Build (*run*):
+
+```sh
+arena build .
+```
+
+```text
+my-game.arenabundle
+  runtime  go (runtimeApi 1)
+  size     9133300 bytes (16623512 unpacked)
+  sha256   12a087bd42f436c87a4dc84dba60b2e5bd992abaeb10e6b2d35191c9be28d7aa
+  on FluxArena's framework, go/0.9.0: deploy this file with --framework go/0.9.0
+```
+
+Check it, if this machine has Docker:
+
+```sh
+arena check .
+```
+
+*Run on Linux, on `examples/coins`, with the images named by `--images`.* It takes three to four minutes; the first time, a
+release of the CLI also builds two images, some minutes more. Shortened:
+
+```text
+  pass    item 1 ports          the game's ports listen on 0.0.0.0 within 1m0s: …
+  pass    item 2 hello          hello is valid against the contract's schema: …
+  not run item 4 seat           a player whose seat the agent refuses is not admitted: …
+  pass    item 8 reset          after match/ended says reset, the game takes the next match without a restart: …
+  pass    item 12 several matches the game plays its build's matches at once and keeps them apart: …
+does not pass: 1 check(s) failed or could not run
+arena check: everything that could run passed. The seat check needs a player: …
+```
+
+**Read the last line and the exit code, 0.** Item 4 needs a player, and there is none here, so *does not pass* above it is
+expected. Any `fail`, and exit code 1, is yours to fix: [what each item wants](errors.md#a-builds-check).
+
+**Without Docker, skip this step.** FluxArena runs the same checks on a server when you first release the build.
+
+## 4. Send it
+
+First the game, once. With MCP (*not run*):
+
+1. `create_game` with `{"name": "<name>", "kind": "web_multiplayer", "dry_run": true}`, then without `dry_run`. Keep the
+   `prj_…` ID: it is the `game_id` of every other tool, and the CLI's `--project`.
+
+Then upload and add the build in one command (*not run against FluxArena; its output is from the CLI's tests*):
+
+```sh
+arena deploy --upload . --project <prj_...>
+```
+
+```text
+uploading …/server.arenabundle (9133300 bytes, sha256 12a0…)
+on FluxArena's framework, go/0.9.0
+bld_...
+  code     cv_... (sha256 12a0…)
+  matches  5 per server, on 5 ports
+  players  connect by webtransport:/play, ws:/play (our framework's default)
+```
+
+Keep the `bld_…` ID. Leave out `--wait`: it follows the build's check, which starts only with the first release.
+
+- **To choose the settings with `add_build` instead**, stop after the upload, and give the tool the `cv_…` ID as
+  `code_version_id`, and the `framework` it names:
+
+  ```sh
+  arena deploy --upload . --upload-only --project <prj_...>
+  ```
+
+  ```text
+  cv_...
+    sha256   12a0…
+    on FluxArena's framework, go/0.9.0: say so when you add the build
+  ```
+
+- **Without the CLI**, use `upload_code`, `curl` for each part, `complete_code_upload`, then `add_build`. The tools say how.
+- **In Git Bash on Windows**, set `MSYS_NO_PATHCONV=1` before a command with `--transport ws:/play`, or the shell may rewrite
+  the path.
+
+Look at the longest match before you go on: a build without `--max-match` takes the current build's, or the default.
+
+## 5. Release it to staging
+
+*Not run.* All with MCP:
+
+1. `get_game`: is a region on in `staging`? If not, `set_region` with `{"env": "staging", "region": "<region>", "enabled": true,
+   "dry_run": true}`, then the same with the `plan` it answered and no `dry_run`. Matches are played only in regions that are
+   on. No server starts for it: a match gets one when it begins.
+2. `release` with `{"env": "staging", "build_id": "<bld_...>", "dry_run": true}`. Show the user the preview.
+3. `release` again with the `plan`, without `dry_run`. Keep the `rel_…` ID.
+4. `get_release` with `wait_seconds`, again and again until it has ended. `now` says in a line which step it is at. The first
+   release checks the build on a server, so it takes some minutes, and it may wait for a free server first.
+5. `status`: `current_build` of `staging` is your build. `list_servers` is often empty, and that is no fault: it lists only
+   the servers that run your game now.
+
+`check_failed`? `get_build` shows each item with its reason. Fix the code, add a **new** build and release that.
+
+## 6. Play a match
+
+*The bots were run against `arena dev`, with the same variables, not against FluxArena.*
+
+First without players: `start_test_match` puts bots' tickets in staging's queue. No bot connects, but `list_matches` with
+`env: staging` must show the match on a server. The first one may wait a little for it.
+
+Then with players. `create_client_key` with `{"env": "staging", "name": "test"}` answers a key, `ck_…`. It is public: it
+ships inside your game. The game's own bot signs in as a guest and queues with it. Two of them make a match.
+
+Linux and macOS:
+
+```sh
+export ARENA_CLIENT_KEY='<ck_...>'
+go run ./bot -for 20s & go run ./bot -for 20s; wait
+```
+
+Windows, PowerShell, in two windows (*not run*):
+
+```powershell
+$env:ARENA_CLIENT_KEY = '<ck_...>'; go run ./bot -for 20s
+```
+
+```text
+played 20s, with at most 2 in the field
+played 20s, with at most 2 in the field
+```
+
+`ARENA_API` is still set from step 1. A line about a *receive buffer size* before these is no fault.
+
+For people, publish the page on the game's staging link, and give them the link it prints (*not run against FluxArena*). A game
+created as `web_multiplayer` has **Web game hosting** on; another one needs `enable_module` with `webgames` first.
+
+```sh
+arena deploy --web web --project <prj_...> --client-key <ck_...> --queue default
+```
+
+`list_matches` shows the match ended, and `get_logs` what your server printed. [Your browser game](deploy.md#your-browser-game) has the rest
+about pages.
+
+## 7. Go live
+
+*Not run.* The same as steps 5 and 6 with `env: production`: a region on, `release` of the **same** build, and a client key for
+production in your game. The build passed its check already, so it is not checked again.
+
+- `confirmation_required` means that a member must confirm it. Give the user the ID, `cnf_…`. Once they confirmed, make the
+  same call with `confirmation_id`.
+- To go back: `rollback`, with `dry_run` first.
+
+A new version is steps 3, 4, 5 and 7 again. Test it in staging first: a new build that keeps the server's size and ports changes
+the servers' code in place.
+
+### What it costs
+
+*Not run.* A game's servers cost for the time somebody plays on them, once however many matches a server runs. Checks, waiting
+servers and matches with nobody in them cost nothing; a server the studio reserved costs all the time. What the game's modules
+use is counted for each.
+
+- `get_usage` shows what was used and what it costs by day, the prices, and the game's caps. Where it says `no price is set yet`,
+  nothing was decided: do not call it free.
+- `set_spending_cap` sets the most a game may spend in a day or a month (UTC), or lowers a cap. Ask the user for the amount first.
+  Only a member raises or removes a cap, in *Billing › Usage*.
+- At a cap no new match starts: tickets fail with `spend_cap_reached`, which cost nothing, and running matches play on. Do not
+  ask again in a loop; tell the user.
+
+## 8. What else a game may want
+
+Each is a module of the game: turn it on with `enable_module` when it is needed, then follow its guide. `arena dev` plays them all
+without an account.
+
+| The game wants | Module | How |
+| --- | --- | --- |
+| Rooms that players open, find and start | `matchmaking` | [Lobbies](web-sdk.md#lobbies) |
+| Friends to play and write together | `chat` | [Chat](web-sdk.md#chat) |
+| Voice and text in a match | `voice`, `chat` | `comms` under `arena` in the queue's config, with `save_queue`; then [Voice](web-sdk.md#voice) |
+| Progress on every device | `playerdata` | [Saves](web-sdk.md#saves) |
+| Settings, counters and unlocks of a player | `playerdata` | [Keys](web-sdk.md#keys) |
+| Values to change while the game runs | `playerdata` | `publish_live_config`, then [Live config](web-sdk.md#live-config). A studio may keep publishing to its members |
+| Best players, weekly seasons | `playerdata` | `create_leaderboard`, then [Leaderboards](web-sdk.md#leaderboards) and the [form of results](game-server.md#results) |
+| A link that opens the game | none | [Your browser game](deploy.md#your-browser-game) |
+
+The SDK is for browsers. **A Unity game** has [an SDK of its own](unity.md), a preview: it has not been tried inside Unity, and
+connecting needs Unity 6.7 LTS or newer. A client in another language makes the same calls, which each guide names or
+[player-flow.md](player-flow.md) shows.
+
+<!-- docs/arena-dev.md -->
+
+# Your game on your own computer: `arena dev`
+
+`arena dev` builds and runs your game's server, stands in for FluxArena, and opens players in browser tabs. No account, no
+upload, no release, no Docker, no cost. Save a file, and the next match plays the change.
+
+```sh
+bin/arena dev . --page page
+```
+
+- **No game yet?** `arena init web-game my-game` makes a small one to start from, with a page and a bot:
+  [ai-agents.md](ai-agents.md#2-make-the-server) goes from an empty folder to a match.
+- **What was run:** all of it on Linux. On Windows Server, a match of two bots and the tests; its pages in a browser there not yet.
+  It is written for macOS too and compiled for it, but **nobody has run it there yet**. Tell us what breaks.
+
+## What it does
+
+1. **Builds** the Go package in the folder for this computer, and runs it as on a server of FluxArena: with `AGENT_URL`,
+   `ARENA_PORTS`, `ARENA_DATA_DIR` and a data folder, which is deleted at the end. Anything that is not Go starts with
+   `--cmd "<command>"`, run in the folder.
+2. **Answers the calls of [player-flow.md](player-flow.md)** at `http://localhost:8787`: sign in, queue, wait, cancel, a player's
+   [saves](web-sdk.md#saves), [keys](web-sdk.md#keys), [live config](web-sdk.md#live-config), [leaderboards](web-sdk.md#leaderboards), [lobbies](web-sdk.md#lobbies) and [chat](web-sdk.md#chat). It gives the server its matches and checks each player's seat, as the agent does.
+3. **Shows a page** at the same address: what the server does, its log, the matches and their results, and *Add a player*.
+4. **Builds again** when a file changes. A match in play ends with *replaced by the new version*. When the build fails, the
+   server before goes on and the page shows why. `--no-watch` turns it off.
+
+Everything listens on this computer only, and stops with `arena dev` (Ctrl+C), even when it is killed. The client key and the
+seats are made up: they work nowhere else.
+
+## Your page
+
+With `--page <folder>`, each player opens your own page, its `index.html`, at an address of its own: `http://p1.localhost:8787`,
+`http://p2.localhost:8787` and on. A browser keeps what a page stores by address, so **two tabs are two players**. The same
+address twice is one player.
+
+Your page asks `/arena.json` where to play:
+
+```js
+import { Auth, Matchmaking, join } from "./sdk/index.js";
+
+const game = await (await fetch("/arena.json")).json(); // {"api": "…", "clientKey": "ck_…", "queue": "default"}
+const auth = new Auth(game);
+const { playerId } = await auth.signIn();
+const matchmaking = new Matchmaking({ api: game.api, token: () => auth.token() });
+const ticket = await matchmaking.createTicket(game.queue, [{ playerId }]);
+```
+
+`arena dev` answers `/arena.json` itself. On your own site, put a file of that name there with your game's API address and
+client key, and the page needs no change.
+
+**The SDK's files** are in your page's folder: `arena init` puts them there, or copy [`examples/coins/page/sdk`](../examples/coins/page/sdk), files with no
+dependency (a page without voice, lobbies and chat can leave out `voice.js`, `lobbies.js`, `chat.js` and `live.js`). The SDK is not on npm yet. A page made with a bundler works too: give `--page` the folder it builds, or let it run
+on its own port and read `http://localhost:8787/arena.json`, which every page on `localhost` may.
+
+A native game needs no `--page`: it reads the same `/arena.json`, or the first line of `--json`.
+
+## Matches
+
+| Flag | A match starts |
+| --- | --- |
+| `--players 2` | At once, with this many players. 2 when not given |
+| `--min-players 2 --start-after 10s` | With fewer, once the first has waited this long |
+| `--late-join`, `--max-players 8` | And later players join it while it runs, up to so many in all |
+
+Any queue name works, and each queue forms its own matches. Players' `attrs` and `options` reach your server. A player who left
+gets their seat back when they queue again within two minutes.
+
+**Saves** are kept until `arena dev` ends, with the limits a game starts with. A page left open across a restart finds none, and
+starts at `expectedVersion` 0 again.
+
+**Keys** ([Web SDK](web-sdk.md#keys)) are kept the same way. **Live config** ([Web SDK](web-sdk.md#live-config)) is a file you name,
+`--live-config config.json`: change it while the game runs, and clients get it within seconds. Without the flag it is empty.
+
+**Leaderboards** are those you name, empty at each start: `--leaderboard wins:sum:match_wins:weekly` is a name, an order
+(`highest`, `lowest`, `sum`), where scores come from (`match_score`, `match_wins`, `player`) and a reset (`never`, `weekly`,
+`monthly`). Only the name is needed: the rest is `highest`, `match_score` and `never`. Repeat it for several. A match's
+[results](game-server.md#results) count on them as on staging; when they are not in the form that counts, the server's log
+says why. On staging a leaderboard is made once, in the console or by your AI agent.
+
+**Voice and text:** `--voice team --text all` lets the players of a match talk and write ([Web SDK](web-sdk.md#voice)), as `comms` in
+a queue's config does on staging. Both are off when not given, and your server may change them
+([framework](framework.md#voice-and-text)). A match has no teams here, so `team` reaches everyone; there is no word filter.
+
+**Lobbies** ([Web SDK](web-sdk.md#lobbies)) start on the same server, whatever `--players` says. **Chat**
+([Web SDK](web-sdk.md#chat)) has parties, direct messages and the live connection, without a word filter; messages are kept until
+`arena dev` ends, and a report is checked and thrown away.
+
+**What only staging plays:** tickets of several players, votes, teams, ratings and rules, a queue's own options, webhooks, your
+backend's calls with a server key (and so guild and world channels), and servers of level 0. A call for one of them is refused,
+with a message that says so.
+
+## Your server
+
+| Flag | What |
+| --- | --- |
+| `--transport webtransport:/play` | How players connect, in the order they try them, as for `arena deploy`. On our framework `webtransport:/play` and `ws:/play` when not given, else `udp` |
+| `--match-port udp:game` | A port each match has: `udp`, `tcp`, `both` or `ws`, and its name. Repeat it for several |
+| `--matches 5` | Matches at once. When not given, what your server says, up to 5; one when it says nothing |
+| `--max-match 30m` | The longest a match may run |
+| `--env KEY=VALUE` | A variable of the server. `ARENA_TOKEN` is never passed on |
+| `--leaderboard wins:sum:match_wins` | A [leaderboard](#matches) of the game. Repeat it for several |
+| `--live-config config.json` | The game's [live config](#matches), a file with a JSON object |
+| `--port 8787` | The page's port. When it is taken, another is used and printed |
+
+`ARENA_LISTEN=127.0.0.1` tells [`framework/transport`](framework.md) to serve this computer only. A server that listens by
+itself should read it too: else it may be open to your network, and Windows may ask about its firewall.
+
+## Bots
+
+A bot is a program that plays as one player. `--bots 1 --bot-cmd "go run ./bot"` keeps one playing beside you, and
+`--bots 2` plays without you. Each copy gets `ARENA_API`, `ARENA_CLIENT_KEY`, `ARENA_QUEUE` and its number, `ARENA_BOT`, and is
+started again when it ends. [`examples/web-game/bot`](../examples/web-game/bot), which `arena init` gives a game, and [`examples/coins/bot`](../examples/coins/bot) are two to copy: the same program plays on staging.
+These bots play as people do. AI players of the game itself are its server's own ([framework.md](framework.md#places-for-people-and-ai-players)).
+
+## For a script or an AI agent
+
+`--json` prints one event a line; everything else goes to the error output. `--exit-after 1` ends after one match: exit code 0
+when it ended by itself, 1 at the first thing that goes wrong. `--timeout 2m` gives up in any case.
+
+| `event` | When | With |
+| --- | --- | --- |
+| `page` | The page and the API answer | `url`, `api`, `clientKey`, `queue` |
+| `built` | The server was built | `durationMs` |
+| `running` | The server takes matches | `message` |
+| `formed` | A match formed, or took a player later | `matchId`, `queue`, `players`, `how` (`late_join`, `rejoin`) |
+| `joined`, `left` | The server let a player in, or said they left | `matchId`, `players`, `reason` |
+| `refused` | The server asked about a seat that is not good | `matchId`, `players`, `reason` |
+| `ended` | A match is over | `matchId`, `ok`, `reason`, `results`, `durationS` |
+| `stopped` | The server ended by itself; it is started again | `message`, `log` |
+| `error` | A build, the server or a bot failed | `message`, `log` |
+
+## Then staging
+
+What this does not show: other people's networks, regions, load, and the check of a build. [ai-agents.md](ai-agents.md) goes on
+to staging with the same folder.
+
+<!-- docs/framework.md -->
+
+# The Go server framework
+
+Write your game's rules; the framework does the rest of a FluxArena server. It is six packages, each usable without the
+others:
+
+| Package | What it does | Instead of |
+| --- | --- | --- |
+| [`framework/slot`](../framework/slot) | The Arena Contract at level 1: hello, heartbeats, matches, seat checks, the end of a match, drains and stops | The steps of [game-server.md](game-server.md) |
+| [`framework/transport`](../framework/transport) | Players' connections on the server's ports: WebTransport, WebSocket, TLS, or your own UDP packets | The listeners of [transports.md](transports.md) |
+| [`framework/slotcert`](../framework/slotcert) | The slot's certificate, reloaded and rotated | The rules of [transports.md](transports.md#the-slot-certificate) |
+| [`framework/slottest`](../framework/slottest) | A test that several matches in one server stay apart | Your own |
+| [`framework/netcode`](../framework/netcode) | A fixed-step ticker, clock offset, input numbers, snapshots, rewinding | Your own |
+| [`framework/match`](../framework/match) | [Parts for a match](#parts-for-a-match): places shared by people and AI players, a countdown, a vote, checks against cheats | Your own |
+
+It is Go only. A server in another language speaks the contract itself. Either runs on your own computer with
+[`arena dev`](arena-dev.md).
+
+## A server in one file
+
+Every player's message goes to every player of the match, until they have all left. The server plays five matches at
+once, each a `room` of its own. It reads the ports and folder FluxArena's Go
+runtime gives it, so `arena deploy --upload` takes it as it is ([deploy.md](deploy.md)).
+
+```go compile
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sync"
+	"syscall"
+
+	"github.com/runonflux/arena-oss/framework/slot"
+	"github.com/runonflux/arena-oss/framework/slotcert"
+	"github.com/runonflux/arena-oss/framework/transport"
+)
+
+// room is one match.
+type room struct {
+	m       *slot.Match
+	mu      sync.Mutex
+	players map[string]*transport.Conn
+}
+
+func newRoom(m *slot.Match) slot.MatchHandler {
+	return &room{m: m, players: map[string]*transport.Conn{}}
+}
+
+// Ended comes when the match is over, for any reason.
+func (r *room) Ended(reason string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, c := range r.players {
+		_ = c.Send([]byte(`{"type":"ended"}`))
+		c.Close()
+	}
+}
+
+// play is a player's visit, from the join to the last message.
+func (r *room) play(ctx context.Context, id string, c *transport.Conn) {
+	r.enter(id, c)
+	defer r.leave(id, c)
+	for {
+		msg, err := c.Receive(ctx)
+		if err != nil {
+			return
+		}
+		r.tell(msg.Data)
+	}
+}
+
+func (r *room) enter(id string, c *transport.Conn) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.players[id] = c
+	_ = c.Send([]byte(`{"type":"joined"}`))
+}
+
+func (r *room) tell(data []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, p := range r.players {
+		_ = p.Send(data)
+	}
+}
+
+func (r *room) leave(id string, c *transport.Conn) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.players[id] != c { // back on a new connection
+		return
+	}
+	delete(r.players, id)
+	r.m.Leave(id, "")
+	if len(r.players) == 0 {
+		r.m.End("", nil)
+	}
+}
+
+// session is a new connection: it finds its match by the seat.
+func session(ctx context.Context, s *slot.Slot, c *transport.Conn) {
+	defer c.Close()
+	first, err := c.Receive(ctx)
+	if err != nil {
+		return
+	}
+	var join struct{ MatchID, PlayerID, Seat string }
+	_ = json.Unmarshal(first.Data, &join)
+	m, err := s.Join(ctx, join.MatchID, join.PlayerID, join.Seat) // the agent checks the seat
+	if err != nil {
+		_ = c.Send([]byte(`{"type":"refused","reason":"` + slot.Reason(err) + `"}`))
+		return
+	}
+	c.Admit()
+	m.Do(func() { m.Handler().(*room).play(ctx, join.PlayerID, c) }) // a panic ends this match only
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	env := slot.Env()
+	s := slot.NewPerMatch(slot.Options{AgentURL: env.AgentURL}, newRoom)
+	certs := slotcert.New(slotcert.Options{Dir: filepath.Join(env.Volume, ".arena", "tls")})
+	go certs.Watch(ctx)
+	l, err := transport.ListenAll(transport.Options{Certs: certs}, env.Ports(7001, 7002, 7003, 7004, 7005)...)
+	if err != nil {
+		log.Fatal(err)
+	}
+	go func() {
+		for {
+			c, err := l.Accept(context.Background())
+			if err != nil {
+				return
+			}
+			go session(context.Background(), s, c)
+		}
+	}()
+	if err := s.Run(ctx); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+**`arena init web-game <folder>`** makes a small browser game on the framework to start from
+([how](ai-agents.md#2-make-the-server)). [`examples/coins`](../examples/coins) is a small whole game to copy and start from: a race for coins, with a winner and
+results, five races at a time, in one file. [`examples/planes`](../examples/planes) comes next: a small air battle with AI
+planes that people take over, a countdown, a vote to fly again, and checks on what clients say. The sample web game ([`examples/web-game/game/game.go`](../examples/web-game/game/game.go)) is a whole game on it: a
+tick, a player coming back to their place, late joiners.
+
+## Matches
+
+- `NewPerMatch` calls your function for each match, and `Ended` on what it made once the match is over. End one with `Match.End(reason, results)`; the framework ends it
+  itself at its longest time (`max_duration`), when somebody ends it from outside (`ended_by_request`) or when the server is stopped (`server_shutdown`). `Match.SetResults` keeps
+  results for those ends. Give them the form of [game-server.md](game-server.md#results), and they count on leaderboards.
+- **Call `Slot.Join` before a player plays.** Its error is why not: tell the player, and hang up. When the seat can't be
+  checked the player is refused, never let in.
+- Call `Match.Leave` when a player is gone, unless they are back on a new connection.
+- `Slot.Run` returns nil when the process should exit: exit with code 0. Another code counts as a crash.
+- Optional methods: `SeatGiven` hears of late joiners and returning players, `Ending` of the longest time coming near.
+
+### Kicked players
+
+You or your backend can kick a player from a running match ([how](game-server.md#kicked-players)). `Slot.Join` refuses them from
+then on by itself. To remove one who is connected, set `slot.Options.Kicks` and give your match this method:
+
+```go
+func (r *room) PlayerKicked(id, reason string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if c := r.players[id]; c != nil {
+		_ = c.Send([]byte(`{"type":"kicked"}`))
+		c.Close()
+		delete(r.players, id)
+	}
+}
+```
+
+- **They may not be connected.** Forget what you keep for their return too.
+- **They may be on their way in.** Where you add a player to your state, under the same lock, turn them away if
+  `Match.Kicked(id)` says so.
+- `reason` is what whoever kicked them wrote, and may be empty. Show it only if your players should read it.
+- The framework reports them as gone; call `Match.Leave` for them or not. End the match if nobody is left.
+- Without `Kicks` a connected player stays until they leave, and the console says so.
+
+### Matches ended from outside
+
+You or your backend can end one running match ([how](game-server.md#matches-ended-from-outside)). There is nothing to write: the
+match ends like any other, and `Ended` is called with `slot.EndedByRequest`. The process's other matches play on.
+
+To keep a score for a match that ends this way, call `Match.SetResults` during the match, or in `Ended`.
+
+A server built with an older version of the framework can't end one match. Build again to get it.
+
+### Several matches at once
+
+A server made with `slot.NewPerMatch` plays up to five matches at once, each on a port of its own (or [several](#several-ports-for-each-match)), and tells the platform
+so. It is given fewer when its build says fewer or has fewer ports; `Options.Matches` lowers it.
+
+- **Keep a match's state in its own value**, never in a package variable or a map all matches share. A player's match is
+  `Match.Handler()`, after `Slot.Join`.
+- **Serve every port**: `transport.ListenAll` with `Env().Ports(...)`, the ports your build declares. A player may come in
+  on any of them; the seat says which match is theirs.
+- **A panic ends its match only**, with the reason `crashed`, when it comes in a call from the framework or inside
+  `Match.Do`. Go ends the whole process, and every match, for a panic in a goroutine you start yourself: give such a
+  goroutine's work to `Match.Do` too, as in `go m.Do(room.tick)`. Unlock with `defer`: a lock a panic leaves held stops
+  the match's `Ended`, which is then given up on.
+- **Log with `Match.Log()`**, which names the match on each line.
+
+### Several ports for each match
+
+A build can give each match more than one port, in the build's order: ports 7001 to 7004 with 2 ports per match are two
+matches, on 7001 and 7002, and on 7003 and 7004. Name them in the build, such as `game` and `query`. Listen on all of them
+as above, set `slot.Options.Listener` to that listener, and take a match's own port where its match starts:
+
+```go
+func (r *room) queries(ctx context.Context) {
+	l, err := r.m.Listener("query")
+	if err != nil {
+		return // the build gives a match no such port, or the match is over
+	}
+	for {
+		c, err := l.Accept(ctx)
+		if err != nil {
+			return // transport.ErrClosed once the match is over
+		}
+		go r.answer(c)
+	}
+}
+```
+
+- **`Match.Listener` answers this match's port only.** No other match gets its connections, and the server's own `Accept`
+  no longer does while the match has the port.
+- **The port is no proof of who connects.** Check a player's seat with `Slot.Join` on whichever port they come in.
+- `Match.PortNamed("query")` is the port's number, for a protocol you listen for yourself.
+- In your test, `slottest.Game.Ports` names the ports of each match: `[]string{"game", "query"}`.
+
+`slot.New` with one `Handler` for the whole server is the other form (`MatchStarted`, `MatchEnded`), and plays one match
+unless `Options.Matches` says more: its state must then be kept by match ID. It does not contain panics by itself.
+
+### Test that matches stay apart
+
+FluxArena checks what your server tells the platform, not what it tells its players: only your own test sees match A's
+state sent to match B. [`framework/slottest`](../framework/slottest) runs your server with five matches of two players
+each, over real connections, plays one to its end while the others wait, then the rest together. It fails when a message
+or a result names another match or its players, and when a match ends with another.
+
+```go compile
+package game
+
+import (
+	"context"
+	"testing"
+
+	"github.com/runonflux/arena-oss/framework/slot"
+	"github.com/runonflux/arena-oss/framework/slottest"
+)
+
+func run(ctx context.Context, env slot.Environment) error { return nil } // what your main does
+
+func TestMatchesStayApart(t *testing.T) {
+	slottest.Isolated(t, slottest.Game{
+		Run: run,
+		Play: func(p *slottest.Player, msg []byte) { // answer what the server sent, so the match ends
+			p.Send([]byte(`{"type":"move","x":1,"y":2}`))
+		},
+	})
+}
+```
+
+A player that waits is silent, and `transport` hangs up on one silent for 10 seconds: have `Game.Wait` send what your
+clients send to stay connected.
+
+State that names no player, such as where the ball is, can be shared unseen: list such values with `Game.Own`, and one
+seen in two matches fails the test too.
+
+### Voice and text
+
+Players can talk and write beside your game ([Web SDK](web-sdk.md#voice)). The match's queue or lobby says whom they reach, and your
+server has nothing to do. To change it while the match is played:
+
+```go
+// The round is over: everyone may talk to everyone. slot.Team is a player's own team, slot.Off nobody.
+err := r.m.Comms(ctx, slot.All, slot.All)
+```
+
+It holds for everyone in the match, also those who connect later. Voice and Chat must be enabled in the console, or they stay off.
+
+## Messages
+
+| Call | Arrives | For |
+| --- | --- | --- |
+| `Send` | Once, in order. A player who stops reading is dropped | What must arrive: joined, scored, ended |
+| `SendLatest` | In order, but a newer one replaces it while it waits | The state of the game, whole each time |
+| `SendUnreliable` | Perhaps, by datagram where the transport has them; else as `SendLatest` | State sent so often that a lost one does not matter |
+
+On WebTransport and TLS a message is one line, so it can't hold a line break: JSON never does. The page must read
+datagrams itself to use `SendUnreliable` over WebTransport: the Web SDK's connection reads the stream.
+
+**Keep receiving when `Send` is refused.** `Send` fails as soon as the other side hung up, but what it sent before, such
+as a match's result, is still to be read: call `Receive` until it returns an error. `Receive` gives the waiting messages
+first, then the error.
+
+`transport.Options` and `transport.Limits` bound what strangers can do: connections that never join, message size,
+silence, a slow reader, a flood. The defaults suit a small web game.
+
+**A player may send 300 messages a second** (`Limits.PerSecond`), and ten seconds' worth at once after a gap in the network.
+One more ends their connection, before your game reads it; over plain UDP the message is only dropped. Our sample games'
+clients send at most 43 a second. Raise it if yours send more, or set it below 0 for no limit.
+
+## Netcode
+
+Each part works on your own types, in Go and in the browser ([web-sdk.md](web-sdk.md#netcode)).
+
+```go compile
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/runonflux/arena-oss/framework/netcode"
+)
+
+type world struct{ x float64 }
+
+func mix(a, b world, at float64) world { return world{a.x + (b.x-a.x)*at} }
+
+func main() {
+	var (
+		now   float64
+		w     world
+		past  = netcode.History[world]{KeepMs: 200}
+		ticks = netcode.Ticker{StepMs: 50} // 20 steps a second
+	)
+	ctx, stop := context.WithCancel(context.Background())
+	ticks.Run(ctx, func(skipped int) {
+		now += 50 * float64(1+skipped)
+		w.x++
+		past.Add(now, w)
+		if then, ok := past.Rewind(now-75, mix); ok { // the world as a player 75 ms behind saw it
+			fmt.Println(then.x)
+			stop()
+		}
+	})
+}
+```
+
+## Parts for a match
+
+[`framework/match`](../framework/match) has what many games need around their play. Take the parts you want: each is a plain
+value that you keep in your match, guard with its lock, and use with your own messages. None sends anything or reads a clock:
+you give the time, in milliseconds, so your tests need not wait.
+
+```go compile
+package main
+
+import (
+	"fmt"
+	"math/rand/v2"
+
+	"github.com/runonflux/arena-oss/framework/match"
+)
+
+type plane struct{ score int } // what your game keeps of a place, whoever plays it
+
+func main() {
+	seats := match.NewSeats[plane](4)
+	count := match.Countdown{Need: 1, All: 4, WaitMs: 15_000, ShortMs: 3_000}
+	seats.Enter("ann")
+
+	now := 0.0
+	for ; ; now += 1000 { // your tick, here a slow one
+		phase, left := count.Tick(now, seats.People(), 0) // 0 people said they are ready
+		if phase == match.Started {
+			break
+		}
+		fmt.Println("starts in", left)
+	}
+	for _, ai := range seats.Fill() { // AI players take the free places
+		ai.State = plane{}
+	}
+
+	bob, how := seats.Enter("bob") // comes late: plays on where the AI player was, with its score
+	fmt.Println(bob.N, how == match.TookOver)
+	seats.Leave("bob") // the AI player goes on, and bob gets the same place back
+	bob, how = seats.Enter("bob")
+	fmt.Println(bob.N, how == match.Back)
+
+	vote := match.Vote[string]{Choices: []string{"hills", "sea"}, EndMs: now + 10_000, Dice: rand.IntN}
+	vote.Cast("ann", "sea")
+	vote.Cast("bob", "sea")
+	if next, over := vote.Tick(now, seats.People()); over {
+		fmt.Println("next:", next)
+	}
+}
+```
+
+### Places for people and AI players
+
+`Seats` has a fixed number of places, each a person's, an AI player's or nobody's. The AI player is yours: FluxArena neither
+counts it nor gives it a seat, and `Seats` only says which places it plays.
+
+- **`Enter`** gives a person their own place, else a free one, else an AI player's, and says which: `New` (set its `State`),
+  `TookOver`, `Back`. `Full` means people have them all: refuse the player. The platform should not send them: give
+  `Seats` as many places as a match of your queue has players at most.
+- **`Leave`** gives the place to an AI player and keeps it for the person. Keep it for your queue's rejoin window, then
+  call `Release`. A place that is kept goes last to others, but it does go, when no other is left. Who comes back then gets
+  another AI player's.
+- **`Remove`** empties a place: for one who leaves before the start, or when your game has no AI players.
+- **End the match when `People()` is 0.** Else AI players hold a server for nobody.
+
+### A countdown
+
+`Countdown` counts once `Need` people are there, for `WaitMs`. All of them there, or all ready, shortens it to `ShortMs`.
+Too few left stops it. Show the seconds `Tick` answers. `Reset` it for another round.
+
+### A vote
+
+`Vote` is a question to the people in a match: a rematch, the next map. Each has one vote and may change it. It is over at
+`EndMs`, or as soon as those who have not voted can't change the outcome. Call `Leave` for one who leaves. `Dice` settles a
+tie; without it the first of `Choices` wins, so list first what happens when nobody cares.
+
+**To choose the map or mode of a match that has no server yet, use the queue's vote** ([player-flow.md](player-flow.md)): the
+server then starts with the answer.
+
+### Checks against cheats
+
+**First: let the server move the players.** In [`examples/coins`](../examples/coins) a client only says where it wants to go. It
+can't go faster, whatever it sends, and the game needs no check. Do that if you can.
+
+A fast game may have to believe its clients, so that a player's own moves show at once. Then check what they say:
+
+```go
+at, ok := p.moves.Move(now, match.Point{X: m.X, Y: m.Y}) // match.Mover{Speed: 26}, for a game's 25 a second
+p.x, p.y = at.X, at.Y                                     // there, or as far as they can have come
+if !ok {
+	p.placed++
+	send(p.c, placed{N: p.placed, X: at.X, Y: at.Y}) // the client goes on from here
+}
+if p.shots.Allow(now) { // match.Rate{PerSecond: 4}
+	fire(p)
+}
+```
+
+- **They tell, and you decide.** Ignore the action, or put the player back. Do not throw a player out for one: a bad network
+  looks like a cheat now and then.
+- **`Mover` counts time, not messages.** Moves that the network held back and delivers at once pass. `LagMs` is how
+  unevenly they may arrive.
+- **Give `Mover` a few percent more than your game's speed.** Clocks differ a little.
+- **`Mover.Place` is for your own moves**: a start, a respawn, a door. Not for the place `Move` answered.
+- **Number the places you set**, and have the client send the last number back with each move. Ignore moves with an older
+  number: they were sent before the client heard. [`examples/planes/sky.go`](../examples/planes/sky.go) does it.
+- `Rate`'s `Burst` lets the shots of a short gap through.
+
+<!-- docs/web-sdk.md -->
+
+# The Web SDK
+
+[`sdk/web`](../sdk/web) takes a player from your page to a running match: sign in, find a match, connect, join. It is
+TypeScript compiled to ES modules, with no dependency, and shows players nothing: your page draws. It follows
+[player-flow.md](player-flow.md), which explains each step.
+
+**With a bundler** (Vite, webpack, esbuild) or Node, install the package a release carries; it is not in the npm registry yet. The last one that carries it is v0.14.0, which has no
+[keys](#keys) and no [live config](#live-config): for those, copy the files as below.
+
+```sh
+npm install https://github.com/RunOnFlux/arena-oss/releases/download/v0.14.0/fluxarena-sdk-0.14.0.tgz
+```
+
+**A new game** has its files in `web/sdk/` already when [`arena init`](ai-agents.md#2-make-the-server) made it.
+
+**Without npm, copy its files into your page's folder**: [`examples/coins/page/sdk`](../examples/coins/page/sdk) has them compiled,
+and [`coins.js`](../examples/coins/page/coins.js) beside it is a small page that imports them. There `@fluxarena/sdk` is
+`./sdk/index.js`, and `@fluxarena/sdk/chat` is `./sdk/chat.js`.
+
+**Try your page on your own computer** with [`arena dev`](arena-dev.md#your-page): it serves the page, and answers
+`/arena.json` with the API's address, the client key and the queue.
+
+## From page to match
+
+```ts compile
+import { Auth, Matchmaking, join } from "@fluxarena/sdk";
+
+const api = "https://api.example.com";
+const auth = new Auth({ api, clientKey: "ck_..." });
+const { playerId } = await auth.signIn();
+
+const matchmaking = new Matchmaking({ api, token: () => auth.token() });
+const ticket = await matchmaking.createTicket("default", [{ playerId }]);
+const { assignment } = await matchmaking.wait(ticket.ticketId, { onState: (t) => console.log(t.state) });
+
+const { connection, joined } = await join(assignment!, playerId);
+console.log("playing over", connection.transport, joined);
+connection.onmessage = (text) => console.log(JSON.parse(text));
+connection.onclose = () => console.log("disconnected");
+setInterval(() => connection.send(JSON.stringify({ type: "ping", t: performance.now() })), 1000);
+```
+
+## Signing in
+
+`Auth` signs a guest in by an ID it makes for this device and keeps in `localStorage`, with the session. `token()`
+answers a token that works now, refreshed when it is about to end; browser tabs take turns, because a refresh token works
+once.
+
+The device ID is all that proves who a guest is: a player who clears their browser's storage is a new player.
+`signOut()` keeps it, `signOut(true)` drops it.
+
+## Connecting
+
+`join` needs a server that answers the join message below, as the sample does. A game with its own protocol calls
+`connect` and says what it likes.
+
+```json
+{"type":"join","matchId":"...","playerId":"...","seat":"..."}
+```
+
+The server answers `{"type":"joined", ...}` or `{"type":"refused","reason":"..."}`. `join` tries again, ten times a
+second apart, while the server does not have the match yet. **To come back after a lost connection, call `join` again with
+the same assignment.** Send something at least every few seconds: a server drops a silent player.
+
+If the match has more ports than one, `connect` and `join` use the first. For another, name it:
+`connect(onPort(assignment, "query"))`.
+
+A `ConnectError` has a `code`:
+
+| `code` | What to do |
+| --- | --- |
+| `expired` | The match is over: queue again |
+| `no_usable_transport` | This page can use none of the server's transports. An `https://` page can't open `ws://`: queue again |
+| `connect_failed`, `connection_lost` | Try again, then queue again |
+| `no_port` | The match has no port of that name: check the build's ports |
+| `no_seat` | The assignment is another player's |
+| Anything else | The server's reason for refusing, such as `bad_signature` |
+
+WebTransport needs a page on `https://` or `http://localhost`; elsewhere the SDK uses WebSocket.
+
+## Saves
+
+A player's progress, kept by FluxArena: up to 8 named slots of 256 KiB each, unless your game has other limits. The game needs
+**Player data** on, in the console. A save is any text or bytes.
+
+```ts compile
+import { ArenaError, Auth, Saves } from "@fluxarena/sdk";
+
+const api = "https://api.example.com";
+const auth = new Auth({ api, clientKey: "ck_..." });
+const { playerId } = await auth.signIn();
+const saves = new Saves({ api, playerId, token: () => auth.token() });
+
+const kept = await saves.get("progress"); // undefined: no save yet
+let progress = kept ? JSON.parse(kept.text()) : { level: 1 };
+let version = kept?.version ?? 0; // 0 writes only where there is no save
+
+export async function save() {
+  try {
+    ({ version } = await saves.put("progress", JSON.stringify(progress), { expectedVersion: version }));
+  } catch (e) {
+    if (!(e instanceof ArenaError) || e.code !== "version_conflict") throw e;
+    const other = await saves.get("progress"); // what another device saved meanwhile
+    const theirs = other ? JSON.parse(other.text()) : progress;
+    if (theirs.level > progress.level) progress = theirs; // your game's rule, or ask the player
+    version = other?.version ?? 0;
+    // Save again, now over that version.
+  }
+}
+```
+
+`saves.list()` has every slot without its content, and `saves.delete("progress", { expectedVersion: version })` deletes one.
+
+**Two devices.** Every write raises the save's `version`, and says which version it replaces. Of two devices that both read
+version 4, the first writes version 5 and the second gets `version_conflict`, with nothing lost: only your game knows how to put
+two states together. The same happens when a write arrived and its answer was lost; the save you read then is your own.
+`{ overwrite: true }` in place of `expectedVersion` writes over whatever is there. A deleted save's version goes on, so a device
+that was offline since cannot bring old progress back by mistake.
+
+**What a save can be trusted for.** The player's own device writes it, so a player can give themselves any level or any coins.
+Keep nothing there that is worth cheating for. A slot whose name starts with `server-`, such as `server-coins`, is written by
+your backend only, with a server key, and the player reads it. A game server cannot write saves, and must
+not be given the key: it runs on a machine you don't control. To keep what a match decided, have it tell your backend.
+
+**A guest's saves are as safe as their browser.** A guest is known by an ID this browser keeps. Who clears it, or plays on
+another device, is a new player with no saves, and the old ones cannot be reached again. Say so before a guest puts hours in.
+
+**How often.** Save at a checkpoint, or every half minute: at most 60 writes a minute are taken for a player
+(`writes_per_player`). Every limit has a code of its own, in [errors.md](errors.md#players-saves). Keep the progress on the
+device too, so nothing is lost while a write fails.
+
+The calls themselves, for a client in another language, are JSON with the content in base64:
+
+```http
+PUT <api>/v1/players/<playerId>/saves/progress
+Authorization: Bearer <access token>
+
+{"blob": "eyJsZXZlbCI6Mn0=", "expectedVersion": 1}
+```
+
+`GET` and `DELETE` have the same address, a deletion with `?expectedVersion=1` or `?overwrite=true`, and
+`GET <api>/v1/players/<playerId>/saves` lists them. Your backend makes the same calls with its server key, for any player.
+
+## Keys
+
+Small JSON values by name, for each player: their settings, a counter, what they have unlocked. The game needs **Player data** on.
+
+```ts compile
+import { Auth, Keys } from "@fluxarena/sdk";
+
+const api = "https://api.example.com";
+const auth = new Auth({ api, clientKey: "ck_..." });
+const { playerId } = await auth.signIn();
+const keys = new Keys({ api, playerId, token: () => auth.token() });
+
+await keys.set("settings", { music: false, sens: 0.4 });
+const settings = await keys.get<{ music: boolean }>("settings"); // undefined: no such key
+const hats = await keys.list("hat:"); // a Map of every key that starts with hat:
+```
+
+A player has at most 100 keys of 16 KiB each, unless your game has other limits. A key has 1 to 128 of the characters
+`A-Z a-z 0-9 _ - . :`. Writes count with [saves](#saves): 60 a minute for a player. Past a limit the call throws
+`resource_exhausted`, whose message names the limit.
+
+**Keys or saves?** The last write to a key wins, whichever device it came from. For progress that must not be lost that way, use
+a save. **Trust** is the same: the player's device writes keys, except those that start with `server-`, which only your
+backend writes, with a server key.
+
+The calls, for a client in another language: `PUT <api>/v1/players/<playerId>/kv/<key>` with `{"json": "{\"music\":false}"}`, the
+value as text, which comes back exactly as it was sent; `GET` and `DELETE` at the same address; and
+`GET <api>/v1/players/<playerId>/kv?prefix=hat:` for a list, in pages by `pageToken`.
+
+## Live config
+
+JSON you change while your game runs, without a release: a speed, an event, a switch. The game needs **Player data** on. Publish it
+in the console, at **Players › Live config**, or with your AI agent.
+
+**Every player can read it.** Put no password, key or secret in it, and nothing you want to keep as a surprise.
+
+```ts compile
+import { LiveConfig } from "@fluxarena/sdk";
+
+const config = new LiveConfig<{ speed: number }>({ api: "https://api.example.com", clientKey: "ck_..." });
+const stop = new AbortController();
+void config.watch(({ speed = 5 }) => console.log("speed", speed), stop.signal); // 5 until you publish one
+```
+
+`watch` reads it at once and then about once a minute, and calls you only when it changed. Nobody has to be signed in. Give each
+value a default in your code: before the first version there are none, and the platform may be out of reach. `read()` reads it
+once.
+
+Each publish makes a version, and you can go back to an earlier one. When two people publish at once, the second is told and
+decides again. A config has at most 64 KiB. A player's own device reads it, so let your game server decide what matters.
+
+For a client in another language: `GET <api>/v1/config?version=<the one you have>` with the client key. The answer has `version`,
+`values` and `pollSeconds`, how long to wait before you ask again; when nothing changed, `unchanged` in place of `values`. Take any
+version that differs from yours, also a lower one: that is a rollback.
+
+## Leaderboards
+
+Who is best, over all time, this week or this month. Like saves they need **Player data** on. You make each leaderboard once, in
+the console or through your AI agent, and choose what never changes after: its name, its order (highest, lowest, or the sum of all
+a player's scores), its reset, and **where its scores come from**:
+
+| Source | Scores come from | Can a player cheat? |
+| --- | --- | --- |
+| `match_score`, `match_wins` | Your matches' [results](game-server.md#results): each player's `score`, or 1 for each `place` of 1 | Not from their own device. Use one of these if your game has a server |
+| `server` | Your backend, with a server key | Not from their own device |
+| `player` | The player's device, with `submit` | **Yes**: anyone can send any number. Limits on the score keep only the absurd ones out |
+
+```ts compile
+import { Auth, Leaderboards } from "@fluxarena/sdk";
+
+const api = "https://api.example.com";
+const auth = new Auth({ api, clientKey: "ck_..." });
+const { playerId } = await auth.signIn();
+const boards = new Leaderboards({ api, playerId, token: () => auth.token() });
+
+await boards.setName("Ann"); // what others see; without one it is "Player 7K2F"
+const { scores, next } = await boards.top("wins"); // the first 50; boards.top("wins", { next }) has the next
+for (const s of scores) console.log(`${s.rank}. ${s.playerName}: ${s.score}`);
+const me = await boards.mine("wins"); // their rank with five above and below; undefined without a score
+const best = await boards.submit("laps", 61.5); // only for a board of source player
+const { matches } = await boards.matches(); // the matches they finished, newest first
+```
+
+**Names are written by players.** Show them as text, never as HTML. A name has up to 32 characters and need not be unique. You can clear a
+bad one in the console, where you can also remove a score.
+
+**Seasons.** A weekly leaderboard starts again on Monday, a monthly one on the first, at 00:00 UTC. `top(board, { season })` reads
+an earlier season, whose first 100 are kept.
+
+**After a match** its scores are there within a few seconds, not at once: wait two before you show them. Equal scores share a
+rank. On a board of order `sum` each `submit` adds, a repeated one too: after an answer that was lost, read `mine` before
+you send again. Every limit has a code of its own, in [errors.md](errors.md#leaderboards).
+
+The calls, for a client in another language: `GET <api>/v1/leaderboards`, `GET` of `/v1/leaderboards/<board>/scores` and
+`/v1/leaderboards/<board>/scores/<playerId>`, `POST` to the last with `{"score": 61.5}`, `PATCH <api>/v1/players/<playerId>` with
+`{"displayName": "Ann"}`, and `GET <api>/v1/players/<playerId>/matches`. A field that is 0 or empty is left out of an answer.
+
+## Lobbies
+
+A lobby is a room a player opens for others to find or be invited to, and starts when they like: a server browser, or a match with
+friends. Queues need none of it. Enable **Matchmaking** in the console.
+
+```ts compile
+import { join } from "@fluxarena/sdk";
+import { Lobbies } from "@fluxarena/sdk/lobbies";
+
+declare const playerId: string; // of Auth.signIn()
+declare const token: () => Promise<string>; // () => auth.token()
+
+const lobbies = new Lobbies({ api: "https://api.example.com", playerId, token });
+
+// One player opens a lobby, or anyone finds one and joins it.
+const { lobbies: open } = await lobbies.list({ mode: "duel", filter: { map: "docks" } });
+const lobby = open[0]
+  ? await lobbies.join(open[0].lobbyId)
+  : await lobbies.create({ name: "Ann's game", maxPlayers: 4, mode: "duel", metadata: { map: "docks" } });
+
+// The owner's button: gets a server for everyone in it. What it throws, startError shows to the others.
+const startButton = () => lobbies.start(lobby.lobbyId, { rounds: 3 });
+
+// Everyone waits here, the owner too: it draws the room, keeps the lobby open, and ends when the match runs.
+const started = await lobbies.wait(lobby.lobbyId, {
+  onchange: (l) => console.log(l.members.map((m) => m.playerId), l.startError ?? ""),
+});
+const { connection } = await join(started.assignment!, playerId);
+```
+
+- **Who may join:** `access` is `public`, `password` (with a `password`; `join` takes it too) or `private`: not listed, joined by
+  who the owner invited with `invite(lobbyId, playerIds)`.
+- **The owner's page must stay open** and in `wait`: a lobby whose owner is not heard of for a minute closes, and so does one whose
+  owner leaves. A browser slows a page the player does not look at, which can be enough to close it.
+- **`join` takes the seat at once.** `join(id, { reserve: true })` only holds it for 30 s, until `confirm(id)`: a start takes
+  confirmed players only.
+- **A match that runs already** takes more players while the lobby has room: `join` then answers `started` with the assignment.
+- **`start` throws `no_ready_server`** (or shows it as `startError`) when no server was free yet: the lobby stays open,
+  start again after a few seconds.
+- **Names and metadata** are what players wrote: show them as text, never as HTML.
+
+What a start sends as `config`, your server reads as the match's config; a lobby's `mode` is the match's. Every code is in
+[errors.md](errors.md#lobbies).
+
+## Chat
+
+Text between players outside a match: parties, direct messages, and the channels your backend puts players in (guilds, a world
+channel). Enable **Chat** in the console. Text inside a match is [Voice](#voice)'s.
+
+```ts compile
+import { Chat } from "@fluxarena/sdk/chat";
+
+declare const playerId: string; // of Auth.signIn()
+declare const token: () => Promise<string>; // () => auth.token()
+
+const chat = new Chat({
+  api: "https://api.example.com",
+  playerId,
+  token,
+  onmessage: (m) => console.log(m.channelId, m.senderId, m.text),
+  onjoined: (c) => console.log("now in", c.kind, c.channelId),
+  onleft: (channelId) => console.log("out of", channelId),
+  onclose: (e) => console.log("no more messages:", e.code), // `replaced`: another tab took over; `player_banned`
+});
+const channels = await chat.start();
+for (const c of channels) console.log((await chat.history(c.channelId)).messages);
+
+const party = await chat.createParty(["p_ben"]);
+await chat.send(party.channelId, "ready?");
+const ben = await chat.direct("p_ben");
+await chat.send(ben.channelId, "just us");
+```
+
+- **`onmessage` gets each new message once and in order**, the player's own too, through a dropped connection as well. What was
+  written before `start`, or before the player joined, is `history`'s; so is the older part of a long absence.
+- **`send` throws** `rate_limited` when the player writes too fast (5 messages in 10 s by default) and `chat_message_refused` when
+  your game's word filter refuses the message. The answered `text` is as the filter left it.
+- **A party's owner** adds and removes players with `add` and `remove`; everyone may `leave`. When the owner leaves, the next one
+  owns it.
+- **`report(channelId, seq, reason)`** keeps the message for you to look at.
+- Show text as text, never as HTML.
+
+The live connection behind it, for a client in another language: a WebSocket on `GET <api>/v1/realtime`, whose first message is
+`{"type":"auth","token":"<access token>"}`. It answers `ready`, then sends `{"type":"event","event":"chat.message","data":{…}}`.
+After each `ready` and `resync`, read what you missed with the API.
+
+## Voice
+
+Players of a match talk and write to each other through the match's own server, whatever your game is written in. Enable **Voice**
+(and **Chat**, for text) in the console, and say in the queue's config whom a player reaches: `"comms": {"voice": "team",
+"text": "team"}` under `arena`; each is `off`, `team` or `all`. A lobby says it when it is opened. A game server can change it
+while the match is played ([framework](framework.md#voice-and-text)).
+
+```ts compile
+import type { Assignment } from "@fluxarena/sdk";
+import { joinVoice } from "@fluxarena/sdk/voice";
+
+declare const assignment: Assignment; // of the match, as Matchmaking answers it
+declare const playerId: string;
+
+const voice = await joinVoice({
+  api: "https://api.example.com",
+  assignment,
+  playerId,
+  onmessage: (m) => console.log(m.from, m.team ? "(team)" : "", m.text),
+  onspeaking: (ids) => console.log("talking:", ids.join(", ")),
+  onclose: (e) => console.log("voice ended:", e.code),
+});
+
+// Hold V to talk. The browser asks for the microphone the first time.
+addEventListener("keydown", (e) => { if (e.code === "KeyV" && !e.repeat) void voice.talk(true); });
+addEventListener("keyup", (e) => { if (e.code === "KeyV") void voice.talk(false); });
+
+await voice.say("left flank");
+voice.mute("p_loud"); // for this player only
+voice.volume("p_ben", 0.5);
+```
+
+**Push to talk** is the default: nothing is sent until `talk(true)`. `open: true` keeps the microphone open instead. The page must
+be served over `https` (or from `localhost`), or browsers give no microphone.
+
+**Encryption.** Voices are encrypted from player to player. The server passes them on and never has the key, and nobody records
+them. Text is not: the server applies your game's word filter to it. Show it as text, never as HTML.
+
+**What can go wrong.** `joinVoice` throws `comms_off` when the match has neither voice nor text, and `comms_unavailable` where
+the server cannot carry it, and `connect_failed` on a network that blocks UDP. Play on without it. A connection that drops comes back by itself, and
+`onclose` tells when it ended for good. Every code is in [errors.md](errors.md#voice-and-text-in-a-match).
+
+## Netcode
+
+The browser's half of [`framework/netcode`](framework.md#netcode): draw a little in the past so late states don't show,
+and apply the player's own inputs at once.
+
+```ts compile
+import { ClockSync, Inputs, Snapshots } from "@fluxarena/sdk";
+
+type World = { x: number };
+const mix = (a: World, b: World, at: number): World => ({ x: a.x + (b.x - a.x) * at });
+const clock = new ClockSync();
+const states = new Snapshots<World>();
+const inputs = new Inputs<number>();
+
+export function onPong(sentMs: number, serverMs: number) {
+  clock.add(sentMs, performance.now(), serverMs);
+}
+export function onState(serverMs: number, world: World, applied: number) {
+  states.add(serverMs, world);
+  inputs.ack(applied); // the inputs still pending are to be applied again on top
+}
+/** What to draw now: 100 ms behind the server. */
+export function view(): World | undefined {
+  const best = clock.best();
+  return best && states.at(performance.now() + best.offsetMs - 100, mix);
+}
+```
+
+<!-- docs/player-flow.md -->
+
+# The player flow: from your page to your game server
+
+How a player gets from your game client to a match on your server: sign in, queue a ticket, wait for its assignment,
+connect, and show the seat. The Web SDK does all of it ([web-sdk.md](web-sdk.md)), and the Go SDK for native
+clients and bots ([`sdk/go`](../sdk/go)). For Unity there is a preview ([unity.md](unity.md)). The sample's page uses the Web SDK
+([`examples/web-game/web/game.js`](../examples/web-game/web/game.js), steps 2 to 6); a native client makes the same
+calls.
+
+Related: [arena-dev.md](arena-dev.md) (these calls on your own computer), [transports.md](transports.md) (connecting), [game-server.md](game-server.md) (the seat check on the server).
+
+Below, `<api>` is the FluxArena API's base URL you were given, `<client key>` your game's client key and
+`<access token>` a player's token. Every call sends its credential as `Authorization: Bearer <value>` and JSON bodies
+with lowerCamel field names; enums are their names (`TICKET_STATE_SEARCHING`) and times RFC 3339.
+
+## Credentials
+
+| Credential | Form | Where it lives | What it may do |
+| --- | --- | --- | --- |
+| Client key | `ck_...` | Shipped inside your client or page: it is not a secret | Sign players in and read the [live config](web-sdk.md#live-config), for one game and environment |
+| Player access token | a JWT | The client, for one player, until it expires (`accessTokenExpiresAt`) | Act as that player: queue, read and cancel its own tickets, read and write its own saves and keys, read leaderboards, set its own name |
+| Server key | `sk_...` | Your own backend only, never a client | Act for any player of the game, their `server-` saves too, and scores for leaderboards your backend fills |
+
+Credentials go only in the `Authorization` header, never in cookies.
+
+## 1. Sign in
+
+```http
+POST <api>/v1/auth/players/anonymous
+Authorization: Bearer <client key>
+Content-Type: application/json
+
+{"deviceId": "<your client's own ID for this device>"}
+```
+
+```json
+{"tokens": {"playerId": "p_...", "accessToken": "<access token>", "accessTokenExpiresAt": "...",
+            "refreshToken": "...", "refreshTokenExpiresAt": "...", "newPlayer": true}}
+```
+
+The same `deviceId` signs the same player in again. The sample makes a random one per browser tab
+(`sessionStorage`), so two tabs are two players; a real game keeps it (`localStorage`, a file). When the access token
+expires, `POST <api>/v1/auth/players/refresh` with the client key trades the refresh token for new tokens; a refresh
+token works once.
+
+A **banned** player gets HTTP 403 with the code `player_banned` from every call, also with a token they already had, and `until`,
+the time the ban ends (absent when it has no end). Show both to the player, and don't sign them in again. The reason is the
+studio's and not in the answer. In a match they are [kicked](game-server.md#kicked-players), with the reason `banned`.
+
+## 2. Queue a ticket, and wait
+
+```http
+POST <api>/v1/matchmaking/tickets
+Authorization: Bearer <access token>
+
+{"queue": "default", "players": [{"playerId": "p_...", "latenciesMs": {"<region>": 40}}]}
+```
+
+The answer is `{"ticket": {...}}` with its `ticketId` (`tkt_...`) and `state`. A player queues itself: it must be the
+ticket's first player. Read the ticket until it has a server:
+
+```http
+GET <api>/v1/matchmaking/tickets/<ticketId>
+Authorization: Bearer <access token>
+```
+
+| `state` | Meaning | Next |
+| --- | --- | --- |
+| `TICKET_STATE_SEARCHING` | Waiting for players | Read again (the sample reads every second) |
+| `TICKET_STATE_VOTING` | Only for a queue with a voted option: the match formed and its players vote; `vote` holds the tally | Show the vote; `POST .../votes` |
+| `TICKET_STATE_MATCH_FOUND` | In a match, waiting for its server; `matchId` is set; `options` holds the match's decided options | Read again |
+| `TICKET_STATE_HOST_ASSIGNED` | The match has a server: `assignment` is set | Connect (step 4) |
+| `TICKET_STATE_CANCELLED` | Cancelled | Queue again if the player wants |
+| `TICKET_STATE_FAILED` | Expired, or its match could not be placed; `reason` says why | Queue again |
+
+`DELETE <api>/v1/matchmaking/tickets/<ticketId>` cancels a ticket that has no server yet.
+
+Today every game has one queue, **`default`**: first in, first out, a match forms when enough players wait, or with
+fewer once the oldest has waited a while (the numbers are settings of your game). Another queue name answers `404`. A
+player may hold one open ticket at a time; another answers `429`.
+
+**Late join and rejoin.** A match of `default` that started with free seats takes later players for a while (a
+setting of your game), before a new match opens: their ticket reaches `HOST_ASSIGNED` in the running match with
+`"joined": "late_join"`, and your server hears of each new seat (contract 1.2, [game-server.md](game-server.md)). A
+player whose match still runs and who queues again (a reloaded page, a dropped connection) gets their own seat back,
+with a fresh join token, and `"joined": "rejoin"`. A ticket of a new match has no `joined`. The sample says which.
+
+**Options and votes** (queues with a config). A studio may let players choose some of a queue's options (a mode, a
+map) and let the match's players vote on others. FluxArena shows players nothing: your client draws the picker and the
+vote from these calls, as the sample does with the Web SDK ([`sdk/web`](../sdk/web)):
+
+| Call | What |
+| --- | --- |
+| `GET <api>/v1/matchmaking/queues/<queue>/options` (client key or player token) | `{"options": [{"name", "chosenBy": "player" or "vote", "values", "default"}]}`; empty when the studio lets players choose nothing |
+| `POST <api>/v1/matchmaking/tickets` | Each player may carry `"options": {"<name>": {"values": ["<value>"]}}` for options chosen by the player; `400 option_not_allowed` for another value |
+| `GET <api>/v1/matchmaking/tickets/<ticketId>` | While `VOTING`: `vote` `{closesAt, options: [{name, counts: [{value, votes}]}], voters, voted}`; from `MATCH_FOUND`: `options` `{name: value}` and `team` |
+| `POST <api>/v1/matchmaking/tickets/<ticketId>/votes` `{"option", "value"}` | Votes while `VOTING`; a second vote replaces the first; `vote_closed`, `vote_not_allowed`. The vote closes early once everyone voted |
+
+**Regions.** `latenciesMs` is the player's round trip to each region, in milliseconds, by region code; the match goes
+to a region with a free server, the lowest latencies first. Without it, the match goes to your game's regions in their
+order. The sample lets the player pick a region and sends it as its only latency (`{"<region>": 1}`).
+
+## 3. The assignment
+
+The ticket's `assignment` once it is `HOST_ASSIGNED`:
+
+```json
+{
+  "matchId": "m_...",
+  "region": "<region>",
+  "slotId": "slot_...",
+  "transports": [
+    {"type": "webtransport", "url": "https://<node ip>:<public port>/play",
+     "certSha256": "<64 hex digits>", "nextCertSha256": "<64 hex digits, around a rotation only>"},
+    {"type": "ws", "url": "ws://<node ip>:<public port>/play"}
+  ],
+  "ports": [{"name": "game", "host": "<node ip>", "port": <public port>, "containerPort": 7001, "transports": [...]}],
+  "seats": [{"playerId": "p_...", "joinToken": "<join token>"}],
+  "expiresAt": "..."
+}
+```
+
+- `transports` are the ways to reach the match, best first ([transports.md](transports.md)): which types appear, and
+  their paths, are your game's setting. Skip a type you do not know.
+- `ports` are all the match's ports by name, each with its own `transports`; `transports` above are the first one's. To
+  reach another, such as `query`: `Assignment.For("query")` in Go, `onPort(assignment, "query")` in the Web SDK.
+- `seats` holds **only this ticket's players** and each one's `joinToken`: the seat the player shows your game.
+- `expiresAt` is when the match must have ended; the join token expires with it.
+
+The Web SDK's `join` reads the assignment for the sample.
+
+## 4. Connect and join
+
+Connect with the first transport the client can use ([transports.md](transports.md)): in a browser, WebTransport with
+the hashes when the page is a secure context, otherwise `ws`. Then send your game's own join message with the match,
+the player and its join token. The sample's, one JSON message:
+
+```json
+{"type": "join", "matchId": "m_...", "playerId": "p_...", "seat": "<join token>"}
+```
+
+Your server passes the three to the agent (`POST /v1/players/joined`) and admits the player only on `ok`
+([game-server.md](game-server.md#the-arena-contract)). A player may connect before the match has reached the server:
+the sample's game then refuses with `no_match`, and the page tries again every second, up to ten times. Other
+refusals come from the agent: `bad_signature`, `expired`, `wrong_match`, `wrong_player`, `unknown_key`, and `kicked` for a
+player who was removed from the match: don't try again.
+
+A player who reconnects (a reloaded page) joins again with the same seat. The sample keeps its dot and drops the old
+connection.
+
+## 5. The end
+
+Your server ends the match (`POST /v1/match/ended`) when it is over, and at the latest at its maximum duration; it
+tells its players however it likes (the sample sends `ended` and hangs up). To play again, the client queues a new
+ticket.
+
+## Browsers
+
+A page calling the API from its own origin needs CORS, which the API answers for every call that takes a client key
+or a player token (any origin by default, or a list of origins FluxArena sets for your game). Browsers add two rules
+of their own:
+
+| Your page is served from | It may call | It may connect by |
+| --- | --- | --- |
+| `http://<address>` | An `http://` or `https://` API | `ws://` only: no WebTransport outside a secure context |
+| `http://localhost` | An `http://` or `https://` API | WebTransport and `ws://` |
+| `https://<domain>` | An `https://` API only | WebTransport only: an `https://` page cannot open `ws://` (mixed content) |
+
+So while the API you call is on `http://`, serve your page over `http://` too: an `https://` page can reach neither an
+`http://` API nor `ws://`.
+
+<!-- docs/game-server.md -->
+
+# Your game server on FluxArena
+
+What a game server sees when FluxArena runs it: the container it runs in, its ports, the agent beside it and the
+Arena Contract calls it makes, and the files on its volume. The sample web game
+([`examples/web-game`](../examples/web-game)) does every step below. A Go server gets them from the framework
+([framework.md](framework.md)); read on to write one in another language, or to know what it does.
+
+Related: [transports.md](transports.md) (how players reach the game, the certificate), [player-flow.md](player-flow.md)
+(how a player gets from your page to your server), [deploy.md](deploy.md) (sending your server as code or an image, and releasing it).
+
+## Where it runs
+
+Each server, a *slot*, is a Flux app with two containers, your game's and ours, on the app's own network:
+
+| Container | What | Name on the network |
+| --- | --- | --- |
+| `game` | Your image, run as it is: its `ENTRYPOINT` and `CMD`, its `USER`, no arguments added | `fluxgame_<app>` |
+| `agent` | FluxArena's agent: it talks to FluxArena, hands your game its matches and checks players' seats | `fluxagent_<app>` |
+
+Your game gets one environment variable that matters: `AGENT_URL`, the agent's API (`http://fluxagent_<app>:7070`).
+
+Read it, use it as it is, path and all, and never write the address into your code: on a server shared with another game it
+ends in a path that is your game's alone (`http://fluxagent_<app>:7071/t/3f…`), and the contract's calls go below it. A build may ask for **two game containers per server** (its
+*game containers per server*, if your plan allows it): `game` and `game2`, each with your image, its own CPU, memory, `/data`,
+public ports, `SLOT_SECRET` and `AGENT_URL` (`http://fluxagent_<app>:7071` for the second), and up to *matches per server*
+matches of its own. Your code does nothing for it. One container's crash ends its own matches alone, but the server moves,
+updates and stops as a whole; and a container that fills the disk outside `/data` takes the other down with it.
+The other container may also be another studio's: [A server shared with another game](#a-server-shared-with-another-game).
+
+**No variable names the data folder.** Your game's volume is mounted at **`/data`** (FluxArena's slot setting
+`spec.gameData`), and nothing in the environment says so: hard-code `/data`, or take it as a flag defaulting to `/data`
+as the sample does (`main.go`, `-data`).
+
+## Ports
+
+Your build declares 1 to 5 container ports (7001 if you declare none). For each one, FluxArena takes a public port on
+the node and FluxOS maps it to yours, **for TCP and for UDP alike**. So one container port can serve a UDP protocol
+and a TCP protocol at once; the sample serves WebTransport on UDP 7001, and WebSocket and TLS on TCP 7001.
+
+- Listen on every interface (`0.0.0.0` or `::`), never `127.0.0.1`: the agent and the players come from outside your
+  container.
+- A server may hold several matches at once, each on a port of its own (level 1 and up). It takes the lowest of your
+  build's *matches per server*, its ports, and the `matches` your hello gives (contract 1.3); without `matches`, your
+  game sets no limit of its own. If your process can only hold one match, say `"matches":1`.
+  FluxArena's check of such a build gives it that many matches at once, one on each port, and it must pass (item 12): all
+  are confirmed, each heartbeat lists the ones being played, each ends under its own ID and when its own time is up, the
+  same process takes the next one, and every port still answers.
+- A match may have several ports, such as game and query: the build's *ports per match* groups its ports in their order, and
+  the match context lists the match's own in `ports` (contract 1.4), each with its `name`, `port`, `containerPort` and
+  `protocol`. Listen on every port of the build, and answer on each only for the match that has it now. A server holds at
+  most as many matches as it has whole groups.
+- Players never see your container port. Each deployment gets other public ports, and a player learns the one of its
+  match from its assignment. The match context tells your game both: `port` (public) and `containerPort` (yours).
+- Every port must be listening soon after the container starts; the conformance suite allows 60 s.
+
+## The Arena Contract
+
+The agent's API is HTTP/1.1 with JSON bodies at `AGENT_URL` + `/v1`, specified in
+[`contract/openapi/agent.yaml`](../contract/openapi/agent.yaml); [`contract/agentapi`](../contract/agentapi) is its Go
+client, and TypeScript and C# clients sit beside it. It asks for no credentials of yours: only your app's network reaches it,
+and on a shared server it answers your container alone, below the path in your `AGENT_URL`.
+
+A game picks a level. **Level 0** makes no calls at all: it listens on its ports, and the agent runs it by probing
+them and through files on the volume (below); after each match it exits and FluxOS starts it again. **Level 1** makes
+the calls below, and gets seat checks, accurate player counts, a watchdog and in-memory resets between matches. The
+sample is level 1:
+
+| Step | Call | When | In [`framework/slot`](../framework/slot/slot.go) |
+| --- | --- | --- | --- |
+| 1. Listen | none | On start, before anything else | `Listen` ([`framework/transport`](../framework/transport)) |
+| 2. Hello | `POST /v1/hello` `{"contract":"1.7","level":1,"matches":1}` | Within 60 s of the agent's start, or the agent runs your game at level 0. Retry while the agent is not up yet: it may start after your game | `hello` |
+| 3. Heartbeats | `POST /v1/heartbeat` `{"matches":[{"matchId":"...","players":2}]}` (the list may be empty) | Every `heartbeatMs` of the hello reply (5 s). Three missed while you hold a match trip the watchdog: the match ends and the game is asked to restart. The reply carries `drain` (take no more matches) and `restart` (exit 0 once the match ends) | `heartbeats` |
+| 4. Ready | `POST /v1/ready` `{}` | Once you can take a match | `Run` |
+| 5. Wait for a match | `GET /v1/allocation?wait=30` | A long poll: `200` with the match context, or `204`: call again at once | `take` |
+| 6. Confirm it | `POST /v1/ready` `{"matchId":"..."}` | Within 30 s of getting it | `take` |
+| 7. Check each player's seat | `POST /v1/players/joined` `{"matchId","playerId","seat"}` | When a player connects and says who it is. Admit it only on `{"ok":true}`; otherwise `reason` says why (`bad_signature`, `expired`, `wrong_match`, `wrong_player`, `unknown_key`, `kicked`) | `Join` |
+| 8. Report leavers | `POST /v1/players/left` `{"matchId","playerId","reason"}` | When a player hangs up or goes silent. Arena keeps the seat for the queue's rejoin window | `Leave` |
+| 8a. Seats after the start (1.2) | `GET /v1/match/seats?matchId=...&after=N&wait=30` | Optional: a long poll during the match, `200` with the seats given since `after` and `next` (call again with `after=next`), `204` when none came, `404` once the match is over | `seats` |
+| 9. End the match | `POST /v1/match/ended` `{"matchId","reason","durationS","results"}` | When the game is over, and **never later than `maxDurationS` after `allocatedAt`** | `play` |
+| 10. Next | the reply's `next` | `reset`: take the next match in memory (back to step 5); `exit` or `restart`: exit with code 0, and FluxOS starts the container again | `Run` |
+
+### Results
+
+`results` is what FluxArena keeps of a match, for [leaderboards](web-sdk.md#leaderboards) and the players' lists of matches. It
+reads this form:
+
+```json
+{
+  "players": [
+    {"playerId": "p_a", "place": 1, "score": 12},
+    {"playerId": "p_b", "place": 2, "score": 7.5}
+  ],
+  "data": {"map": "harbor", "rounds": 3}
+}
+```
+
+- `place` (from 1; two may share one), `score` and `team` are each optional. A leaderboard of wins counts each `place` of 1.
+- Name only players of the match, each once. AI players have no ID there: put them in `data`.
+- `data` is your own, in any shape. So is a result without any of these keys. Neither is counted anywhere.
+- A result with another key beside these, or with a score that is no number, is kept as data only and **counts for nobody**. One that names a player who was not in the match is refused whole.
+
+**When the agent restarts** (contract 1.1). The agent runs in its own container, which FluxOS may restart while your
+game plays, or which may crash. For a few seconds its API refuses connections or drops a call in flight; then it is
+back with the matches it held, and keeps those your next heartbeat lists. To keep your players' match through it:
+retry a call that did not reach the agent (the long poll too) instead of exiting; keep sending heartbeats; list a match
+in them until `match/ended` for it has been answered; and never say hello again in the same process, since a hello
+means a new process, whose predecessor's matches are over (`game_restarted`). A match the agent held that your
+heartbeat does not list ends with reason `agent_restarted`. A level 0 game needs nothing: the agent reads its files
+again. `arena contract test` checks this as advice, by restarting the agent during a match; the sample does all four.
+
+The match context (`GET /v1/allocation`, also written to `.arena/match.json`) holds what a match needs: `matchId`,
+`players` (each `playerId` with its `seat`, and `team`, `partyId`, `attrs` when the matchmaker set them), `port`,
+`containerPort`, `ports` (contract 1.4: all the match's ports by name, the first of them `port`), `allocatedAt`, `maxDurationS`, `region`, `config` (the matchmaker's payload, as is) and `seq`, which
+grows with every allocation, so a game that resets in memory tells a new match from one it already read.
+
+**Seats after the start** (contract 1.2). A queue with late join gives seats in a running match to players who queued
+after it started, while it has room, and a queue with a rejoin window gives a player who left a fresh join token for
+the seat they hold. The agent admits these players by their seats at `players/joined` like any other, so a game that
+never reads them keeps working. To know who is coming, with their `team`, `partyId` and `attrs` (to put a late joiner
+on a team, or to keep a rejoining player's place), long-poll `GET /v1/match/seats`: each entry is
+`{"player": {...}, "rejoin": false, "at": "..."}`, where `player` has the shape of the match context's players and
+`rejoin` is true for a player who held the seat already. `arena contract test` checks it as advice (item 11), by giving
+a seat during a match and watching for its read. The sample shows each late joiner and rejoin.
+
+**A match with nobody in it** is ended by the agent, after 5 minutes unless FluxArena has set another time, with the reason
+`empty`: nobody plays it and nobody is billed for it. Who is in it is what your game says: the `players` of its heartbeats,
+or, in a game that has never counted any, the seats checked at `players/joined` whose players it has not reported as left. So
+count your players, or report who leaves; a game that has done neither is left alone. `GET /v1/match/seats` answers `404` once
+the match is over: drop it then, and stop listing it, or its port stays taken and the agent asks your game to restart.
+[`framework/slot`](../framework/slot/slot.go) does this for you (`MatchEnded` with `slot.Empty`).
+
+The seat is the player's join token from its assignment ([player-flow.md](player-flow.md)). A player shows it to your
+game over your own protocol, however you like; your game passes it to `players/joined` and never checks it itself.
+The players' protocol is entirely yours: the contract only hears who joined, who left and when the match ended.
+
+### Kicked players
+
+You kick a player from a running match in the console, with the MCP tool `kick_player`, or from your backend with a server key:
+
+```bash
+curl -X POST "$ARENA_API/v1/allocations/m_.../kick" -H "Authorization: Bearer $ARENA_SERVER_KEY" \
+  -H 'Content-Type: application/json' -d '{"playerId":"p_...","reason":"cheating"}'
+```
+
+From then on `players/joined` refuses them with `kicked`, they get no seat in this match again, and their voice and text there end.
+The kick lasts until the match is over: it is no ban, and they may queue for another match.
+
+**Only your game can hang up on a player who is connected.** It hears of a kick in one of two ways (contract 1.6):
+
+- **Level 1:** say `"contract":"1.6"` or later in the hello, and long-poll `GET /v1/match/seats`. A kick is an entry with `"kicked": true`,
+  the player's ID and, if one was given, a `reason`. It is no seat: remove the player, and report `players/left` with the reason
+  `kicked`.
+- **Level 2:** declare `kick` and `rooms`. The agent finds the match's room in `GET /v1/rooms` by its `matchId`, and calls
+  `POST /v1/rooms/{roomId}/kick` on your control API. Answer `204` also for a player who is not there.
+
+The answer to whoever kicked says whether your game was told, and why not. A game that says neither keeps the player connected until
+they leave. In the Go framework it is [one method](framework.md#kicked-players). `arena contract test` checks it as advice (item 13).
+
+### Matches ended from outside
+
+You end one running match in the console, with the MCP tool `end_match`, or from your backend with a server key
+(`DELETE $ARENA_API/v1/allocations/{matchId}`). The server's other matches play on. What happens to the match depends on your game:
+
+- **It can end one match** (contract 1.7). It is asked to, ends the match with its results so far, and goes on with the others. There
+  are two ways:
+  - **Level 1:** declare the capability `match.end` in the hello, and long-poll `GET /v1/match/seats`. The answer then has
+    `"end": {"reason": "ended_by_request", "at": "..."}`. End the match now, and report `match/ended` with that `reason`.
+    `next` counts the end too, so pass it back as `after` as always.
+  - **Level 2:** declare `rooms`. The agent finds the match's room in `GET /v1/rooms` by its `matchId`, and calls
+    `POST /v1/rooms/{roomId}/end` on your control API with `{"reason": "ended_by_request"}`. Answer `202`, then end the match as above.
+- **It can't.** Its container is started again, which ends the match. While your game has other matches in it, the request is refused
+  with `match_not_alone`, and nothing happens. This is also how a level 0 game's match ends.
+
+Your game has 30 seconds, unless FluxArena has set another time. Then the agent ends the match for you, without results. If your
+heartbeats go on listing it, the game gets no new match, and is started again once it holds no other.
+
+Players get no more seats in a match that is to end. In the Go framework all this is
+[done for you](framework.md#matches-ended-from-outside).
+
+## The volume
+
+Your game owns `/data`. FluxArena uses three things in it:
+
+| Path | Who writes it | What |
+| --- | --- | --- |
+| `/data/.arena/` | The agent, owned by your image's user | The contract's files, below |
+| `/data/logs/` | Your game | Log files: the agent reads them and sends their lines to FluxArena (or send lines with `POST /v1/logs`) |
+| `/data/crash/` | Your game | Crash dumps: the agent reports each one; it never uploads them |
+
+The files of `/data/.arena/`:
+
+| File | Mode | What |
+| --- | --- | --- |
+| `match.json` | 0644 | The current match context, removed when the match ends: how a level 0 game learns its match |
+| `secret` | 0600 | The slot secret, for level 2's control API; a level 1 game does not need it |
+| `tls/cert.pem`, `tls/key.pem` | 0600 | The slot certificate and its key ([transports.md](transports.md#the-slot-certificate)) |
+| `tls/cert.next.pem`, `tls/key.next.pem` | 0600 | The next certificate and key, from day 10 of the current one until it is promoted |
+| `drain`, `restart` | 0644 | Present while the slot drains, or asks the game to restart (the files' form of the heartbeat's flags) |
+| `ready` | yours | A level 0 game whose build says so writes it when it can take a match |
+| `ended` | yours | A level 0 game writes it to end its match, optionally with its results as JSON |
+
+Every file the agent writes appears **after** your game may have started, and changes while it runs: read them
+when you need them, or watch the folder, and never assume they exist at start. The agent writes each file through a
+temporary file and a rename, so a single file is never half-written; but it writes **one file at a time**, so two
+files that belong together (a certificate and its key) can briefly disagree. See
+[transports.md](transports.md#the-slot-certificate).
+
+## The user
+
+Run as a non-root user: `USER 65532:65532` in a `FROM scratch` image works, as the sample's does. The agent gives
+`/data/.arena` and its files to your image's user, so the game reads its certificate (mode 0600) as that user. A
+named user must be in the image's `/etc/passwd`; a numeric one needs nothing.
+
+## Server code on a runtime (no image of your own)
+
+A build may instead be a **code bundle** run on FluxArena's runtime image, a Go server or any
+Linux program (`runtime`, before it `runtime-go`; arena plan P2.8): the `game`
+container is then the runtime, whose launcher runs your server as an unprivileged user drawn for the slot, under a
+sandbox. What your code may rely on there is the launcher's process contract
+([`launcher/README.md`](../launcher/README.md#what-your-server-finds-on-a-runtime-the-process-contract)). Two
+differences from an image of your own: your code is at `/data/.arena/code/<sha256>/` (read-only to it), and
+`/data/.arena/` and its folders stay root's, with only the files the agent writes given to your user; so your server
+does not write `ready` or `ended`: it speaks the agent API (level 1 or higher), or, at level 0, it exits with code 0 when its
+match is over, which ends the match with the reason `exited`, and is started again for the next one. A level 0 server is
+Ready when each of its ports answers, and gets no `restart` file: it is stopped with SIGTERM when it is to start again. `ARENA_PORTS` lists the ports your build declares. A new version is fetched, checked and
+started by the agent only between matches; until it runs, the slot takes no match.
+
+A server in another language than Go does the same calls: [`examples/dotnet-server`](../examples/dotnet-server) is a whole one in
+C#. What it must be to run, and how to pack it: [deploy.md](deploy.md#a-native-linux-server).
+
+## A server shared with another game
+
+FluxArena may give the two containers of a server to two games, also of two studios (servers on the runtime only; an image of
+your own has its server to itself). Your code changes nothing for it, if it keeps to this page. What is yours alone: your
+container with its processes and files, its share of CPU and memory, its volume, its secret, certificate and launcher key, its
+agent API, its logs, and its rooms for voice and text. A release, a restart or a crash of one game leaves the other's matches
+alone.
+
+What the two share, and what you do about it:
+
+- **The network between the containers.** The other game can connect to every port yours listens on, published or not. Trust
+  nobody by address: check a player's seat, and `Authorization: Bearer <slot secret>` on the control API. Do not open debug
+  or admin ports.
+- **TCP ports.** Listen on the ports of `ARENA_PORTS`, and for the control API (level 2) on `7071`, its default. Any other
+  TCP port is refused there (`EACCES`), as is port 0, which asks the system for one. The node's kernel must be 6.7 or later for it;
+  on an older one nothing is refused. UDP and connections out are not limited.
+- **The network's bandwidth, and the processor's caches and memory bandwidth.** A heavy neighbour can cost your game some of
+  them. The traffic of each container is counted.
+
+## Test it on your machine
+
+The conformance suite runs your image the way a slot does, beside a mock agent in Docker, plays matches and says which
+level it passes:
+
+```sh
+make build image-mockagent
+bin/arena contract test --image <your image> --agent-image arena:mockagent-<version> --ports 7001/both \
+  --client-image <your test client image>
+```
+
+`--ports` lists your container ports with `udp`, `tcp` or `both`. With `--matches <n>`, up to one for each port, the
+suite also gives your game that many matches at once and checks that it keeps them apart (item 12). For a build with several
+ports for each match add `--ports-per-match <n>`, and name the ports: `--ports 7001/udp:game,7002/udp:query`. The test client is an image of your own that joins
+as one player (the suite runs it with a good seat and with a bad one), with `GAME_HOST`, `GAME_PORT`, `MATCH_ID`,
+`PLAYER_ID`, `SEAT` and `SLOT_CERT_SHA256` set: the sample's is
+[`examples/web-game/client`](../examples/web-game/client). `go test ./examples/web-game -run TestPassesConformance -v`
+runs the sample through the suite.
+
+<!-- docs/transports.md -->
+
+# Transports: how players reach your game
+
+Players connect **straight to the node** that runs your server, at its IP address and the match's public port: no
+domain, no proxy in between. For a browser that means WebTransport, pinned to the slot's own certificate by its hash,
+or plain WebSocket; for a native client, UDP or TLS over TCP. The sample web game serves the browser transports on
+one port with FluxArena's Go framework ([`framework/transport`](../framework/transport), [framework.md](framework.md)),
+which does what this page describes.
+
+Related: [game-server.md](game-server.md), [player-flow.md](player-flow.md).
+
+## What an assignment lists
+
+A player's assignment ([player-flow.md](player-flow.md#3-the-assignment)) carries `transports`, a list of ways to
+reach the match, best first, each for the match's public port. A client takes the first one it can use and skips
+types it does not know:
+
+| `type` | Fields | The game serves it on | For |
+| --- | --- | --- | --- |
+| `webtransport` | `url` (`https://<node ip>:<public port><path>`), `certSha256`, `nextCertSha256` | The port's **UDP** side: HTTP/3 with the slot certificate | Browsers in a secure context |
+| `ws` | `url` (`ws://<node ip>:<public port><path>`) | The port's **TCP** side: plain WebSocket, no certificate | Browsers on a page served over `http://` |
+| `tcp-tls` | `host`, `port`, `certSha256`, `nextCertSha256` | The port's **TCP** side: TLS with the slot certificate | Native clients that want a stream |
+| `udp` | `host`, `port` | The port's **UDP** side: your own protocol | Native clients |
+
+`certSha256` is the lower-case hex SHA-256 of the slot certificate's DER; `nextCertSha256` is set only around a
+rotation (below). A client accepts a certificate that matches **either**.
+
+Which types your game's assignments list, in which order and at which path, is a setting of each build: **how players
+connect** in the console, `--transport` of `arena deploy`, `transports` in an AI agent's tool
+([deploy.md](deploy.md#how-players-connect)). Each is written `type` or `type:path`, such as `webtransport:/play`. A build
+that does not say keeps what the environment's current build has; on our framework the first one gets
+`webtransport:/play` and `ws:/play`, and on nothing of ours FluxArena's default. Your game must serve each type listed on
+the first port of every match, and the build's check looks for it there: `webtransport` and `udp` need the port to answer
+over UDP, `ws` and `tcp-tls` over TCP.
+
+A match may have more ports than one ([game-server.md](game-server.md#ports)). `transports` is always the first one's; the
+assignment's `ports` lists each with its `name`, `host`, `port`, `protocol` and its own `transports`: those of the build
+that the protocol can carry (`udp` and `webtransport` over UDP, `ws` and `tcp-tls` over TCP). A client never falls back
+from one port to another: it asks for a port by name.
+
+## One port, both sides
+
+FluxOS maps every container port for TCP and for UDP. So one declared port serves a UDP transport and a TCP
+transport at once:
+
+```go
+tcp, _ := net.Listen("tcp", ":7001")        // WebSocket and tcp-tls
+udp, _ := net.ListenPacket("udp", ":7001")  // WebTransport (HTTP/3)
+```
+
+`ws` and `tcp-tls` both live on the TCP side. A game that offers both tells them apart by the first byte a client
+sends: a TLS connection starts with a handshake record, `0x16`; an HTTP request (the WebSocket upgrade) starts with a
+letter (`G` of `GET`).
+
+## The slot certificate
+
+FluxArena mints a certificate for every deployment of your server: **ECDSA P-256, self-signed, no host name, valid 13
+days**. That is what WebTransport's `serverCertificateHashes` requires (an ECDSA certificate valid for less than 14
+days), so a browser accepts it by its hash with no CA and no domain. Native clients pin it the same way.
+
+The agent writes it to your volume, as your image's user:
+
+| File | What |
+| --- | --- |
+| `/data/.arena/tls/cert.pem` | The certificate, PEM |
+| `/data/.arena/tls/key.pem` | Its private key, PEM, mode 0600 |
+| `/data/.arena/tls/cert.next.pem`, `key.next.pem` | The next pair, from day 10 of the current certificate until it is promoted |
+
+No contract call carries the certificate, and the agent never tells your game it changed: **your game reads the
+folder itself**, at start and whenever it changes. Rules that follow from how the agent writes it:
+
+- **The files may appear after your game starts.** A new deployment's agent fetches them once it has connected. Start
+  anyway, serve what does not need them (`ws`), and pick them up when they appear.
+- **The agent renames `cert.pem` and `key.pem` separately.** Each file is written whole and renamed into place, but
+  one after the other, in no fixed order. For a moment the folder can hold the new certificate with the old key (or
+  the reverse). Load a pair only when the key matches the certificate (Go's `tls.LoadX509KeyPair` fails otherwise),
+  keep serving the pair you had, and try again shortly. The same holds for `cert.next.pem` and `key.next.pem`.
+- **Never restart to reload.** Serve the certificate through a callback (`tls.Config.GetCertificate` in Go) that
+  returns the pair loaded last.
+
+The sample polls the folder every second and reloads when a file's size or time changed
+([`framework/slotcert`](../framework/slotcert), `load`).
+
+### Rotation
+
+A slot can outlive its 13-day certificate. On day 10, FluxArena mints the next one and the agent writes
+`cert.next.pem` and `key.next.pem`. From then on assignments carry both hashes, `certSha256` (current) and
+`nextCertSha256` (next), and clients accept either. Once the current one expires, the next pair becomes the current
+one: the agent rewrites `cert.pem` and `key.pem` with it and removes the `next` files.
+
+Which one to serve: **`cert.pem` until `cert.next.pem` has existed for 24 hours, then the next pair** (at once if
+`cert.pem` has expired). 24 hours outlasts any match, so every player still holding an assignment from before the next
+certificate existed has finished by then, and every newer assignment lists both:
+
+```go
+// get is tls.Config.GetCertificate (framework/slotcert).
+cert := c.current
+if c.next != nil && (cert == nil || time.Since(c.nextAt) >= 24*time.Hour || time.Now().After(cert.Leaf.NotAfter)) {
+	cert = c.next
+}
+```
+
+`nextAt` is `cert.next.pem`'s modification time, so a restart does not reset the 24 hours.
+
+## WebTransport
+
+HTTP/3 on the UDP side, with the slot certificate. In Go, with
+[`quic-go/webtransport-go`](https://github.com/quic-go/webtransport-go) (as `framework/transport`, `quic`):
+
+```go
+wt := &webtransport.Server{
+	H3: &http3.Server{Handler: mux, TLSConfig: &tls.Config{
+		GetCertificate: certs.get, NextProtos: []string{http3.NextProtoH3}, MinVersion: tls.VersionTLS13}},
+	CheckOrigin: func(*http.Request) bool { return true },
+}
+mux.HandleFunc("/play", func(w http.ResponseWriter, r *http.Request) {
+	sess, err := wt.Upgrade(w, r)
+	// ... sess.AcceptStream(ctx): the stream the player opens
+})
+go wt.Serve(udp)
+```
+
+In the browser (the Web SDK's [`net.ts`](../sdk/web/src/net.ts), `webTransport`):
+
+```js
+const hex = (h) => new Uint8Array(h.match(/../g).map((b) => parseInt(b, 16)));
+const hashes = [t.certSha256, t.nextCertSha256].filter(Boolean);
+const wt = new WebTransport(t.url, {
+  serverCertificateHashes: hashes.map((h) => ({ algorithm: "sha-256", value: hex(h) })),
+});
+await wt.ready;
+const stream = await wt.createBidirectionalStream();
+```
+
+The sample speaks one JSON message per line on that one stream; datagrams (`wt.datagrams`) suit fast-changing state
+that may be lost. Accept any `Origin`: your game sets no cookie and trusts no browser credential; the seat check is
+what admits a player.
+
+**WebTransport exists only in a secure context**: a page served over `https://`, or from `http://localhost`. A page
+served over `http://<address>` has no `WebTransport` and must use `ws`. Checked in Chromium; Firefox's and Safari's
+support for `serverCertificateHashes` has not been checked yet.
+
+## WebSocket (`ws`)
+
+Plain WebSocket on the TCP side, at the same path: `ws://<node ip>:<public port>/play`. It has no TLS, because no
+browser trusts the slot certificate by name. Browsers allow `ws://` only from a page that is itself on `http://`: a
+page on `https://` cannot open it (mixed content). In Go the sample uses
+[`coder/websocket`](https://github.com/coder/websocket), one JSON message per text message:
+
+```go
+c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true}) // any Origin
+```
+
+A page that can do both tries WebTransport first and falls back to `ws` when the browser lacks it, the page is not a
+secure context, or it does not connect within a few seconds (the sample waits 4 s).
+
+## TLS over TCP (`tcp-tls`)
+
+For native clients that want a reliable stream: TLS on the TCP side with the slot certificate, your own protocol
+inside. The client connects to `host:port` and checks the certificate **by its hash**, not by a name or a CA, accepting
+`certSha256` or `nextCertSha256`:
+
+```go
+conf := &tls.Config{
+	InsecureSkipVerify: true, // no name to check: the hash is checked below
+	MinVersion:         tls.VersionTLS13,
+	VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
+		sum := sha256.Sum256(raw[0])
+		if !slices.Contains(pins, hex.EncodeToString(sum[:])) {
+			return errors.New("the certificate matches no pinned hash")
+		}
+		return nil
+	},
+}
+conn, err := tls.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)), conf)
+```
+
+**At the end of a match, do not just close the socket.** A TCP socket closed with input still unread is reset, and the
+player can lose the result you sent last. Send it, end your side (`conn.CloseWrite()`), and read until the player hangs up,
+for a few seconds at most. `framework/transport`'s `Conn.Close` does this.
+
+The Go SDK does exactly this ([`framework/transport`](../framework/transport), `Dial`), and so does the [Unity SDK](unity.md),
+which also refuses a certificate that has expired. The server side uses the same `GetCertificate` as WebTransport. On a port that also serves `ws`, read each
+connection's first byte and hand it on with that byte (`framework/transport`, `tcp`):
+
+```go
+r := bufio.NewReader(c)
+first, err := r.Peek(1)
+conn := &peekedConn{Conn: c, r: r} // reads come from r, so nothing is lost
+if first[0] == 0x16 {               // a TLS handshake record
+	t := tls.Server(conn, &tls.Config{GetCertificate: certs.get, MinVersion: tls.VersionTLS13})
+	// ... t.HandshakeContext, then your protocol (the sample: one JSON message per line)
+} else {
+	toHTTP.give(conn) // a listener the WebSocket server accepts from
+}
+```
+
+## UDP
+
+Your own protocol over UDP datagrams on the port's UDP side, as the [echo game](../examples/echo-game) does. No
+certificate is involved; if your protocol encrypts, `/data/.arena/tls` and the assignment's hashes are there for it.
+
+<!-- docs/deploy.md -->
+
+# Deploying your game server
+
+How to put your game server on FluxArena: as Go code or as an image, how to check it first, its settings, and how to
+release it. You do all of it yourself, in the console, with the `arena` CLI, or through an AI agent.
+
+An AI agent starts at [ai-agents.md](ai-agents.md): every step from an empty folder, with its commands. `arena init web-game <folder>`
+makes a small game that deploys as code, page included, to start from. A code you don't know
+is in [errors.md](errors.md).
+
+Related: [game-server.md](game-server.md), [transports.md](transports.md), [player-flow.md](player-flow.md).
+
+## Code or image
+
+| Your server | Send | You need |
+| --- | --- | --- |
+| Go, without cgo | **Code**: `arena build` compiles it and packs it into one `.arenabundle` file | Go and the `arena` CLI (`make build` in this repository writes `bin/arena`) |
+| A Linux server in C, C++, .NET, Godot or another engine | **Code** too: `arena build --runtime native` checks the folder you built and packs it ([below](#a-native-linux-server)) | Your own build tools and the CLI |
+| Anything else: a script, a server that needs programs or libraries of a whole system | **An image** you push to a registry | Docker |
+
+With [our framework](framework.md) or without it, a Go server can go as code. Code needs no Docker and no registry: we
+run it on our own runtime image.
+
+```sh
+bin/arena build ./my-server        # writes my-server.arenabundle, to upload in the console
+```
+
+Or build, upload and add it in one command, with a token in `ARENA_TOKEN` and the API's address in `ARENA_API`:
+
+```sh
+bin/arena deploy --upload ./my-server --project <prj_...>
+```
+
+`--upload-only` uploads the code, prints its code version's ID (`cv_...`) and adds no build, for one you or your agent add
+with settings of their own. `--wait` follows the build's check, which starts with its first release.
+
+## A native Linux server
+
+A server that your own tools compile for Linux goes as code as well: no Docker, no registry, and the same servers as every
+other game. Put everything it needs in one folder, then:
+
+```sh
+bin/arena build ./out --runtime native --entry server          # writes server.arenabundle
+bin/arena check server.arenabundle                             # needs Docker
+bin/arena deploy --upload server.arenabundle --project <prj_...> --framework none --port udp:play --transport udp
+```
+
+`--entry` is the server's program inside the folder. Give it arguments with `--arg`, once for each: `--arg=--headless`.
+If adding the build answers `unknown_runtime`, native servers are not switched on yet: send an image.
+
+| Your server must | Because |
+| --- | --- |
+| Be a **linux/amd64 program**, not a script | The runtime has no shell. Make what the script did part of the program, or `--arg`s |
+| Need **glibc 2.41 or older**, and libstdc++ of GCC 14 or older | That is what the runtime has. Build on Debian 13, Ubuntu 24.04 or older. `arena build` names the file and the version when it is newer |
+| **Bring its other libraries**, beside the program | The runtime has the C and C++ libraries, zlib, zstd and OpenSSL 3, and nothing else. Libraries in the program's own folder are found by themselves; `arena build` names one that is missing |
+| Listen on the ports in **`ARENA_PORTS`**, on every interface | The first is 7001 |
+| Write only in `/data/home` (its working folder), `/data/tmp`, `/data/logs` and `/data/crash` | Everything else is read-only |
+| Speak the [Arena Contract](game-server.md#the-arena-contract) at level 1 | It runs beside our agent, at `AGENT_URL` |
+
+By toolchain:
+
+- **C and C++:** `gcc` or `clang` on one of the systems above. Copy a library that is not in the list next to the program.
+- **.NET:** publish self-contained, for `linux-x64`, with `InvariantGlobalization` on, as
+  [`examples/dotnet-server`](../examples/dotnet-server) does. The runtime has no ICU: without that setting .NET does not start.
+  A copy of ICU in the folder works too.
+- **Godot 4:** export with the *Linux* preset as a dedicated server, x86_64, and run it with `--arg=--headless`. Keep the
+  `.pck` beside the program, or embed it. Turn on *Project Settings › Application › Run › Flush stdout on print*, or an exported
+  server's `print` stays in its buffer and never reaches your logs.
+
+What the server finds when it runs is in
+[the process contract](../launcher/README.md#what-your-server-finds-on-a-runtime-the-process-contract).
+
+## Your browser game
+
+A game that players open in a browser needs no web host of your own. Give the folder it is built into, the one with
+`index.html`, or a ZIP of it:
+
+```sh
+bin/arena deploy --web ./dist --project <prj_...> --client-key <ck_...> --queue <name>
+```
+
+Your game needs **Web game hosting** switched on, once: in the console under **Web game**, or by your agent with
+`enable_module`. The command uploads the game, publishes it on your staging link and prints the link. The page finds the API's address, the client key
+and the queue in `/arena.json` on its own link, as [with `arena dev`](arena-dev.md), so the same files work on both.
+
+- **`--web-env production`** publishes on the production link. `none` only uploads.
+- **The links never change.** A new version shows the next time a player loads the page.
+- **Each game has an address of its own**, so no other game's page can read what yours stores in the browser.
+- **Left out:** files and folders whose name starts with a dot, such as `.env` and `.git`. A link to another file is refused.
+- **`--client-key` and `--queue`** are kept from the last time when you leave them out. Never put a server key (`sk_...`) in
+  the game's files: every player can read them.
+
+## The image
+
+For a server you send as an image.
+
+| Rule | Why |
+| --- | --- |
+| **`linux/amd64`**, alone or in a multi-platform image that includes it | Flux nodes are amd64; a build without it is refused |
+| **A fixed tag, new for every version**: `<namespace>/<repository>:<tag>`, never `latest`, never a tag pushed twice | A build is the image's digest when it is added; Flux redeploys a server whose image digest changes, so a moved tag would restart servers mid-match. `latest` is refused |
+| **Public**: anyone can pull it without logging in | Servers pull your image with no credentials |
+| **A non-root user**: `USER 65532:65532`, or a named user listed in the image's `/etc/passwd` | The agent gives `/data/.arena` to your image's user; a named user it cannot find refuses the build |
+| **Starts with no arguments** | Servers run your `ENTRYPOINT` and `CMD` as they are; put flags in `CMD` |
+| **Listens on its declared ports on every interface**, both sides of a port your transports need ([transports.md](transports.md)) | Players and the agent come from outside the container |
+| **Reads its volume at `/data`**, and the slot certificate from `/data/.arena/tls` when it uses one | No variable names the folder ([game-server.md](game-server.md#where-it-runs)) |
+
+The sample builds one this way, `FROM scratch` with a static Go binary
+([`images/webgame/Dockerfile`](../images/webgame/Dockerfile)):
+
+```dockerfile
+FROM scratch AS game
+COPY --from=build /out/web-game /web-game
+USER 65532:65532
+EXPOSE 7001/tcp 7001/udp
+ENTRYPOINT ["/web-game"]
+```
+
+Build and push it for amd64 even from another machine:
+
+```sh
+docker buildx build --platform linux/amd64 -t <namespace>/<repository>:<version> --push .
+```
+
+## Check it first
+
+Every build is checked with a test match before it can be released. To find a problem sooner, run the conformance suite
+against your image, with your test client
+([game-server.md](game-server.md#test-it-on-your-machine)):
+
+```sh
+bin/arena contract test --image <namespace>/<repository>:<version> --agent-image arena:mockagent-<version> \
+  --ports 7001/both --client-image <namespace>/<repository>-client:<version>
+```
+
+A server that holds several matches is checked with all its ports and `--matches <n>`, one port for each match:
+`--ports 7001/both,7002/both,7003/both --matches 3`. If each match needs more ports than one, add
+`--ports-per-match`: `--ports 7001/both:game,7002/udp:query,7003/both:game,7004/udp:query --ports-per-match 2 --matches 2`.
+
+It must end with `passes level 1` (or the level you aim for) and every check `pass`.
+
+A server sent as code is checked on our runtime image, with one command and nothing to name:
+
+```sh
+bin/arena check ./my-server        # or my-server.arenabundle
+```
+
+- It needs Docker. The first time, a release of the CLI builds FluxArena's two images from this repository, which takes some
+  minutes; in a checkout, run `make image-agent image-runtime-go` first, or `image-runtime` for a native server. `--images <repository>` or `ARENA_IMAGES` takes them
+  from a registry instead.
+- A folder on our framework is checked as its build would run: five matches at once on five ports. For a bundle say
+  `--framework go/x.y.z`, as `arena build` prints it. `--ports`, `--matches` and `--ports-per-match` are as above.
+- Without `--client-image` no player joins, so the check that a player with a bad seat is kept out does not run. It says so,
+  and that alone does not fail the command.
+
+## Add the build
+
+- **In the console:** your game's **Servers › Builds › Add build**, then **Your code** or **Your image**.
+- **With the CLI:** `arena deploy --upload`, as above, for code.
+- **With an AI agent:** connect one under **Developers › AI agents**. Its MCP tools upload code, add builds and release them.
+
+A setting you leave out keeps what the environment's current build uses, or our default. The CLI copies a current build's
+only when you name its environment, with `--settings-from production`.
+
+| Setting | Example | Notes |
+| --- | --- | --- |
+| Container ports | `7001` | 1 to 5; each is opened for TCP and UDP |
+| How players connect | `webtransport:/play` | See [below](#how-players-connect) |
+| Matches per server | `5` | How many matches one server runs at once, each on a port of its own. 5 for a game on [our framework](framework.md), 1 for any other, unless you say otherwise |
+| Ports per match | `1` | How many of the ports each match gets, in their order. 2 with ports 7001 to 7004 is two matches, on 7001 and 7002, and on 7003 and 7004. The ports must divide evenly. Changing it on a running game redeploys its servers |
+| Game containers per server | `2` | Only if your plan allows more than one. Each runs your game by itself, with the size, ports and matches you set here, so two play twice the matches. If one crashes, the matches of the other go on. Your code does nothing for it ([game-server.md](game-server.md)). Changing it on a running game redeploys its servers, each at a price the release page shows first |
+| Between matches | `reset` or `exit` | Whether your game takes the next match in memory or exits to be restarted |
+| The longest match | 30 minutes | No match runs longer (the match context's `maxDurationS`, in seconds). The console takes minutes, the CLI a duration such as `30m`, an agent's tool seconds |
+| Level 0 readiness | ports or file | Only for a level 0 game: ready when its ports answer, or when it writes `/data/.arena/ready` |
+| Server size | S, M or L | S: 1 vCPU, 2 GB RAM, 10 GB disk; M: 2, 4, 20; L: 4, 8, 40. M if you say nothing |
+
+A build is never changed once added: a fix is a new build, and for an image a new tag.
+
+### How players connect
+
+Say what your server listens for, in the order clients should try it ([transports.md](transports.md#what-an-assignment-lists)):
+
+| Your game | In the console | CLI, or an agent's `transports` |
+| --- | --- | --- |
+| In a browser | **Browser**, and the path | `--transport webtransport:/play --transport ws:/play` |
+| A native app with your own UDP protocol | **Native app, UDP** | `--transport udp` |
+| A native app over TLS | **Native app, TLS** | `--transport tcp-tls` |
+| Anything else, or several of these | **Custom**, as a list | One `--transport` for each |
+
+- **On our framework, leave it out:** you get `webtransport:/play` and `ws:/play`, what `framework/transport` serves. If your
+  players connect over your own UDP, or at another path, say so.
+- **Leave a port's protocol out** as well: the first port of each match gets the one these need. If you give a protocol that
+  can't carry any of them, the build is refused and the message says what to change.
+- **If the check finds a port that doesn't answer**, its reason names the transports that need it.
+- **To change it,** add a build of the same code with the new list and release it. Code servers don't redeploy for that.
+
+## Release it
+
+Release a build that passed its check from **Servers › Builds**, or let your agent do it; both show what will happen
+first. FluxArena checks the build on one server. Once it passes, new matches play on it, and those under way finish on the
+build they started with, so no match is cut short. You don't start or count servers: a match gets one when it begins, and the
+first match after a quiet time may wait a little for it. To go back, use **Roll back**, or release the earlier build.
+
+## Your page and client
+
+Your client needs the API's address and your game's client key, which you create under **Developers › API keys**; the
+queue is `default`. The sample's page takes them as flags of the same image:
+
+```sh
+docker run -p 8080:8080 <image> -page :8080 -api <api> -client-key <client key>
+```
+
+While the API is on `http://`, serve your page over `http://` as well, and test WebTransport from
+`http://localhost` ([player-flow.md](player-flow.md#browsers)).
+
+<!-- docs/unity.md -->
+
+# The Unity SDK (preview)
+
+> **This is a preview: it has not been tried inside Unity.** Nobody has opened it in the editor or built a game with it yet. Its C#
+> is built with what Unity 6 builds (C# 9, .NET Standard 2.1) and tested with .NET on Linux: against `arena dev`, a client plays the
+> coins game beside other players. **Phones, IL2CPP and WebGL are unproven.** Tell us what breaks.
+
+[`sdk/unity`](../sdk/unity) takes a player from your game to a running match: sign in, find a match, connect, join. It is plain C#
+with no dependency and shows players nothing: your game draws. It has the names of the [Web SDK](web-sdk.md), and follows
+[player-flow.md](player-flow.md), which explains each step. The game's server is not in Unity: write it in Go on our
+[framework](framework.md), or bring your own.
+
+## Which Unity
+
+| Unity | Calls to FluxArena | Connecting to a match's server |
+| --- | --- | --- |
+| **6.7 LTS** or newer | Should work, not tried | Should work, not tried |
+| 6.6 and older | Not supported | Not supported |
+| WebGL, any | No: a browser gives C# no sockets | No |
+
+Our framework's servers take TLS 1.3 only, and so does this SDK. Unity
+[added it in 6.6](https://unity.com/releases/editor/alpha/6000.6.0a3), and
+[did not bring it to 6.3 LTS](https://discussions.unity.com/t/unity-tls-1-3-websocket-handshake/1739288), so 6.7 is the first LTS
+version that can connect. The SDK never falls back to an unchecked or older one.
+
+## Install it
+
+In Unity, **Window › Package Manager › + › Install package from git URL**, with the newest [version](https://github.com/RunOnFlux/arena-oss/tags),
+v0.17.0 or later, for `<version>`:
+
+```text
+https://github.com/RunOnFlux/arena-oss.git?path=/sdk/unity#<version>
+```
+
+**Your build must offer `tcp-tls`.** On our framework it lists only the browsers' transports when nothing is said, so say all three:
+
+```sh
+bin/arena deploy --upload <folder> --project <prj_...> \
+  --transport webtransport:/play --transport ws:/play --transport tcp-tls
+```
+
+A client without it gets `no_usable_transport`. For a build that is there already, *how players connect* in the console does the same.
+
+## From sign-in to match
+
+```csharp
+public sealed class Game : MonoBehaviour
+{
+    private const string Api = "https://api.example.com";
+    private Connection? connection;
+
+    private async void Start()
+    {
+        var ct = destroyCancellationToken; // Unity wants it read before the object is destroyed
+        try
+        {
+            var auth = new Auth(new AuthConfig { Api = Api, ClientKey = "ck_...", Storage = new PlayerPrefsStorage() });
+            var playerId = (await auth.SignIn(ct)).PlayerId;
+
+            var matchmaking = new Matchmaking(new MatchmakingConfig { Api = Api, PlayerId = playerId, Token = auth.Token });
+            var ticket = await matchmaking.CreateTicket("default", ct);
+            var match = await matchmaking.Wait(ticket.TicketId, onState: t => Debug.Log(t.State), ct: ct);
+
+            var joined = await Connection.Join(match.Assignment!, playerId, ct: ct);
+            connection = joined.Connection;
+            connection.OnMessage = text => Debug.Log(JsonValue.Parse(text)["type"].Text);
+            connection.OnClose = e => Debug.Log("disconnected: " + e.Message);
+            connection.Send("{\"type\":\"ping\"}");
+        }
+        catch (ConnectException e)
+        {
+            Debug.Log(e.Code); // see Connecting
+        }
+        catch (ArenaException e)
+        {
+            Debug.Log(e.Code); // see errors.md
+        }
+    }
+
+    private void OnDestroy() => connection?.Close();
+}
+```
+
+- **Call the SDK from the main thread, with `await`.** Its answers and callbacks then come back to the main thread, because Unity
+  [sends them there](https://docs.unity.com/en-us/engine/6000.3/manual/scripting/programming-distribute-work-threads/async-await-support/async-awaitable-continuations).
+  Never block on it with `.Result` or `.Wait()`: the game would wait for itself.
+- **Pass a `CancellationToken`**, such as `destroyCancellationToken`, or a wait goes on after the scene has ended. Cancelling
+  `Matchmaking.Wait` leaves the ticket in the queue: call `CancelTicket` too.
+- **A lost network** is an `HttpRequestException`; FluxArena's refusal is an `ArenaException` with a `Code` of [errors.md](errors.md).
+
+`JsonValue` reads and writes JSON: a field that is missing is a value that does not `Exists`, so a chain of them never throws.
+Your own messages may use any other JSON library.
+
+## Signing in
+
+`Auth` signs a guest in by an ID it makes for this device, and keeps both the ID and the session in the storage you give it.
+`auth.Token` is what the other classes take: a token that works now, refreshed when it is about to end.
+
+- **`PlayerPrefsStorage`** keeps them in Unity's PlayerPrefs, which are
+  [not encrypted](https://docs.unity.com/en-us/engine/6000.3/script-reference/unityengine/playerprefs). The device ID is all that
+  proves who a guest is: who reads it can play as them, and who deletes it is a new player. For another place, write an `IStorage`.
+- Without a `Storage`, each start of the game is a new player.
+- **Two copies of the game on one computer** must not share a session: a refresh token works once, and the second use signs the
+  player out. Give the second another `StorageKey`.
+
+## Connecting
+
+`Connection.Join` needs a server that answers the join message, as our examples do. A game with its own protocol calls
+`Connection.Connect` and says what it likes. Messages are text, one a line, so none may hold a line break: JSON never does.
+
+**The server's certificate is checked by its hash.** It is self-signed and names no host; the assignment, which came from FluxArena,
+says which one is right: `CertSha256`, or `NextCertSha256` around a [rotation](transports.md#rotation). Another certificate, or
+one that has expired, is refused with `wrong_certificate`, and not tried again.
+
+**To come back after a lost connection, `Join` again with the same assignment.** The seat is kept, and with our framework so is
+what the server holds for the player:
+
+```csharp
+void Play(JoinedMatch joined)
+{
+    connection = joined.Connection;
+    connection.OnMessage = text => Debug.Log(text);
+    connection.OnClose = async _ =>
+    {
+        try
+        {
+            Play(await Connection.Join(assignment, playerId, ct: ct));
+        }
+        catch (Exception e)
+        {
+            Debug.Log(e.Message); // `expired` or a refusal: the match is over
+        }
+    };
+}
+```
+
+**Say something every few seconds**, such as a ping: a server drops a silent player. The client does the same: after 10 seconds without a
+word from the server the connection counts as lost. If your server says less, set `ConnectOptions.Idle`.
+
+If the match has more ports than one, `Join` and `Connect` use the first. For another, name it: `assignment.OnPort("query")`.
+
+| `Code` | What to do |
+| --- | --- |
+| `expired` | The match is over: queue again |
+| `no_usable_transport` | The build does not offer `tcp-tls`: see [Install it](#install-it) |
+| `wrong_certificate` | What answered is not the match's server, or its certificate has expired by this device's clock. Queue again |
+| `connect_failed`, `connection_lost` | Try again, then queue again. In a Unity older than 6.7: see [Which Unity](#which-unity) |
+| `no_port` | The match has no port of that name: check the build's ports |
+| `no_seat` | The assignment is another player's |
+| Anything else | The server's reason for refusing, such as `bad_signature` |
+
+**A game with its own UDP protocol** takes the address and the join token, and brings the rest itself:
+
+```csharp
+var udp = assignment.Find("udp") ?? throw new Exception("the build does not offer udp");
+socket.Connect(udp.Host, udp.Port);
+var seat = assignment.Seat(playerId); // show it to your server, which checks it
+```
+
+## Saves, leaderboards, lobbies and chat
+
+They work as in the Web SDK, whose guide says what each is for and what it can be trusted with: [saves](web-sdk.md#saves),
+[leaderboards](web-sdk.md#leaderboards), [lobbies](web-sdk.md#lobbies), [chat](web-sdk.md#chat). In C#:
+
+```csharp
+var player = new PlayerConfig { Api = api, PlayerId = playerId, Token = auth.Token };
+
+var saves = new Saves(player);
+var kept = await saves.Get("progress"); // null: no save yet
+try
+{
+    await saves.Put("progress", "{\"level\":2}", Replaces.Version(kept?.Version ?? 0));
+}
+catch (ArenaException e) when (e.Code == "version_conflict")
+{
+    // another device saved meanwhile: Get it, and decide which progress to keep
+}
+
+var boards = new Leaderboards(player);
+await boards.SetName("Ann");
+foreach (var rank in (await boards.Top("wins")).Scores) Debug.Log($"{rank.Place}. {rank.PlayerName}: {rank.Score}");
+var mine = await boards.Mine("wins"); // null without a score
+```
+
+```csharp
+var lobbies = new Lobbies(new LobbiesConfig { Api = api, PlayerId = playerId, Token = auth.Token });
+var open = (await lobbies.List(mode: "duel")).Lobbies;
+var lobby = open.Count > 0
+    ? await lobbies.Join(open[0].LobbyId)
+    : await lobbies.Create(new NewLobby { Name = "Ann's game", MaxPlayers = 4, Mode = "duel" });
+
+// The owner's button: await lobbies.Start(lobby.LobbyId);
+// Everyone waits here, the owner too: it keeps the lobby open, and ends when the match runs.
+var started = await lobbies.Wait(lobby.LobbyId, l => Debug.Log($"{l.Members.Count} players"), destroyCancellationToken);
+var joined = await Connection.Join(started.Assignment!, playerId);
+```
+
+```csharp
+var chat = new Chat(new ChatConfig
+{
+    Api = api, PlayerId = playerId, Token = auth.Token,
+    OnMessage = m => Debug.Log($"{m.SenderId}: {m.Text}"),
+    OnClose = e => Debug.Log("no more messages: " + e.Code), // `replaced`: another device took over
+});
+await chat.Start();
+var party = await chat.CreateParty(new[] { "p_ben" });
+await chat.Send(party.ChannelId, "ready?");
+// When the player leaves: chat.Close();
+```
+
+**Names and messages are written by players.** Show them with rich text turned off, or a player can change how your interface looks.
+
+## Try it on your own computer
+
+The package's sample, **Coins**, is one script. In a checkout of this repository, start the game and an opponent:
+
+```sh
+bin/arena dev examples/coins --transport tcp-tls --bots 1 --bot-cmd "go run ./bot"
+```
+
+In Unity, import the sample from the package's page in the Package Manager, put `CoinsSample` on an empty object of an empty scene and
+press Play. It signs in, finds the match and runs to each coin. There is no scene to open: one that Unity never saved could be
+wrong in ways we cannot see here.
+
+## What is not here
+
+Voice and text inside a match, netcode helpers, `udp` beyond its address, WebGL, and Unity as the game's server.
+
+## How it is tested
+
+`make test MOD=sdk/unity`, with .NET 10: the Web SDK's own cases for each class, against a stand-in of the API; the certificate
+check against a TLS server, with a wrong, a rotated and an expired certificate; and on `arena dev` a race of coins, a lost connection, a
+lobby, chat and a save. The Unity layer and the sample are compiled and run there against hand-written stand-ins of the few engine
+types they use, which proves their logic and nothing about Unity.
+
+<!-- docs/billing.md -->
+
+# Balance, prices and payments
+
+How your studio pays for FluxArena, once it charges: what counts, where you see it, how to top up, and what happens when the
+balance is used up. It is for the person who pays and for the developer whose match is refused.
+
+Until FluxArena charges, *Billing › Balance* in the console says so, the API answers `billing_off`, and nothing stops. What
+your games use is counted on *Billing › Usage* all the same.
+
+Related: [errors.md](errors.md#paying), [deploy.md](deploy.md), [ai-agents.md](ai-agents.md#what-it-costs).
+
+## In short
+
+- Your studio has **one balance**, in US dollars, for all its games. There are no plans and no subscription.
+- You pay in advance. A new studio gets some free credit first, once its creator has confirmed their email.
+- What your games use is taken off as they use it. **At zero no new match starts; running matches play on.**
+- On the 1st of each month (UTC) there is an invoice for the month before. It is normally paid already, from your balance.
+
+## What costs
+
+| What | Counts |
+| --- | --- |
+| Game servers | The CPU and memory of a server for the time somebody plays on it, by the second, once however many matches it runs. Waiting servers, checks and matches with nobody in them cost nothing |
+| Servers reserved for your game | All the time, also while nobody plays |
+| Modules, such as matchmaking, saves, leaderboards, chat and voice | By use: tickets, requests, messages, minutes, stored data |
+
+The prices are on *Billing › Balance*, and `listPrices` in the API. *No price is set yet* means that
+none is decided, not that it stays free: what you use until there is one is not charged, also not later.
+
+**When a price changes**, *Prices that change* on that page names the day, and everybody who manages billing gets an email. What
+you used before that day costs what it did.
+
+## Your balance
+
+*Billing › Balance* shows what is left to spend and how long it lasts if your games go on as in the last day. It is the sum of:
+
+| Part | |
+| --- | --- |
+| Free credit | Spent first. The page says until which month each part is good |
+| Paid in advance | Your money. It does not expire |
+| Still to pay | What an earlier invoice, or a payment your bank took back, left open. The next money you pay goes there first |
+| Used and not billed yet | What your games used since the last invoice |
+
+Everybody in your studio with read access sees the balance. Paying, invoices, the card and the billing details take the right to
+manage billing. An AI agent can read the balance (`get_billing`) and never pay.
+
+## Paying
+
+In *Billing › Payment*, choose an amount and press *Pay*. You type the card on our payment provider's page, not on ours: we
+never see its number. When you come back, the page says whether the payment is confirmed. If it says it is not yet, wait a
+moment and press *Look again*; do not pay a second time. If you close the browser too early, nothing is lost: a payment that went
+through is in your balance shortly after.
+
+**Automatic charging** keeps your games running without anybody watching. Save a card, then *Turn on*:
+
+- *When my balance is low*: you say below which amount, and how much to charge.
+- *On the 1st of each month*: a fixed amount.
+
+You also set the most it may charge in a month. Turning it on or raising an amount asks for your two-step code; lowering it and
+turning it off work at once. If your card is declined you get an email, and we try again a few times over the next days before
+it turns itself off. If your bank wants you to confirm a charge, the email asks you to top up by hand.
+
+**Refunds.** Credit that you paid for and did not use can be given back within 90 days of the payment. Ask FluxArena. Free
+credit cannot.
+
+If a charge looks wrong, ask us before you ask your bank: while a payment is disputed its amount is out of your balance, and
+automatic charging, refunds and new reserved servers wait.
+
+## When the balance is low or used up
+
+Those who manage billing get an email when the balance lasts about three days, about one day, and when it is used up.
+
+At zero:
+
+| | |
+| --- | --- |
+| A new match, of any of your games | Is refused with `out_of_credit`. A matchmaking ticket fails with it at once, and costs nothing |
+| Running matches | Play to their end. Players can still join them late |
+| Saves, leaderboards, builds, the console | Stay as they are. Nothing is deleted |
+| Reserved servers | Stay, and go on costing. You cannot reserve more. End them if you do not need them |
+
+New matches start again as soon as a payment is confirmed. In your game, show players that no match can start now, and do not
+ask again in a loop.
+
+This is not the **spending cap**: `spend_cap_reached` means that one game has spent what you allowed it for the day or the month
+(*Billing › Usage*). Set a cap so that a bug or a sudden crowd cannot empty the balance.
+
+## Invoices
+
+*Billing › Invoices* has one for each month in which something cost money, and a statement for one in which what was used
+cost nothing. Each lists what every game used, its price, and how it was paid. *Print or save as PDF* gives you the
+document.
+
+- What is counted late is on the next invoice, with the month it belongs to.
+- The sum is rounded down to a whole cent.
+- What your invoice says of your company comes from *Billing details* in *Billing › Payment*. It holds from the next invoice, so
+  fill it in before the month ends.
+- An invoice never changes. If one is wrong, tell us: a credit note corrects it.
+
+## For your code
+
+| Operation | Answers |
+| --- | --- |
+| `getBillingAccount` | What is left, its parts, and `stopped` |
+| `listPrices` | Each meter with its price, and the changes to come |
+| `listInvoices`, `getInvoice`, `listPayments`, `getPayment` | With the right to manage billing |
+
+Amounts that end in `Nano` are whole numbers of billionths of a US dollar, so they add up exactly; those that end in `Cents` are
+cents. The codes `out_of_credit`, `billing_off` and `payments_unavailable` are in [errors.md](errors.md#paying).
+
+<!-- docs/errors.md -->
+
+# Every error code, its cause and its fix
+
+Search this page for the code you got. Each table is one place an error comes from, in the order you meet them: building,
+the API and the MCP tools, the build's check, a running server, a player's join.
+
+An API error is `{"code", "message", "requestId"}`; a tool's adds `next`, what to do now. **Branch on `code`, read `message`**:
+it names the value that was wrong. The same code can appear in two tables, with another cause.
+
+Related: [ai-agents.md](ai-agents.md), [arena-dev.md](arena-dev.md), [deploy.md](deploy.md), [game-server.md](game-server.md).
+
+## The `arena` CLI
+
+It exits 0 when all went well, 1 when the work failed, and 2 when it was called wrongly or could not start.
+
+| Message | Cause | Fix |
+| --- | --- | --- |
+| *the Go toolchain (go) is not on PATH* | `arena build` compiles with your Go | Install Go, then open a new shell |
+| *is not a main package* | The folder is a library | Point it at the folder with your `func main` |
+| *is not a Go package* | `arena dev` builds Go | Start another language's server with `--cmd "<command>"` |
+| *the server has not said hello* | `arena dev` started the server, and it did not call the agent | Call `POST <AGENT_URL>/v1/hello` ([game-server.md](game-server.md)), or use [the framework](framework.md). A level 0 server plays on staging only |
+| *it did not confirm match …* | The server took a match and never answered `ready` with its `matchId` | Send it as soon as the match can be joined |
+| *port … is taken: the page is on …* | Another program, often another `arena dev`, has the port | Use the printed one, or `--port <n>` |
+| *arena dev plays no …*, *no such operation in arena dev* | The stand-in plays simple matches only | [What only staging plays](arena-dev.md#matches) |
+| *it needs cgo* | A package in the server uses C code | Use pure Go packages, compile it yourself and send it with [`--runtime native`](deploy.md#a-native-linux-server), or send an image ([deploy.md](deploy.md#the-image)) |
+| *not a Linux program (ELF)*, *not a linux/amd64 executable* | `arena build --runtime native` takes a linux/amd64 program | Build the server for linux/amd64, and point `--entry` at the program itself |
+| *needs GLIBC_…, and the runtime has …* | The server was built on a newer system than the runtime | Build it on Debian 13, Ubuntu 24.04 or an older system |
+| *…, which is not in the runtime: put it in the bundle* | It needs a library the runtime does not have | Copy the library beside the server's program |
+| *current directory is contained in a module that is not one of the workspace modules* | A `go.work` in a parent folder | Set `GOWORK=off`, or `go work use .` |
+| *its server is not executable* | A bundle made on Windows by a CLI of v0.9.1 or before | Update the CLI and build again |
+| *is not a bundle arena build would write: bad bundle: …* | The file is damaged, or something else wrote it | Build again. The [rules](#a-bundles-rules) say which one it broke |
+| *ARENA_TOKEN is not set* | `arena deploy` acts as you or your agent | Put the token in `ARENA_TOKEN` |
+| *--upload-only adds no build* | It was given `--wait` or a build's setting | Leave them out, and give them when you add the build |
+| *there is no docker command*, *Docker … does not answer* | `arena check` runs your server in Docker | Install or start Docker, or skip the check: FluxArena runs it before a release |
+| *Docker runs Windows ones here* | Docker Desktop is in Windows container mode | Switch it to Linux containers |
+| *the image … is not on this machine, and this arena is no release* | An `arena` built from a commit between releases | `make image-agent image-runtime-go` (`image-runtime` for a native server) in that checkout, or install a release |
+
+### A bundle's rules
+
+`arena build` never breaks these. You see one when another tool wrote the bundle or the file was damaged, from the CLI, or
+as `bad_bundle` from a server. The fix is always to build again with `arena build`.
+
+| Rule | What was found |
+| --- | --- |
+| `gzip` | Not one valid gzip file |
+| `tar` | The archive is damaged or cut off |
+| `manifest-first` | `arena-bundle.json` is not the first entry |
+| `manifest-size` | The manifest is over 64 KiB |
+| `manifest` | A field of the manifest is missing, unknown or wrong |
+| `link` | A symbolic or hard link |
+| `special` | A device, a pipe, or anything that is neither file nor folder |
+| `sparse` | A sparse file |
+| `absolute` | A name that starts with `/` |
+| `dot-dot` | A name with `..` in it |
+| `name` | A name with a backslash or a control character, or that is not clean |
+| `component-too-long` | A file or folder name over 255 bytes |
+| `path-too-long` | A path over 4,096 bytes |
+| `duplicate` | The same name twice |
+| `no-parent` | A file before its folder |
+| `dir-size` | A folder with bytes of its own |
+| `too-many-files` | More entries than the manifest says |
+| `too-many-bytes` | More bytes than the manifest says |
+| `count-mismatch` | Fewer entries or bytes than the manifest says |
+| `entry-missing` | The manifest's `entry` is not a file of the bundle |
+| `trailing-data` | Something follows the archive |
+| `cap-files` | More files than a server takes |
+| `cap-bytes` | More unpacked bytes than a server takes |
+
+## The API and the MCP tools
+
+### Who you are and what you may do
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `unauthenticated` | The token is missing, unknown, revoked or expired. From an MCP client: HTTP 401 | Ask a member for a new agent token. Put it in the client's settings and restart the client |
+| `player_banned` | The studio, or FluxArena, banned this player from the game's environment. The answer's `until` is when the ban ends; without it, it has no end | Tell the player, and until when; don't sign them in again. A member lifts a ban in the console, Players › Bans |
+| `not_banned` | The player has no ban to lift: it ended, or somebody lifted it | Nothing |
+| `player_deleting` | The player's data is being deleted, so they can't sign in or call | Tell the player. Once it is deleted, signing in again makes them a new player |
+| `player_deleted` | Your backend wrote for a player whose data was deleted. `until` is how long that is refused | Stop writing for them. A player of your own who comes back before `until` needs a new ID |
+| `privacy_request_off` | A player asked for their data, or for its deletion, in a game that doesn't take such requests from players | Point the player to you: a member or your backend can ask. Or turn it on in the console |
+| `export_not_ready` | The export is still being gathered | Read the request until it is done, then the export |
+| `permission_denied` | The token's role lacks the right, or an agent may never make this call | Ask a member to do it, or to connect the agent with a higher role |
+| `agent_not_allowed` | An agent asked for a server key, or an agent limited to some games for a new game | A member does it in the console |
+| `module_not_enabled` | The game has the feature off, such as hosting or matchmaking | `enable_module`, or the console |
+| `confirmation_required` | The studio wants a member to confirm this call | Tell the user the confirmation's ID. Once they confirmed, make the same call with `confirmation_id` |
+| `confirmation_invalid` | The confirmation is pending, declined, expired or used, or the arguments changed | `get_confirmation` says which. Make the call again without it to ask for a new one |
+| `two_step_required` | A member's own session needs a fresh two-step code | The member enters one |
+| `two_step_setup_required` | The studio asks for a two-step code and this member has none | They set one up under **Your account › Security**. Declining needs none |
+| `provider_off` | The game does not sign players in this way | Use another sign-in, or have a member switch it on |
+
+### Any call
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `invalid_argument` | A field is missing, unknown or wrong; `message` names it | Correct it. Field names are lowerCamel in the API and snake_case in the tools |
+| `not_found` | No such thing, or it is in a game your token does not see | Check the ID, then `list_games` |
+| `not_available` | This kind of alert has no figures yet, so its rule cannot be set | Use a kind `list_alerts` shows with `available` true |
+| `already_exists` | It is there already | Read the one that exists |
+| `failed_precondition` | The state does not allow it now; `message` says why | Do what it says first |
+| `out_of_range` | A value past what is allowed | Give one inside the range |
+| `aborted` | Something else changed it at the same time | Read it again, then repeat the call |
+| `rate_limited` | Too many calls in a short time | Wait as long as the `Retry-After` header says |
+| `resource_exhausted` | A limit is reached; `message` names it | Remove what you don't need, or ask FluxArena to raise it |
+| `request_too_large` | The body is too large | Send less. A bundle goes to its upload links, never in a call |
+| `deadline_exceeded` | The call took too long. **It may still have worked** | Read before you repeat it |
+| `unavailable` | A part of FluxArena does not answer | Try again in a minute |
+| `cancelled` | Your side hung up | Call again |
+| `unimplemented` | It is not available yet | Do without it |
+| `internal`, `unknown`, `data_loss` | A fault of ours | Try once more, then send FluxArena the `requestId` |
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `plan_required` | The tool changes something important and had no dry run | Call it with `dry_run: true`, then again with the `plan` it answered |
+| `plan_stale` | The arguments or the state changed since the dry run | Do the dry run again |
+
+### Uploading code
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `bad_manifest` | The `manifest` given is not the bundle's `arena-bundle.json` | Copy it whole: `tar -xzOf <bundle> arena-bundle.json`. `arena deploy` does it for you |
+| `bad_sha256` | `sha256` is not 64 lower-case hex digits | `sha256sum <bundle>`; in PowerShell `(Get-FileHash <bundle>).Hash.ToLower()` |
+| `bad_size` | `bytes` is not the file's size | Give the size of the `.arenabundle` file |
+| `too_large` | The bundle, its files or a part is over the limit in `message` | Make the bundle smaller, or ask for a higher limit |
+| `storage_full` | The game's stored code is at its limit | Delete code versions no build needs |
+| `uploads_off` | Uploads are switched off for this game | Ask FluxArena |
+| `too_many_uploads` | The day's uploads are used up | Wait until tomorrow (UTC). A bundle that is stored already is still taken |
+| `parts_missing` | The upload was completed before every part arrived | `upload_code` with `upload_id` gives fresh links for the missing ones |
+| `hash_mismatch` | The bytes that arrived are not the ones declared | Start again. Send with `--data-binary`, never `-d`, and through no PowerShell pipe before version 7.4, which changes bytes |
+| `size_mismatch` | A part has fewer bytes than its size | Send that part whole again |
+| `expired` | The upload has ended | Start another |
+| `bad_token` | The upload link is wrong or too old | Ask for fresh links with `upload_id` |
+| `wrong_address` | A download link used by another machine | Not yours to use |
+| `range_not_satisfiable` | A download asked for bytes past the end | Not yours to use |
+| `store_unavailable` | The code store does not answer | Try again; what was sent is kept |
+| `code_unavailable` | The code version is blocked or deleted | Upload the bundle again; if it is blocked, ask FluxArena |
+| `code_not_found` | No such code version in this game | Use the ID the upload answered, with the same game |
+| `in_use` | An environment runs this code version, or it is pinned | Release another build first |
+
+### Uploading a browser game
+
+The codes above, and these for what is in the ZIP. `message` names the file.
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `web_zip` | It is not a valid ZIP, or a file in it is damaged | Make the ZIP again, or let `arena deploy --web` make it |
+| `web_index_html` | There is no `index.html` at the top | Zip what is in your build folder, not the folder itself |
+| `web_name` | A file's name is absolute, has `..` or a backslash, or cannot be in a link | Rename it. Some old Windows tools write backslashes: use `arena deploy --web` |
+| `web_special` | A link, a device or an encrypted file | Put the file itself in, without a password |
+| `web_duplicate` | Two files differ only in upper and lower case, or one is there twice | Rename or remove one |
+| `web_files_max`, `web_bytes_max` | More files, or more bytes once unpacked, than the limit | Leave out what players do not load, such as source maps |
+| `web_held` | FluxArena took the game off its links; `message` says why | Ask FluxArena |
+
+### Adding a build
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `bad_settings` | Two settings don't go together, or one is out of range | `message` names it. Leave out what you are not sure of |
+| `mutable_tag` | The image's tag moves, such as `latest` | Push a tag of its own for every version |
+| `not_amd64` | The image has no `linux/amd64` | `docker buildx build --platform linux/amd64 … --push` |
+| `image_unreadable` | The registry gives no such image without a login | Check the name and tag, and make the image public, or have a member give the game its registry's login |
+| `unknown_runtime` | The bundle's runtime is not offered | The message lists those that are. Send an image for another |
+| `too_large_for_size` | The bundle needs more room than this server size has | `--size m` or `l`, or a smaller bundle |
+
+### Releasing
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `check_failed` | The build failed its check; `message` says at what | See [the check](#a-builds-check). Fix the server, then add a **new** build |
+| `release_in_progress` | Another release is moving servers | `get_release` with `wait_seconds`, or roll back to the build it moves from |
+| `already_current` | The environment runs this build | Nothing to do |
+| `releases_per_day` | The day's releases are used up. A failed one and a roll back don't count | Wait, or use the other environment |
+| `moves_per_month` | The month's server moves are used up | Release with the mode `at_renewal` |
+| `now_not_offered` | The mode `now` ends matches, and your plan does not have it | Leave `mode` out |
+| `at_renewal_not_offered` | Only the code changes, so there is nothing to wait for | Leave `mode` out |
+| `compatible_required` | At renewal, both builds take matches for a while | Set `compatible` if the new build plays with old clients; else another mode |
+| `no_regions` | The environment has no region on | `set_region`, or the console |
+| `needs_reserved_servers` | The build runs only on servers reserved for the game, and the game has none here | Ask FluxArena to reserve servers, or upload the server's code in size S, M or L |
+| `reservation_limit` | The request is for more servers than one reservation may have, or reserving is not open for your game yet | Ask for fewer servers, or ask FluxArena |
+| `reservation_differs` | The build needs more than the servers reserved for the game have | Ask for the reservation again with this build. The one in force stays until the new one is approved |
+| `region_reserved` | Servers are reserved, or asked for, in the region you want to switch off | End the reservation or withdraw the request first |
+| `price_changed` | The price is no longer the one you were shown | Read the reservation again, then confirm it |
+| `over_spend_cap` | The game's reserved servers alone would cost as much as the spending cap, so no match could start | Set a higher cap, or reserve fewer servers |
+| `first_build_failed` | The environment's first build failed, and its test server is kept | Ask FluxArena |
+| `no_previous_build` | There is nothing to roll back to | `release` any build |
+| `tag_moved` | The older build's image tag now points elsewhere | Tell the user first. Then `rollback` with `allow_moved_tag` |
+
+### Paying
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `out_of_credit` | The studio's balance is used up, so no new match of any of its games starts and no servers can be reserved. Running matches play on. Reserving servers is refused with this code also while a payment is disputed with your bank | Have a member who manages billing top up in Billing › Payment. For a disputed payment, ask FluxArena. More in [billing.md](billing.md) |
+| `billing_off` | FluxArena doesn't charge yet, so there is no balance to read or to top up | Nothing. Your games run as before |
+| `payments_unavailable` | No payment can be made at the moment. Nothing was charged | Try again later. The balance you have still counts |
+
+### Queues, tickets and matches
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `invalid_queue_config` | The config breaks its schema; `message` says where | `queue_format` has the schema and presets that work |
+| `invalid_queue_name` | Names are lower-case words with dashes | Such as `ranked-duel` |
+| `queues_max` | The environment has as many queues as it may | `delete_queue` one |
+| `queue_built_in` | The built-in `default` can't be deleted | Save a queue under that name to replace it |
+| `simulation_busy` | Another simulation runs | Try again in a moment |
+| `no_recorded_tickets` | The queue had no tickets to replay | Name a `scenario` |
+| `test_match_too_large` | The queue's match is too large for bots | Test with a queue of smaller matches |
+| `tickets_max_per_player` | The player has a ticket open already | Cancel that one, or go on waiting for it |
+| `tickets_max_per_project` | The environment has too many open tickets | Wait; cancel tickets nobody waits for |
+| `tickets_in_flight` | FluxArena has too many open tickets | Try again shortly |
+| `missing_attribute` | The queue reads something the player's ticket lacks | Send the attribute or the latencies `message` names |
+| `option_not_allowed` | The queue has no such option or value for players | Read the queue's options first |
+| `vote_closed` | The vote is over, or there is none | Go on reading the ticket |
+| `vote_not_allowed` | That value is not in the vote | Vote for one of `vote.options` |
+| `no_ready_server` | No free server for the match yet. One may be on its way | Ask again after a few seconds. Matchmaking does so by itself. If it goes on, `status` shows regions that have no server for your build |
+| `spend_cap_reached` | The game has spent as much as its daily or monthly cap allows, so no new match starts. Running matches play on | Wait until the day or month (UTC) is over, or have a member who manages billing raise the cap in Billing › Usage |
+| `match_ended` | The match is over | Queue again |
+| `match_full` | No free seat | Queue for another match |
+| `match_not_alone` | The game can't end one match, and its server has others that ending it would stop too | End it from the game, wait until it is the server's only match, or [let your game end one match](game-server.md#matches-ended-from-outside): with our Go framework, build again with its newest version |
+| `already_seated` | The player has a seat in that match | Use the seat they have |
+| `not_seated` | The player has no seat to come back to, or none to be kicked from | Queue as a new player. For a kick: read the match's players again |
+| `kicked` | The player was kicked from that match, and does not come back to it | Tell the player. They may queue for another match |
+| `not_hosted_here` | The match runs on a server of your own, which FluxArena cannot reach | Remove the player there |
+| `rejoin_window_passed` | They left too long ago | Queue again |
+
+A ticket that ends without a match gives its `reason`:
+
+| Reason | Cause | Fix |
+| --- | --- | --- |
+| `expired` | Nobody to play with in time | Queue again. Alone in a test, use a queue whose match takes one player |
+| `no_regions` | The game has no region on | `set_region` |
+| `player_banned` | The player, or one of their party, was banned while they waited | The others may queue again |
+| `queue_deleted` | The queue was deleted | Queue in another |
+| `player_left_vote` | Someone left during the vote | The others are queued again by themselves |
+| `vote_lost` | The vote could not be read | The players are queued again by themselves |
+
+### Chat and the live connection
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `chat_message_max_bytes` | The message is longer than the game allows; `message` says how long it may be | Shorten it |
+| `chat_message_refused` | The game's word filter refuses the message | Let the player write it another way |
+| `chat_messages_per_day` | The game's channels took as many messages today (UTC) as they may | Ask us for more, if that is what your game needs |
+| `chat_channel_max_members` | The channel has as many players as it may | Make another channel |
+| `chat_player_max_channels` | The player is in as many channels as they may | Leave one first |
+| `replaced` | The live connection ended because the player opened too many: another tab or device took its place | Tell the player where they are playing now; `start` a new `Chat` when they come back to this one |
+| `player_banned` | The live connection ended because the player was banned (close code 4405) | Tell the player. Don't connect again |
+| `bad_message` | The live connection did not understand its client | Use a newer SDK, or in your own client send only `auth` |
+| `upgrade_required` | `/v1/realtime` was called as an ordinary request | Open it as a WebSocket |
+
+### Voice and text in a match
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `comms_off` | The match has neither voice nor text: its queue or lobby says nothing of `comms`, the game server turned both off, or Voice and Chat are not enabled | Enable the module in the console, and add `comms` to the queue's config |
+| `comms_unavailable` | The match's server cannot carry voice, or did not answer | Play on without it. A server started before voice existed gets it with its next release |
+| `comms_full` | As many players are connected as one match may have | Players only watching need no connection |
+| `match_ended` | The match is over | Nothing: voice ends with it |
+| `connect_failed` | The player's network blocks UDP | Play on without voice |
+| `comms_unsupported` | The browser cannot encrypt voices | A current Chrome, Edge, Firefox or Safari can |
+| `bad_offer` | The WebRTC offer is not one the server can answer | With a client of your own: one audio line to send, more to hear, a data channel named `chat` |
+| `off` | Text is off in this match: `say` was refused | As `comms_off` |
+| `invalid`, `too_long`, `rate_limited`, `filtered` | `say` was refused: the message is empty or not text, too long, one too many in a short time, or has a word or link your filter refuses | Show the player why |
+
+### Leaderboards
+
+What each means for a game, and how to use leaderboards: [web-sdk.md](web-sdk.md#leaderboards). A score counts as a write of the
+player's data too: `writes_per_player` and `storage_max_bytes` are under [saves](#players-saves).
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `leaderboard_source` | The leaderboard takes its scores from somewhere else: match results, your backend's server key, or the player's own device | Send them from there, or make a leaderboard with the source you want |
+| `score_out_of_bounds` | The score is outside the leaderboard's limits, or the player's total would be past 2^53 | Check how the score is worked out; the limits are on the leaderboard's page in the console |
+| `leaderboards_max_per_environment` | The environment has as many leaderboards as it may | Delete one that nobody reads |
+
+### Lobbies
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `lobby_full` | Every seat is taken | Join another lobby, or wait until someone leaves |
+| `lobby_closed` | The lobby has ended: it was closed, or everyone left | Open or join another |
+| `lobby_starting` | The lobby is getting its server just now, and does not change meanwhile | Try again in a moment |
+| `lobby_no_seat` | The player has no seat in the lobby, or did not confirm it in time | Join it again |
+| `lobby_empty` | Nobody has a confirmed seat, so there is no match to start | Let the players join and confirm, then start |
+| `lobby_not_invited` | The lobby is private and the player was not invited | Its owner invites them |
+| `lobby_not_private` | An invite to a lobby that anyone may join | Give the player the lobby's ID, and its password if it has one |
+| `lobby_password_wrong` | The lobby has a password, and it was missing or wrong | Ask the player for it again |
+| `lobby_password_tries` | Too many wrong passwords for this lobby | Wait, then try again |
+| `lobby_invites_max` | The lobby has invited as many players as it may; `message` says how many | Open a lobby without invites, with a password |
+| `lobby_own_hosts` | The game runs its matches on its own servers, which lobbies cannot start | Use queues for that game, or run its servers with us |
+| `lobby_start_interrupted` | The start stopped before a server was found | Start again: no match was made |
+| `lobbies_max_per_player` | The player has a seat in as many lobbies as they may | Leave one first |
+| `lobbies_max_per_project` | The game has as many lobbies open as it may; `message` says how many | Close the ones nobody uses |
+
+### Players' saves
+
+What each means for a game, and how to use saves: [web-sdk.md](web-sdk.md#saves). [Keys](web-sdk.md#keys) share the last three. The
+limits on keys and on the live config answer `resource_exhausted`, whose `message` names the limit.
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `version_conflict` | The save is not the version you named: another device wrote or deleted it since, or your own write arrived and its answer was lost. Of a [live config](web-sdk.md#live-config): someone else published or rolled back since you read it | Read the save. Let the game or the player decide what to keep, then write with the version you read. The same for a live config |
+| `saves_max_bytes` | The save is larger than the game may keep; `message` has both sizes | Save less, or split it over slots |
+| `saves_max_per_player` | Every slot this player may fill holds a save | Delete one, or write over one |
+| `saves_max_slots` | The player used too many different slot names, deleted saves included | Use the same few names again |
+| `writes_per_player` | This player's data was written too often in a minute | Save at a checkpoint or every half minute, not at every change |
+| `storage_max_bytes` | All players' data of the game together is at its limit. Reading and deleting still work | Delete saves nobody needs, or ask FluxArena to raise it |
+| `storage_full` | FluxArena takes no more player data for the moment (503). Reading and deleting still work | Keep the progress on the device and try again later |
+
+### Restarting a server
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `server_starting` | The server isn't running yet | Try again once it runs |
+| `server_stopping` | The server is stopping | Nothing. Its matches end first, and new ones start on other servers |
+| `server_failed` | The server stopped answering, or FluxArena stopped it | Wait: FluxArena replaces one that doesn't come back. One that FluxArena's staff stopped stays stopped until they start it; ask FluxArena |
+| `server_moving` | The server is changing to another build or machine | Ask again when it runs |
+| `server_testing` | A new build is being checked on this server | Wait until the check is over |
+| `rate_limited` | The game's servers were restarted too often in the last hour | Wait. If the game keeps hanging, read its logs or roll back |
+
+### Logs
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `output_in_logs` | You asked for a server's output, but it runs uploaded code, whose output is in the logs already | Read the logs |
+| `logs_unavailable` | The logs can't be read now; none are lost | Try again in a few minutes |
+| `range_too_wide` | The query reads too much | Narrow the time, or name a server or a match |
+
+## A build's check
+
+A failed check names an item. `arena check` runs the same suite on your machine.
+
+| Item | It wants | When it fails |
+| --- | --- | --- |
+| 1, 9 | Every port open on `0.0.0.0` within 60 s | Listen on the ports in `ARENA_PORTS` (`slot.Env().Ports`), never on `127.0.0.1`, before anything slow. A port on `both` needs TCP **and** UDP |
+| 2 | A valid hello, and every declared capability served | Declare only what you serve |
+| 3 | A match confirmed in 30 s, and steady heartbeats | Keep heartbeats on a goroutine of their own |
+| 4 | A player with a bad seat is kept out | Admit a player only after `Slot.Join` says yes. *Not run* means that no player joined |
+| 5 | The control API refuses calls without its secret | Check the secret on each call |
+| 8 | The next match after `reset`, in the same process | Don't exit after a match; end it by its longest time |
+| 10, 11, 13 | Advice only | They fail no build. 13: [remove kicked players](game-server.md#kicked-players), or the console says that your game can't |
+| 12 | Several matches at once, kept apart | Keep a match's state in its own value ([framework.md](framework.md#several-matches-at-once)) |
+
+## A server that does not start or stops
+
+Shown as a release's or a server's reason.
+
+| Reason | Cause | Fix |
+| --- | --- | --- |
+| `bad_entry` | The server's file is missing, not executable, or no static `linux/amd64` program | Build again with a CLI after v0.9.1. Don't pack a program yourself |
+| `crash_loop` | The program ends again and again | `get_logs`. Often a port that is not one of `ARENA_PORTS`, or a file outside `ARENA_DATA_DIR` |
+| `bad_bundle` | The bundle breaks [a rule](#a-bundles-rules) | Build again |
+| `hash_mismatch` | The bytes a server got are not the version's | It tries again by itself; if it stays, ask FluxArena |
+| `too_large` | The bundle is larger than it said | Build and upload again |
+| `cache_full` | No room for the code on this server size | `--size m` or `l`, or a smaller bundle |
+| `no_link` | The server got no download link yet | It tries again by itself |
+| `download` | The download stopped | It tries again by itself |
+| `sandbox` | The machine can't give the sandbox your code runs in | Ask FluxArena |
+| `volume` | The server's disk can't be written | Ask FluxArena |
+| `kill` | Some of your processes outlived the stop | Exit on SIGTERM; start no processes that stay |
+| `bad_state` | FluxArena asked for something its launcher refuses | Ask FluxArena |
+| `launcher_lost` | The launcher stopped answering the agent | It tries again by itself; if it stays, ask FluxArena |
+| `no_key` | The server has no key between agent and launcher | Ask FluxArena |
+| `bad_key` | The agent and the launcher have different keys | Ask FluxArena |
+
+## A player's join
+
+Your server tells the player why. `Slot.Join` gives the reason, the SDKs pass it on.
+
+| Reason | Cause | Fix |
+| --- | --- | --- |
+| `no_match` | The match has not reached the server yet, or is over | Try again for ten seconds (the SDKs do), then queue again |
+| `agent_unavailable` | The seat can't be checked now | As above. Never let the player in unchecked |
+| `bad_signature` | The seat is not a join token of FluxArena | Send `joinToken` from the ticket's assignment, unchanged |
+| `expired` | The match, and the seat with it, is over | Queue again |
+| `wrong_match` | The seat is for another match | Send the `matchId` of the same assignment |
+| `wrong_player` | The seat is another player's | Send the `playerId` beside the token |
+| `unknown_key` | The seat was signed with a key the server does not have | Queue again; if it stays, ask FluxArena |
+
+The Web SDK's `ConnectError` and the [Unity SDK](unity.md)'s `ConnectException` add these. The Go SDK has them as the errors
+`ErrExpired`, `ErrNoTransport`, `ErrNoSeat` and `ErrNoPort`, and `transport.ErrPin` for `wrong_certificate`.
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `no_seat` | The assignment is not this player's | Use the ticket of the player who joins |
+| `no_port` | The match has no port of that name | Use a name from the assignment's `ports` |
+| `no_usable_transport` | This page can use none of the server's transports | An `https://` page can't open `ws://`. Offer `webtransport:/play` first ([transports.md](transports.md)). Unity: offer `tcp-tls` too |
+| `wrong_certificate` | Unity: what answered is not the match's server, or its certificate has expired by the device's clock | Queue again. If it stays, check the device's date |
+| `connect_failed` | No transport connected | A firewall, or a match that is over. Queue again |
+| `connection_lost` | The connection ended before the answer | The SDK tries again |
+
+## Why a match ended
+
+| Reason | Cause |
+| --- | --- |
+| `completed` | The game ended it and gave no reason of its own |
+| `max_duration` | It reached the build's longest match. Raise `--max-match` if that is too short |
+| `server_shutdown` | The server was stopped |
+| `crashed` | The game panicked in this match. `get_logs` with the match has the stack |
+| `not_confirmed` | The game did not take the match in 30 s |
+| `game_restarted` | The game's process ended during the match |
+| `agent_restarted` | The game no longer listed the match after the agent restarted |
+| `ended_file` | A level 0 game ended it with its file |
+| `exited` | A level 0 game on a runtime exited, which is how it ends its match. If its match was not over, its log says why it stopped |
+| `empty` | Nobody was in it for 5 minutes, by the players your heartbeats count or the seats you checked and did not report as left. If somebody was, count them ([guide](game-server.md#the-arena-contract)) |
+| `ended_by_request` | It was ended from outside: in the console, with `end_match`, or by your backend. The game's results so far are kept if it [ended the match itself](game-server.md#matches-ended-from-outside) |
+| `lost` | The server was lost during the match |
+
+## The agent's API, for a server without our framework
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `unsupported_contract` | Your hello names a contract the agent does not speak | Send a `1.x` version |
+| `bad_log_line` | A line of `POST /v1/logs` is not valid | See `message`; send lines of the schema |
+| `rate_limited` | Too many events | Send fewer, or several in one call |
+| `bad_request` | A call between our own parts was wrong | Ask FluxArena |
+
+A server refuses a match for these reasons. FluxArena then places it elsewhere; you see them only with the agent on your
+own machine.
+
+| Reason | Cause |
+| --- | --- |
+| `not_ready` | The game has not said ready |
+| `draining` | The server takes no more matches |
+| `port_busy` | The port has a match |
+| `full` | It plays as many matches as it may |
+| `no_config` | The agent has no settings yet |
+| `duplicate` | It has this match already |
+| `term_ending` | The server's term ends before the match could |
+| `cancelling` | The server is being given back |

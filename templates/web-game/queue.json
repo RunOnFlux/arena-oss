@@ -1,0 +1,16 @@
+{
+  "ticket_expiration_period": "3m",
+  "rules": {
+    "initial": {
+      "players": {
+        "type": "player_count",
+        "attributes": { "team_count": 1, "min_team_size": 2, "max_team_size": 8 }
+      }
+    }
+  },
+  "arena": {
+    "start": { "when": "minimum_after", "after": "5s" },
+    "late_join": { "enabled": true, "max_players": 8 },
+    "rejoin": { "window": "1m" }
+  }
+}

@@ -3,9 +3,9 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## v0.17.2 (not released)
+## v0.18.0 (not released)
 
-End one match, and leave the server's others alone.
+A new game in one command, and end one match while the server's others play on.
 
 Images: the agent 0.16.0, `mockagent` 0.7.0 and `webgame` 0.6.0. An older agent runs its game as before; it ends a match only by
 starting its server's game again.
@@ -19,6 +19,25 @@ starting its server's game again.
   - **Go framework:** every game on it can: the match ends with `slot.EndedByRequest` and its results so far
     ([guide](docs/framework.md#matches-ended-from-outside)). Build again to get it.
   - **Test kit:** `mockagent.Agent.EndMatch`, and `NoMatchEnd` and `IgnoreMatchEnd` of `mockgame`'s misbehaviours.
+- **The guides are held to the code** (arena plan P2.10 T22): `make test MOD=tools/docscheck` fails on a page with a dead link, a
+  command, flag, file, setting, tool, API path or error code that does not exist, or a sample that does not build. What it found is
+  fixed: `arena deploy` without `--upload` in [unity.md](docs/unity.md), a wrong name in a sample of
+  [framework.md](docs/framework.md#voice-and-text), an old image in the web game's README. Read by hand and fixed: Unity 6.6 for 6.7 LTS, which
+  of the Web SDK's files a page needs, that v0.14.0's package has no keys and no live config, and what is available in the README.
+- **`llms.txt` and `llms-full.txt`** at the root, the guides for a language model: a list with what each is about, and all of them in one
+  file. `make gen` makes them from the guides, whose Go package now has `docs.Pages` (arena plan P2.10 T23).
+- **`arena init web-game <folder>`** (arena plan P2.10 T26) makes a small browser game to start from: a server on the framework, a page
+  with the whole Web SDK, a bot, tests, a queue's config, a README, and `AGENTS.md` for an AI agent. It builds on the version the
+  command is a release of (`--sdk` for another), and never writes into a folder that holds anything. Its files are those of
+  [`examples/web-game`](examples/web-game), with a main and pages of their own in [`templates/`](templates).
+- **The sample web game** has a bot, [`examples/web-game/bot`](examples/web-game/bot), and its page reads `arena.json`, as `arena dev` and
+  web game hosting answer it; `config.json` still works, and `web-game -page` serves both.
+- **Docs:** [ai-agents.md](docs/ai-agents.md) starts from `arena init`.
+
+## v0.17.2 (not released)
+
+Images: none new.
+
 - **Docs:** [errors.md](docs/errors.md) explains the answers about a studio's balance and payments, once FluxArena starts
   to charge, and [billing.md](docs/billing.md) how a studio pays: the balance, prices, topping up, what happens at zero, invoices.
 

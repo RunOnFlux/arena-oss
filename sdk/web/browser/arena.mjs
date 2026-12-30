@@ -1,14 +1,14 @@
 // What the browser tests of `arena dev` share: the command with a game of examples/, its events, and players in tabs.
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
-/** Plays one match of a game with `arena dev` in Chromium (started with args) and prints the test's result; test gets what it needs. */
-export async function playMatch(name, game, flags, test, args = []) {
-  const dir = fileURLToPath(new URL(`../../../examples/${game}`, import.meta.url));
-  const dev = spawn(process.env.ARENA, ["dev", dir, "--page", join(dir, "page"), "--port", "0", "--json", "--exit-after", "1", "--timeout", "3m", ...flags],
+/** Plays one match of a game of examples/, or of a folder, with `arena dev` in Chromium (started with args) and prints the test's result; test gets what it needs. */
+export async function playMatch(name, game, flags, test, args = [], pageDir = "page") {
+  const dir = isAbsolute(game) ? game : fileURLToPath(new URL(`../../../examples/${game}`, import.meta.url));
+  const dev = spawn(process.env.ARENA, ["dev", dir, "--page", join(dir, pageDir), "--port", "0", "--json", "--exit-after", "1", "--timeout", "3m", ...flags],
     { stdio: ["ignore", "pipe", "inherit"] });
   const ended = new Promise((resolve) => dev.on("exit", resolve));
   const waiting = new Map();

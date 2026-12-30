@@ -60,11 +60,26 @@ jobs:
           $left = Get-Process | Where-Object { $_.ProcessName -match '^(server-\d+|bot|arena)$' }
           if ($left) { $left; throw 'programs outlived arena dev' }
 
+      - name: arena init makes a game in a folder with a space, and two bots play it
+        if: ${{ !cancelled() }}
+        continue-on-error: ${{ inputs.explore }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          $repo = $PWD.Path; $arena = Join-Path $env:RUNNER_TEMP 'arena.exe'
+          go build -o $arena ./cli
+          Set-Location $env:RUNNER_TEMP
+          & $arena init web-game 'My Duel' --sdk $repo
+          Set-Location 'My Duel'
+          go test ./...
+          & $arena build .
+          & $arena dev . --bots 2 --bot-cmd "go run ./bot -for 5s" --exit-after 1 --timeout 4m
+
       - name: Everything compiles
         if: ${{ !cancelled() }}
         continue-on-error: ${{ inputs.explore }}
         shell: bash
-        run: go build ./cli ./dev/... ./framework/... ./sdk/go/... ./examples/... ./contract/...
+        run: go build ./cli ./dev/... ./framework/... ./sdk/go/... ./examples/... ./templates/... ./contract/...
 
       - name: The tests of what a studio runs
         if: ${{ !cancelled() }}
