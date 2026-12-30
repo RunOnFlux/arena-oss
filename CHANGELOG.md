@@ -21,7 +21,7 @@ starting its server's game again.
   - **Test kit:** `mockagent.Agent.EndMatch`, and `NoMatchEnd` and `IgnoreMatchEnd` of `mockgame`'s misbehaviours.
 - **Voice** (arena plan P2.4 voice T06): `joinVoice` leaves no worker or listener behind when a match has no voice or cannot be
   connected. A match whose game has only one of Voice and Text chat says the other is `off`, whatever its queue or game server asks
-  for; that part comes with the agent's next version. [web-sdk.md](docs/web-sdk.md#voice) says whom `team` reaches with each kind of
+  for; a server does so once its agent is 0.16.0. [web-sdk.md](docs/web-sdk.md#voice) says whom `team` reaches with each kind of
   teams, and which browsers voice was tried in: Chrome only, where it named Firefox and Safari too.
 - **The guides are held to the code** (arena plan P2.10 T22): `make test MOD=tools/docscheck` fails on a page with a dead link, a
   command, flag, file, setting, tool, API path or error code that does not exist, or a sample that does not build. What it found is
@@ -39,7 +39,7 @@ starting its server's game again.
 - **Docs:** [ai-agents.md](docs/ai-agents.md) starts from `arena init`, says which role an agent needs to create a game, how a member
   confirms its call, and where to see a match that is over. [errors.md](docs/errors.md) says what to do with a confirmation in each state.
 
-## v0.17.2 (not released)
+## v0.17.2 (2026-12-30)
 
 Images: none new.
 
