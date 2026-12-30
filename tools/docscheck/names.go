@@ -26,7 +26,7 @@ var (
 )
 
 // programs are what a sample's shell lines may start with, besides arena, make and go. A misspelled one is a problem.
-var programs = strings.Fields("[ cd chmod cp curl docker dotnet echo exit export git mkdir mv npm rm sha256sum tar unzip web-game")
+var programs = strings.Fields("[ cd chmod cp curl docker dotnet echo exit export git gofmt mkdir mv npm rm sha256sum tar unzip wait web-game")
 
 // Names finds the names on a page that are nowhere: commands, flags, files, variables, settings, tools, API paths, error codes.
 func (r *Repo) Names(p Page) []Problem {
@@ -351,8 +351,14 @@ func (r *Repo) arena(args []string) (bad []string) {
 			i++
 		}
 	}
-	// deploy and contract test take flags only; the others one folder, or a bundle.
-	if n := len(others); len(bad) == 0 && (n > 1 || n == 1 && (name == "deploy" || name == "contract test")) {
+	most := 1 // a folder, or a bundle
+	switch name {
+	case "deploy", "contract test":
+		most = 0
+	case "init": // the template and the folder
+		most = 2
+	}
+	if len(bad) == 0 && len(others) > most {
 		bad = append(bad, fmt.Sprintf("%s: arena %s does not take %s", line, name, strings.Join(others, " ")))
 	}
 	return bad

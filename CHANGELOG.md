@@ -14,6 +14,13 @@ Images: none new.
   of the Web SDK's files a page needs, that v0.14.0's package has no keys and no live config, and what is available in the README.
 - **`llms.txt` and `llms-full.txt`** at the root, the guides for a language model: a list with what each is about, and all of them in one
   file. `make gen` makes them from the guides, whose Go package now has `docs.Pages` (arena plan P2.10 T23).
+- **`arena init web-game <folder>`** (arena plan P2.10 T26) makes a small browser game to start from: a server on the framework, a page
+  with the whole Web SDK, a bot, tests, a queue's config, a README, and `AGENTS.md` for an AI agent. It builds on the version the
+  command is a release of (`--sdk` for another), and never writes into a folder that holds anything. Its files are those of
+  [`examples/web-game`](examples/web-game), with a main and pages of their own in [`templates/`](templates).
+- **The sample web game** has a bot, [`examples/web-game/bot`](examples/web-game/bot), and its page reads `arena.json`, as `arena dev` and
+  web game hosting answer it; `config.json` still works, and `web-game -page` serves both.
+- **Docs:** [ai-agents.md](docs/ai-agents.md) starts from `arena init`.
 
 ## v0.17.2 (not released)
 

@@ -24,6 +24,7 @@ tool list_servers
 tool publish_live_config
 tool queue_format
 tool save_queue
+tool scaffold
 tool set_region
 tool set_spending_cap
 tool start_test_match
@@ -47,6 +48,7 @@ operation listPayments
 operation listPrices
 
 module playerdata
+module webgames
 
 error aborted
 error agent_not_allowed

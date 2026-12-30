@@ -7,8 +7,8 @@ upload, no release, no Docker, no cost. Save a file, and the next match plays th
 bin/arena dev . --page page
 ```
 
-- **Get it:** [ai-agents.md](ai-agents.md#play-it-here-first) goes from an empty folder to a match. It needs a CLI newer than
-  v0.10.0.
+- **No game yet?** `arena init web-game my-game` makes a small one to start from, with a page and a bot:
+  [ai-agents.md](ai-agents.md#2-make-the-server) goes from an empty folder to a match.
 - **What was run:** all of it on Linux. On Windows Server, a match of two bots and the tests; its pages in a browser there not yet.
   It is written for macOS too and compiled for it, but **nobody has run it there yet**. Tell us what breaks.
 
@@ -47,7 +47,7 @@ const ticket = await matchmaking.createTicket(game.queue, [{ playerId }]);
 `arena dev` answers `/arena.json` itself. On your own site, put a file of that name there with your game's API address and
 client key, and the page needs no change.
 
-**The SDK's files** are in your page's folder: copy [`examples/coins/page/sdk`](../examples/coins/page/sdk), files with no
+**The SDK's files** are in your page's folder: `arena init` puts them there, or copy [`examples/coins/page/sdk`](../examples/coins/page/sdk), files with no
 dependency (a page without voice, lobbies and chat can leave out `voice.js`, `lobbies.js`, `chat.js` and `live.js`). The SDK is not on npm yet. A page made with a bundler works too: give `--page` the folder it builds, or let it run
 on its own port and read `http://localhost:8787/arena.json`, which every page on `localhost` may.
 
@@ -108,7 +108,7 @@ itself should read it too: else it may be open to your network, and Windows may 
 
 A bot is a program that plays as one player. `--bots 1 --bot-cmd "go run ./bot"` keeps one playing beside you, and
 `--bots 2` plays without you. Each copy gets `ARENA_API`, `ARENA_CLIENT_KEY`, `ARENA_QUEUE` and its number, `ARENA_BOT`, and is
-started again when it ends. [`examples/coins/bot`](../examples/coins/bot) is one to copy: the same program plays on staging.
+started again when it ends. [`examples/web-game/bot`](../examples/web-game/bot), which `arena init` gives a game, and [`examples/coins/bot`](../examples/coins/bot) are two to copy: the same program plays on staging.
 These bots play as people do. AI players of the game itself are its server's own ([framework.md](framework.md#places-for-people-and-ai-players)).
 
 ## For a script or an AI agent

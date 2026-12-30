@@ -74,13 +74,13 @@ test: ## Unit and conformance tests (MOD= for one component, sdk/web for the Web
 e2e: ## Nothing to do: flow tests live in arena
 	@echo "e2e: flow tests live in arena (test/e2e)"
 
-ui: ## The Web SDK and arena dev in real Chromium, and the Unity SDK's client beside it (arena plans P2.5 T05, P2.5-arena-dev T4, P2.5-game-parts T4, P2.5-unity U2): SKIPPED where Playwright's pinned Chromium is not installed
+ui: ## The Web SDK and arena dev in real Chromium, and the Unity SDK's client beside it (arena plans P2.5 T05, P2.5-arena-dev T4, P2.5-game-parts T4, P2.5-unity U2, P2.10 T26): SKIPPED where Playwright's pinned Chromium is not installed
 	@cd sdk/web && npm ci --no-audit --no-fund --silent && npm run -s build
 	@mkdir -p bin && go build -o bin/web-sdk-browser ./sdk/web/browser && go build -o bin/arena ./cli
 	@dotnet build sdk/unity-tests/Play -o bin/unity-play -v quiet --nologo
 	@if ! node -e 'process.exit(require("fs").existsSync(require("./sdk/web/node_modules/playwright-core").chromium.executablePath()) ? 0 : 1)'; then \
 	  echo "ui: SKIPPED: no Chromium (npx playwright-core install chromium, in sdk/web)"; \
-	else SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/run.mjs && SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/voice.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/planes.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev-voice.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev-social.mjs && UNITY_PLAY=$(CURDIR)/bin/unity-play/Play.dll ARENA=$(CURDIR)/bin/arena node sdk/web/browser/unity.mjs; fi
+	else SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/run.mjs && SERVER=$(CURDIR)/bin/web-sdk-browser node sdk/web/browser/voice.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/planes.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/template.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev-voice.mjs && ARENA=$(CURDIR)/bin/arena node sdk/web/browser/dev-social.mjs && UNITY_PLAY=$(CURDIR)/bin/unity-play/Play.dll ARENA=$(CURDIR)/bin/arena node sdk/web/browser/unity.mjs; fi
 
 ui-visual: ## Nothing to do: no UI in arena-oss
 	@echo "ui-visual: no UI in arena-oss"

@@ -3,7 +3,8 @@
 How to put your game server on FluxArena: as Go code or as an image, how to check it first, its settings, and how to
 release it. You do all of it yourself, in the console, with the `arena` CLI, or through an AI agent.
 
-An AI agent starts at [ai-agents.md](ai-agents.md): every step from an empty folder, with its commands. A code you don't know
+An AI agent starts at [ai-agents.md](ai-agents.md): every step from an empty folder, with its commands. `arena init web-game <folder>`
+makes a small game that deploys as code, page included, to start from. A code you don't know
 is in [errors.md](errors.md).
 
 Related: [game-server.md](game-server.md), [transports.md](transports.md), [player-flow.md](player-flow.md).

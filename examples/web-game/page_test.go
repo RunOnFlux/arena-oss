@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// TestPageServes (arena plan P2.G T13): the page, its script and config.json from the flags; nothing else.
+// TestPageServes (arena plan P2.G T13): the page, its script and arena.json from the flags, under its name before too; nothing else.
 func TestPageServes(t *testing.T) {
 	cfg := pageConfig{API: ":9000", ClientKey: "ck_test_secret", Queue: "default", Regions: []string{"eu", "na"}}
 	srv := httptest.NewServer(pageHandler(cfg))
@@ -64,24 +64,26 @@ func TestPageServes(t *testing.T) {
 		}
 	}
 
-	code, typ, body = get("/config.json")
-	var got pageConfig
-	if code != http.StatusOK || typ != "application/json" || json.Unmarshal([]byte(body), &got) != nil {
-		t.Fatalf("/config.json: %d %s %s", code, typ, body)
-	}
-	if got.API != cfg.API || got.ClientKey != cfg.ClientKey || got.Queue != cfg.Queue || strings.Join(got.Regions, ",") != "eu,na" {
-		t.Errorf("config.json %+v, want %+v", got, cfg)
+	for _, path := range []string{"/arena.json", "/config.json"} {
+		code, typ, body = get(path)
+		var got pageConfig
+		if code != http.StatusOK || typ != "application/json" || json.Unmarshal([]byte(body), &got) != nil {
+			t.Fatalf("%s: %d %s %s", path, code, typ, body)
+		}
+		if got.API != cfg.API || got.ClientKey != cfg.ClientKey || got.Queue != cfg.Queue || strings.Join(got.Regions, ",") != "eu,na" {
+			t.Errorf("%s %+v, want %+v", path, got, cfg)
+		}
 	}
 
 	if code, _, _ := get("/missing.js"); code != http.StatusNotFound {
 		t.Errorf("/missing.js: %d", code)
 	}
-	resp, err := http.Post(srv.URL+"/config.json", "application/json", strings.NewReader("{}"))
+	resp, err := http.Post(srv.URL+"/arena.json", "application/json", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusMethodNotAllowed {
-		t.Errorf("POST /config.json: %d", resp.StatusCode)
+		t.Errorf("POST /arena.json: %d", resp.StatusCode)
 	}
 }

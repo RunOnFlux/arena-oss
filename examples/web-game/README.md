@@ -14,6 +14,7 @@ uses the Web SDK, and the test client the Go SDK. Read it as a reference for you
 | `wire/wire.go` | The players' protocol |
 | `web/` | The page: plain HTML and JavaScript, on the Web SDK, whose modules `make gen` copies to `web/sdk/` |
 | `main.go`, `page.go` | The binary: the game server, or with `-page` the page |
+| `bot/` | A player without a browser, which finds its match as the page does: for `arena dev`, or beside you on staging |
 | `client/` | The test client: a player in Go over either transport, which the conformance suite runs |
 
 ## What it shows
@@ -98,7 +99,7 @@ WebSocket uses no certificate: `ws://` is plain.
 
 ## The page
 
-`web-game -page <address>` serves `web/` and a `config.json` made from its flags, and runs no game:
+`web-game -page <address>` serves `web/` and an `arena.json` made from its flags, and runs no game:
 
 ```sh
 web-game -page :8080 -api https://api.example.com -client-key ck_... [-queue default] [-regions eu,na]
@@ -135,6 +136,20 @@ needs `wss://` and an `https://` API, which this sample does not use.
 
 ## Run it locally
 
+Play it in browser tabs, on your own computer ([guide](../../docs/arena-dev.md)):
+
+```sh
+bin/arena dev ./examples/web-game --page ./examples/web-game/web --late-join
+```
+
+Or let two bots play a match, without a browser:
+
+```sh
+bin/arena dev ./examples/web-game --bots 2 --bot-cmd "go run ./bot -for 5s" --exit-after 1
+```
+
+To start a game of your own from it: `arena init web-game my-game` ([`templates/web-game`](../../templates/web-game)).
+
 The tests run the game against the conformance kit's mock agent, in-process:
 
 ```sh
@@ -147,7 +162,7 @@ go test ./examples/web-game/...
 | `TestWebGameApart` | Five matches at once stay apart: no player gets another match's dots, and one that ends leaves the others playing (`framework/slottest`) |
 | `TestWebGameTransports/*` | Go clients pinning the hash play over WebTransport, and over TLS on TCP, each with one over WebSocket in the same match; a wrong hash does not connect |
 | `TestCertRotation` | A certificate that appears after the start, the next one served only after its wait, the promoted one |
-| `TestPageServes` | The page, its script and `config.json` |
+| `TestPageServes` | The page, its script and `arena.json` |
 | `TestRuntimeDefaults` | As server code on a runtime (arena plan P2.8 D10), the ports are those of `ARENA_PORTS` and the volume the folder above `ARENA_DATA_DIR`; as an image, `7001` to `7005` and `/data` |
 | `TestPassesConformance` | The game as an image passes the conformance suite at level 1, its test client joining by WebTransport, by WebSocket and by TLS on TCP, once with five matches at a time on five ports; the same image serves the page given `-page` and its flags as arguments (needs Docker) |
 

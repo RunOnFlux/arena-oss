@@ -1,0 +1,4 @@
+# What arena build writes, and programs built here.
+*.arenabundle
+/bin/
+.env

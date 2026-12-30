@@ -1,6 +1,7 @@
-// The sample web game's page (arena plan P2.G T13): plain JavaScript on FluxArena's Web SDK (sdk/), read from top to bottom.
+// The game's page (arena plan P2.G T13): plain JavaScript on FluxArena's Web SDK (sdk/), read from top to bottom.
 //
-//  1. read config.json, which `web-game -page` writes from its flags: the API, the game's client key, the queue;
+//  1. read arena.json: the API, the game's client key, the queue. `arena dev`, FluxArena's web hosting and `web-game -page`
+//     each answer it;
 //  2. sign in as a guest (the Web SDK's Auth: POST /v1/auth/players/anonymous with the client key);
 //  3. queue a ticket with the player's picks of the queue's options (the Web SDK's Matchmaking: POST
 //     /v1/matchmaking/tickets with the player's token) and wait until HOST_ASSIGNED, voting while the match is VOTING;
@@ -30,7 +31,8 @@ const show = (id, text) => { $(id).textContent = text; };
 // 1. The page's config.
 let config;
 async function loadConfig() {
-  const r = await fetch("config.json");
+  let r = await fetch("arena.json");
+  if (!r.ok) r = await fetch("config.json"); // its name before, on a site of your own
   config = await r.json();
   for (const region of config.regions || []) $("region").add(new Option(region, region));
   $("regionPick").hidden = !(config.regions || []).length;
@@ -228,4 +230,4 @@ $("play").addEventListener("click", async () => {
   }
 });
 
-loadConfig().catch((e) => show("status", `Error: config.json: ${e.message}`));
+loadConfig().catch((e) => show("status", `Error: arena.json: ${e.message}`));

@@ -145,7 +145,8 @@ func main() {
 }
 ```
 
-[`examples/coins`](../examples/coins) is a small whole game to copy and start from: a race for coins, with a winner and
+**`arena init web-game <folder>`** makes a small browser game on the framework to start from
+([how](ai-agents.md#2-make-the-server)). [`examples/coins`](../examples/coins) is a small whole game to copy and start from: a race for coins, with a winner and
 results, five races at a time, in one file. [`examples/planes`](../examples/planes) comes next: a small air battle with AI
 planes that people take over, a countdown, a vote to fly again, and checks on what clients say. The sample web game ([`examples/web-game/game/game.go`](../examples/web-game/game/game.go)) is a whole game on it: a
 tick, a player coming back to their place, late joiners.

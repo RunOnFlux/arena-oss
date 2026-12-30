@@ -84,6 +84,7 @@ tells you which level it passes. With `--matches <n>` it also checks that severa
 | Echo game: a level 1 example in one readable file | [`examples/echo-game/`](examples/echo-game) | Available |
 | The same game in C#, on the contract's C# client, sent as native code | [`examples/dotnet-server/`](examples/dotnet-server) | Available |
 | Web game: a browser game over WebTransport and WebSocket, with its page | [`examples/web-game/`](examples/web-game) | Available |
+| A new game from a template: `arena init web-game <folder>` | [`templates/`](templates), [`cli/`](cli) | Available |
 | `arena dev`: your game on your own computer, with players in browser tabs, no account and no Docker | [`dev/`](dev), [guide](docs/arena-dev.md) | Available, not yet run on Windows or macOS |
 | Guides for game developers: [your game server](docs/game-server.md), [transports](docs/transports.md), [the player flow](docs/player-flow.md), [deploying](docs/deploy.md), [balance and payments](docs/billing.md), [every error code](docs/errors.md); for AI agents, [from an empty folder to a live match](docs/ai-agents.md), and all of them as [`llms.txt`](llms.txt) and [`llms-full.txt`](llms-full.txt) | [`docs/`](docs) | Available |
 | Dockerfiles of our images (agent, mock agent, sample game, web game) | [`images/`](images) | Available |
@@ -105,6 +106,12 @@ dev container.
 ```sh
 make build                                                   # the CLI, the agent and the example games into bin/
 go test ./examples/echo-game -run TestPassesConformance -v   # the echo game through the conformance suite
+```
+
+Start a game of your own, a small browser game with its server, page and bot ([guide](docs/ai-agents.md#2-make-the-server)):
+
+```sh
+bin/arena init web-game ../my-game --sdk .        # a release of the CLI needs no --sdk
 ```
 
 Play a small game in browser tabs, on your own computer ([guide](docs/arena-dev.md)):

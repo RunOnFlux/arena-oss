@@ -11,7 +11,9 @@ TypeScript compiled to ES modules, with no dependency, and shows players nothing
 npm install https://github.com/RunOnFlux/arena-oss/releases/download/v0.14.0/fluxarena-sdk-0.14.0.tgz
 ```
 
-**Without one, copy its files into your page's folder**: [`examples/coins/page/sdk`](../examples/coins/page/sdk) has them compiled,
+**A new game** has its files in `web/sdk/` already when [`arena init`](ai-agents.md#2-make-the-server) made it.
+
+**Without npm, copy its files into your page's folder**: [`examples/coins/page/sdk`](../examples/coins/page/sdk) has them compiled,
 and [`coins.js`](../examples/coins/page/coins.js) beside it is a small page that imports them. There `@fluxarena/sdk` is
 `./sdk/index.js`, and `@fluxarena/sdk/chat` is `./sdk/chat.js`.
 

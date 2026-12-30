@@ -10,7 +10,7 @@ import (
 )
 
 // The page (web/) is static files in the binary, so the image that runs the game also serves its page: web-game
-// -page <address> serves web/ and config.json, which the page reads first, made from the flags -api, -client-key,
+// -page <address> serves web/ and arena.json, which the page reads first, made from the flags -api, -client-key,
 // -queue and -regions. The page then talks to the FluxArena API and to the game servers; nothing reaches back here.
 
 //go:embed web
@@ -19,7 +19,7 @@ var web embed.FS
 // readHeader bounds reading a request's headers.
 const readHeader = 10 * time.Second
 
-// pageConfig is config.json.
+// pageConfig is arena.json, and config.json, its name before.
 type pageConfig struct {
 	// API is the FluxArena API's URL, or ":<port>" for the page's own host on that port.
 	API string `json:"api"`
@@ -31,7 +31,7 @@ type pageConfig struct {
 	Regions []string `json:"regions,omitempty"`
 }
 
-// pageHandler serves web/ and config.json.
+// pageHandler serves web/ and arena.json.
 func pageHandler(cfg pageConfig) http.Handler {
 	files, err := fs.Sub(web, "web")
 	if err != nil {
@@ -42,11 +42,13 @@ func pageHandler(cfg pageConfig) http.Handler {
 		panic(err) // strings only
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /config.json", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write(body)
-	})
+	for _, name := range []string{"arena.json", "config.json"} {
+		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			_, _ = w.Write(body)
+		})
+	}
 	mux.Handle("GET /", http.FileServerFS(files))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
