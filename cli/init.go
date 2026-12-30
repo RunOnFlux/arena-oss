@@ -166,6 +166,10 @@ func requirement(sdk string) (line, version string, err error) {
 
 // empty refuses a folder that holds anything, so that no file of the studio's is ever overwritten.
 func empty(dir string) error {
+	// Asked first: Windows says of a file that is listed that its path does not exist.
+	if at, err := os.Stat(dir); err == nil && !at.IsDir() {
+		return fmt.Errorf("%s is no folder that can be used: it is a file", dir)
+	}
 	in, err := os.ReadDir(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

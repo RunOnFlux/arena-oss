@@ -25,6 +25,7 @@ starting its server's game again.
   teams, and which browsers voice was tried in: Chrome only, where it named Firefox and Safari too.
 - **Matches on your own servers** ([guide](docs/own-servers.md), arena plan P2.3 T14): the request FluxArena sends when a match forms,
   how to check its signature, and what to answer. FluxArena sends it from its next update on.
+- **On Windows,** `arena init` says so when the name given is a file's, and the sample game's tests no longer fail for want of a free port.
 - **The guides are held to the code** (arena plan P2.10 T22): `make test MOD=tools/docscheck` fails on a page with a dead link, a
   command, flag, file, setting, tool, API path or error code that does not exist, or a sample that does not build. What it found is
   fixed: `arena deploy` without `--upload` in [unity.md](docs/unity.md), a wrong name in a sample of

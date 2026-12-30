@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"net"
 	"net/http/httptest"
 	"path/filepath"
 	"strconv"
@@ -49,7 +48,7 @@ func start(t *testing.T, agentCfg mockagent.Config, tune ...func(*Config)) *web 
 	}
 	srv := httptest.NewServer(a.Handler())
 	t.Cleanup(srv.Close)
-	w := &web{agent: a, port: freePort(t), tls: agentCfg.DataDir + "/.arena/tls", exit: make(chan int, 1)}
+	w := &web{agent: a, port: testkit.FreePort(t), tls: agentCfg.DataDir + "/.arena/tls", exit: make(chan int, 1)}
 	cfg := Config{AgentURL: srv.URL, Ports: []int{w.port}, TLSDir: w.tls, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		TickEvery: tick, IdleAfter: 20 * beat, AllocationWait: 1, RetryEvery: beat}
 	for _, f := range tune {
@@ -66,26 +65,6 @@ func start(t *testing.T, agentCfg mockagent.Config, tune ...func(*Config)) *web 
 	}()
 	w.waitFor(t, "ready", func(o mockagent.Observations) bool { return len(o.Readies) > 0 })
 	return w
-}
-
-// freePort finds a port free on both TCP and UDP.
-func freePort(t *testing.T) int {
-	t.Helper()
-	for range 20 {
-		l, err := net.Listen("tcp", ":0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		port := l.Addr().(*net.TCPAddr).Port
-		u, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
-		_ = l.Close()
-		if err == nil {
-			_ = u.Close()
-			return port
-		}
-	}
-	t.Fatal("no port free on both TCP and UDP")
-	return 0
 }
 
 func (w *web) waitFor(t *testing.T, what string, cond func(mockagent.Observations) bool) {
