@@ -335,3 +335,25 @@ func TestShare(t *testing.T) {
 		t.Error("a voice is not heard with no limit")
 	}
 }
+
+// TestWithoutModule: a room whose limits have no voice, or no text, says that it is off, whatever the match or its game asks for.
+func TestWithoutModule(t *testing.T) {
+	h, _ := rig(t)
+	for name, c := range map[string]struct {
+		l    Limits
+		want Modes
+	}{
+		"text alone":  {Limits{Players: 2, TextBytes: 20, TextQueue: 1 << 16}, Modes{Voice: Off, Text: All}},
+		"voice alone": {Limits{Players: 2, Voices: 1, TextQueue: 1 << 16}, Modes{Voice: All, Text: Off}},
+	} {
+		r := h.Room(c.l, Modes{Voice: All, Text: All})
+		if r.Modes() != c.want {
+			t.Errorf("%s: opened with %v", name, r.Modes())
+		}
+		r.Set(Modes{Voice: Off, Text: Off})
+		if r.Set(Modes{Voice: All, Text: All}); r.Modes() != c.want {
+			t.Errorf("%s: the game sets %v", name, r.Modes())
+		}
+		r.Close()
+	}
+}

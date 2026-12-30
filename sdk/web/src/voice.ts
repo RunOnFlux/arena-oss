@@ -47,7 +47,12 @@ const retryMs = [500, 1000, 2000, 4000, 8000];
 /** Joins the voice and text of a match. Throws ArenaError: `comms_off` when the match has neither, `comms_unavailable` when its server cannot. */
 export async function joinVoice(cfg: VoiceConfig): Promise<Voice> {
   const v = new Voice(cfg);
-  await v.connect();
+  try {
+    await v.connect();
+  } catch (e) {
+    v.close(); // a match without voice leaves nothing behind
+    throw e;
+  }
   return v;
 }
 

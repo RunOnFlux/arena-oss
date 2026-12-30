@@ -131,6 +131,25 @@ const tests = {
     await tell("end");
     await until("the match is over", async () => (await a1.got("closed")) === "match_ended" && (await a2.got("closed")) === "match_ended");
   },
+  "a match without voice opens nothing": async () => {
+    await tell("off");
+    const page = await browser.newPage();
+    pages.push(page);
+    await page.addInitScript(() => {
+      window.opened = { connections: [], microphone: 0 };
+      const Real = RTCPeerConnection;
+      window.RTCPeerConnection = function (...a) { const pc = new Real(...a); opened.connections.push(pc); return pc; };
+      const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = (...a) => (opened.microphone++, ask(...a));
+    });
+    await page.goto(`http://127.0.0.1:${web}/`);
+    await page.waitForFunction(() => window.sdk);
+    const code = await page.evaluate(() => window.voice.joinVoice({ api: location.origin, playerId: "a1", open: true,
+      assignment: { matchId: "m1", seats: [{ playerId: "a1", joinToken: "a1" }] } }).then(() => "joined", (e) => e.code));
+    assert.equal(code, "comms_off");
+    assert.deepEqual(await page.evaluate(() => [opened.connections.map((c) => c.connectionState), opened.microphone]), [["closed"], 0]);
+    await until("the worker that decrypts voices is gone", async () => page.workers().length === 0);
+  },
   "encoded streams on the page": async () => { // a Chromium before RTCRtpScriptTransform
     if (kind !== "chromium") return;
     const [a1, a2] = await Promise.all([player("a1", { open: true, fallback: true }), player("a2")]);

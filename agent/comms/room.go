@@ -30,6 +30,18 @@ type Limits struct {
 	Filter    Filter
 }
 
+// allow is m with voice off in a room that may have none, and text the same: players are told what they have, not what a game
+// asked for without the module.
+func (l Limits) allow(m Modes) Modes {
+	if l.Voices <= 0 {
+		m.Voice = Off
+	}
+	if l.TextBytes <= 0 {
+		m.Text = Off
+	}
+	return m
+}
+
 // Mode is who a player's voice or text reaches.
 type Mode string
 
@@ -188,6 +200,7 @@ func (r *Room) Join(player, team, offer string, pass time.Duration) (string, err
 
 // Set changes who hears and reads whom from now on.
 func (r *Room) Set(m Modes) {
+	m = r.limits.allow(m)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if m.Voice != r.modes.Voice {
@@ -406,5 +419,5 @@ func (h *Host) Room(l Limits, m Modes) *Room { return h.Shared(l, m, nil, nil) }
 
 // Shared opens a match's room, which shares what s has with its others: at most most() players talk at once in all of them.
 func (h *Host) Shared(l Limits, m Modes, s *Share, most func() int) *Room {
-	return &Room{share: s, most: most, api: h.api, limits: l, modes: m, now: time.Now, peers: map[string]*peer{}, voices: map[string][]voice{}, sent: map[string]*window{}}
+	return &Room{share: s, most: most, api: h.api, limits: l, modes: l.allow(m), now: time.Now, peers: map[string]*peer{}, voices: map[string][]voice{}, sent: map[string]*window{}}
 }

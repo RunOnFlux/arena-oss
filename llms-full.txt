@@ -348,7 +348,7 @@ without an account.
 | --- | --- | --- |
 | Rooms that players open, find and start | `matchmaking` | [Lobbies](web-sdk.md#lobbies) |
 | Friends to play and write together | `chat` | [Chat](web-sdk.md#chat) |
-| Voice and text in a match | `voice`, `chat` | `comms` under `arena` in the queue's config, with `save_queue`; then [Voice](web-sdk.md#voice) |
+| Voice and text in a match | `voice`, `chat` | `comms` under `arena` in the queue's config, with `save_queue`, whose `warning` says when a module is off; then [Voice](web-sdk.md#voice) |
 | Progress on every device | `playerdata` | [Saves](web-sdk.md#saves) |
 | Settings, counters and unlocks of a player | `playerdata` | [Keys](web-sdk.md#keys) |
 | Values to change while the game runs | `playerdata` | `publish_live_config`, then [Live config](web-sdk.md#live-config). A studio may keep publishing to its members |
@@ -1277,10 +1277,17 @@ After each `ready` and `resync`, read what you missed with the API.
 
 ## Voice
 
-Players of a match talk and write to each other through the match's own server, whatever your game is written in. Enable **Voice**
-(and **Chat**, for text) in the console, and say in the queue's config whom a player reaches: `"comms": {"voice": "team",
-"text": "team"}` under `arena`; each is `off`, `team` or `all`. A lobby says it when it is opened. A game server can change it
-while the match is played ([framework](framework.md#voice-and-text)).
+Players of a match talk and write to each other through the match's own server, whatever that server is written in. Enable **Voice**
+in the console (and **Text chat**, for text), then choose on its Voice page whom the players of each queue hear. In the queue's
+config it is `"comms": {"voice": "team", "text": "team"}` under `arena`; each is `off`, `team` or `all`. A lobby says it when it is
+opened, and your backend when it asks for a match. A game server can change it while the match is played
+([framework](framework.md#voice-and-text)).
+
+| The queue makes | `team` reaches | `all` reaches |
+| --- | --- | --- |
+| Teams of two or more | The player's own team | Everyone in the match |
+| One team, or none: co-op, free-for-all | Everyone in the match | Everyone in the match |
+| Teams of one, such as a duel | Nobody: use `all` | Everyone in the match |
 
 ```ts compile
 import type { Assignment } from "@fluxarena/sdk";
@@ -1307,13 +1314,17 @@ voice.mute("p_loud"); // for this player only
 voice.volume("p_ben", 0.5);
 ```
 
-**Push to talk** is the default: nothing is sent until `talk(true)`. `open: true` keeps the microphone open instead. The page must
-be served over `https` (or from `localhost`), or browsers give no microphone.
+**Push to talk** is the default: nothing is sent until `talk(true)`. `open: true` keeps the microphone open instead.
 
-**Encryption.** Voices are encrypted from player to player. The server passes them on and never has the key, and nobody records
-them. Text is not: the server applies your game's word filter to it. Show it as text, never as HTML.
+**What players need.** A page served over `https` (or from `localhost`), or browsers give no microphone; a player who refuses it
+still hears the others. A current browser: voice is tested in Chrome, and not yet in Firefox or Safari. A network that lets UDP
+through. The Unity SDK has no voice yet.
 
-**What can go wrong.** `joinVoice` throws `comms_off` when the match has neither voice nor text, and `comms_unavailable` where
+**Encryption.** Voices are encrypted from player to player. The server passes them on and never has the key, which
+the players get from FluxArena's API. Voices are not recorded. Text is not encrypted like that: the server applies your game's word
+filter to it. Show it as text, never as HTML.
+
+**What can go wrong.** `joinVoice` throws `comms_off` when the match has neither voice nor text, `comms_unavailable` where
 the server cannot carry it, and `connect_failed` on a network that blocks UDP. Play on without it. A connection that drops comes back by itself, and
 `onclose` tells when it ended for good. Every code is in [errors.md](errors.md#voice-and-text-in-a-match).
 
@@ -2784,12 +2795,12 @@ A ticket that ends without a match gives its `reason`:
 
 | Code | Cause | Fix |
 | --- | --- | --- |
-| `comms_off` | The match has neither voice nor text: its queue or lobby says nothing of `comms`, the game server turned both off, or Voice and Chat are not enabled | Enable the module in the console, and add `comms` to the queue's config |
+| `comms_off` | The match has neither voice nor text: its queue or lobby says nothing of `comms`, the game server turned both off, or Voice and Chat are not enabled | Enable the module in the console, and set the queue on its Voice page, or add `comms` to the queue's config |
 | `comms_unavailable` | The match's server cannot carry voice, or did not answer | Play on without it. A server started before voice existed gets it with its next release |
 | `comms_full` | As many players are connected as one match may have | Players only watching need no connection |
 | `match_ended` | The match is over | Nothing: voice ends with it |
 | `connect_failed` | The player's network blocks UDP | Play on without voice |
-| `comms_unsupported` | The browser cannot encrypt voices | A current Chrome, Edge, Firefox or Safari can |
+| `comms_unsupported` | The browser cannot encrypt voices | Use a current browser. Voice is tested in Chrome, and not yet in Firefox or Safari |
 | `bad_offer` | The WebRTC offer is not one the server can answer | With a client of your own: one audio line to send, more to hear, a data channel named `chat` |
 | `off` | Text is off in this match: `say` was refused | As `comms_off` |
 | `invalid`, `too_long`, `rate_limited`, `filtered` | `say` was refused: the message is empty or not text, too long, one too many in a short time, or has a word or link your filter refuses | Show the player why |

@@ -3,6 +3,15 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## Not released: voice
+
+Images: `arena-agent`, for what a match without one of the two modules says.
+
+- **Voice** (arena plan P2.4 voice T06): `joinVoice` leaves no worker or listener behind when a match has no voice or cannot be
+  connected. A match whose game has only one of Voice and Text chat says the other is `off`, whatever its queue or game server asks
+  for; that part comes with the agent's next version. [web-sdk.md](docs/web-sdk.md#voice) says whom `team` reaches with each kind of
+  teams, and which browsers voice was tried in: Chrome only, where it named Firefox and Safari too.
+
 ## Not released: getting started
 
 Images: none new.

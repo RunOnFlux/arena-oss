@@ -22,6 +22,7 @@ type voice struct {
 
 	mu    sync.Mutex
 	epoch int
+	off   bool // the match has neither voice nor text
 	pass  time.Duration
 	out   map[string]bool
 }
@@ -81,6 +82,9 @@ func (v *voice) answer(w http.ResponseWriter, r *http.Request, fn func(ask) (map
 
 func (v *voice) join(w http.ResponseWriter, r *http.Request) {
 	v.answer(w, r, func(a ask) (map[string]any, int, string) {
+		if v.off {
+			return nil, http.StatusConflict, "comms_off"
+		}
 		sdp, err := v.room.Join(a.JoinToken, a.JoinToken[:1], a.Offer, v.pass)
 		if err != nil {
 			return nil, http.StatusConflict, "match_ended"
@@ -100,7 +104,7 @@ func (v *voice) renew(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// told does what the platform or the game would: rekey, all, out?player=, drop?player=, short (passes of 2 s), end, new.
+// told does what the platform or the game would: rekey, all, out?player=, drop?player=, short (passes of 2 s), off, end, new.
 func (v *voice) told(_ http.ResponseWriter, r *http.Request) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -118,11 +122,13 @@ func (v *voice) told(_ http.ResponseWriter, r *http.Request) {
 		v.room.Remove(p)
 	case "short":
 		v.pass = 2 * time.Second
+	case "off":
+		v.off = true
 	case "end":
 		v.room.Close()
 	case "new":
 		v.room.Close()
-		v.epoch, v.pass, v.out = 0, time.Hour, map[string]bool{}
+		v.epoch, v.off, v.pass, v.out = 0, false, time.Hour, map[string]bool{}
 		v.open()
 	}
 }

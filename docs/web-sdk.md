@@ -326,10 +326,17 @@ After each `ready` and `resync`, read what you missed with the API.
 
 ## Voice
 
-Players of a match talk and write to each other through the match's own server, whatever your game is written in. Enable **Voice**
-(and **Chat**, for text) in the console, and say in the queue's config whom a player reaches: `"comms": {"voice": "team",
-"text": "team"}` under `arena`; each is `off`, `team` or `all`. A lobby says it when it is opened. A game server can change it
-while the match is played ([framework](framework.md#voice-and-text)).
+Players of a match talk and write to each other through the match's own server, whatever that server is written in. Enable **Voice**
+in the console (and **Text chat**, for text), then choose on its Voice page whom the players of each queue hear. In the queue's
+config it is `"comms": {"voice": "team", "text": "team"}` under `arena`; each is `off`, `team` or `all`. A lobby says it when it is
+opened, and your backend when it asks for a match. A game server can change it while the match is played
+([framework](framework.md#voice-and-text)).
+
+| The queue makes | `team` reaches | `all` reaches |
+| --- | --- | --- |
+| Teams of two or more | The player's own team | Everyone in the match |
+| One team, or none: co-op, free-for-all | Everyone in the match | Everyone in the match |
+| Teams of one, such as a duel | Nobody: use `all` | Everyone in the match |
 
 ```ts compile
 import type { Assignment } from "@fluxarena/sdk";
@@ -356,13 +363,17 @@ voice.mute("p_loud"); // for this player only
 voice.volume("p_ben", 0.5);
 ```
 
-**Push to talk** is the default: nothing is sent until `talk(true)`. `open: true` keeps the microphone open instead. The page must
-be served over `https` (or from `localhost`), or browsers give no microphone.
+**Push to talk** is the default: nothing is sent until `talk(true)`. `open: true` keeps the microphone open instead.
 
-**Encryption.** Voices are encrypted from player to player. The server passes them on and never has the key, and nobody records
-them. Text is not: the server applies your game's word filter to it. Show it as text, never as HTML.
+**What players need.** A page served over `https` (or from `localhost`), or browsers give no microphone; a player who refuses it
+still hears the others. A current browser: voice is tested in Chrome, and not yet in Firefox or Safari. A network that lets UDP
+through. The Unity SDK has no voice yet.
 
-**What can go wrong.** `joinVoice` throws `comms_off` when the match has neither voice nor text, and `comms_unavailable` where
+**Encryption.** Voices are encrypted from player to player. The server passes them on and never has the key, which
+the players get from FluxArena's API. Voices are not recorded. Text is not encrypted like that: the server applies your game's word
+filter to it. Show it as text, never as HTML.
+
+**What can go wrong.** `joinVoice` throws `comms_off` when the match has neither voice nor text, `comms_unavailable` where
 the server cannot carry it, and `connect_failed` on a network that blocks UDP. Play on without it. A connection that drops comes back by itself, and
 `onclose` tells when it ended for good. Every code is in [errors.md](errors.md#voice-and-text-in-a-match).
 

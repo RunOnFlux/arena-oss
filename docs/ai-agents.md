@@ -340,7 +340,7 @@ without an account.
 | --- | --- | --- |
 | Rooms that players open, find and start | `matchmaking` | [Lobbies](web-sdk.md#lobbies) |
 | Friends to play and write together | `chat` | [Chat](web-sdk.md#chat) |
-| Voice and text in a match | `voice`, `chat` | `comms` under `arena` in the queue's config, with `save_queue`; then [Voice](web-sdk.md#voice) |
+| Voice and text in a match | `voice`, `chat` | `comms` under `arena` in the queue's config, with `save_queue`, whose `warning` says when a module is off; then [Voice](web-sdk.md#voice) |
 | Progress on every device | `playerdata` | [Saves](web-sdk.md#saves) |
 | Settings, counters and unlocks of a player | `playerdata` | [Keys](web-sdk.md#keys) |
 | Values to change while the game runs | `playerdata` | `publish_live_config`, then [Live config](web-sdk.md#live-config). A studio may keep publishing to its members |
