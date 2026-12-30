@@ -211,6 +211,8 @@ The codes above, and these for what is in the ZIP. `message` names the file.
 | `vote_not_allowed` | That value is not in the vote | Vote for one of `vote.options` |
 | `no_ready_server` | No free server for the match yet. One may be on its way | Ask again after a few seconds. Matchmaking does so by itself. If it goes on, `status` shows regions that have no server for your build |
 | `spend_cap_reached` | The game has spent as much as its daily or monthly cap allows, so no new match starts. Running matches play on | Wait until the day or month (UTC) is over, or have a member who manages billing raise the cap in Billing › Usage |
+| `matches_max_platform`, `players_max_platform` | FluxArena runs as many matches, or has as many players in them, as it takes now. Running matches play on | Ask again after a while. Matchmaking does so by itself |
+| `matches_max_region`, `players_max_region` | The same, in every region you asked for | Ask again after a while, or for another region |
 | `match_ended` | The match is over | Queue again |
 | `match_full` | No free seat | Queue for another match |
 | `match_not_alone` | The game can't end one match, and its server has others that ending it would stop too | End it from the game, wait until it is the server's only match, or [let your game end one match](game-server.md#matches-ended-from-outside): with our Go framework, build again with its newest version |
@@ -230,6 +232,9 @@ A ticket that ends without a match gives its `reason`:
 | `queue_deleted` | The queue was deleted | Queue in another |
 | `player_left_vote` | Someone left during the vote | The others are queued again by themselves |
 | `vote_lost` | The vote could not be read | The players are queued again by themselves |
+| `placement_lost` | FluxArena stopped looking for a server halfway | The players are queued again by themselves |
+| `webhook_failed` | Your own server address gave no server for the match, three times | The players are queued again by themselves. See that it answers [as it should](own-servers.md#the-answer) |
+| `webhook_address_private` | Your own server address is not on the public internet | Give your game an address that is, then queue again |
 
 ### Chat and the live connection
 

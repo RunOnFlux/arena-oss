@@ -23,6 +23,8 @@ starting its server's game again.
   connected. A match whose game has only one of Voice and Text chat says the other is `off`, whatever its queue or game server asks
   for; a server does so once its agent is 0.16.0. [web-sdk.md](docs/web-sdk.md#voice) says whom `team` reaches with each kind of
   teams, and which browsers voice was tried in: Chrome only, where it named Firefox and Safari too.
+- **Matches on your own servers** ([guide](docs/own-servers.md), arena plan P2.3 T14): the request FluxArena sends when a match forms,
+  how to check its signature, and what to answer. FluxArena sends it from its next update on.
 - **The guides are held to the code** (arena plan P2.10 T22): `make test MOD=tools/docscheck` fails on a page with a dead link, a
   command, flag, file, setting, tool, API path or error code that does not exist, or a sample that does not build. What it found is
   fixed: `arena deploy` without `--upload` in [unity.md](docs/unity.md), a wrong name in a sample of

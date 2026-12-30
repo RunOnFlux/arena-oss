@@ -90,6 +90,8 @@ error lobby_start_interrupted
 error logs_unavailable
 error match_full
 error match_not_alone
+error matches_max_platform
+error matches_max_region
 error missing_attribute
 error module_not_enabled
 error moves_per_month
@@ -109,11 +111,14 @@ error output_in_logs
 error over_spend_cap
 error parts_missing
 error payments_unavailable
+error placement_lost
 error plan_required
 error plan_stale
 error player_deleted
 error player_deleting
 error player_left_vote
+error players_max_platform
+error players_max_region
 error price_changed
 error privacy_request_off
 error provider_off
@@ -160,6 +165,8 @@ error web_multiplayer
 error web_name
 error web_special
 error web_zip
+error webhook_address_private
+error webhook_failed
 error wrong_address
 
 # Of other programs and Flux, and files of other programs.
