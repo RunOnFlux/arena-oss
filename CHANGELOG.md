@@ -36,7 +36,8 @@ starting its server's game again.
   [`examples/web-game`](examples/web-game), with a main and pages of their own in [`templates/`](templates).
 - **The sample web game** has a bot, [`examples/web-game/bot`](examples/web-game/bot), and its page reads `arena.json`, as `arena dev` and
   web game hosting answer it; `config.json` still works, and `web-game -page` serves both.
-- **Docs:** [ai-agents.md](docs/ai-agents.md) starts from `arena init`.
+- **Docs:** [ai-agents.md](docs/ai-agents.md) starts from `arena init`, says which role an agent needs to create a game, how a member
+  confirms its call, and where to see a match that is over. [errors.md](docs/errors.md) says what to do with a confirmation in each state.
 
 ## v0.17.2 (not released)
 

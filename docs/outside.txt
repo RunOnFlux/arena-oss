@@ -35,6 +35,7 @@ argument at_renewal
 argument confirmation_id
 argument current_build
 argument dry_run
+argument ended
 argument game_id
 argument scenario
 argument upload_id

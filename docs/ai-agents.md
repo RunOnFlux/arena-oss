@@ -21,8 +21,9 @@ no Docker needed. A step that fails gives a code: look it up in [errors.md](erro
 
 ## 1. Connect
 
-**A person does this once.** In the console, **Developers › AI agents**, they connect an agent with the role *developer*. The
-token, `ak_…`, is shown once. They also give you the API's address, `<api>`, such as `https://<domain>`.
+**A person does this once.** In the console, **Developers › AI agents**, they connect an agent with the role *developer*. A
+*developer* cannot create a game, so for a new one they also create it there and give you its ID, `prj_…`; an agent with the role *admin*
+creates it itself. The token, `ak_…`, is shown once. They also give you the API's address, `<api>`, such as `https://<domain>`.
 
 Put the token in an environment variable, where both the MCP client and the CLI find it.
 
@@ -209,7 +210,8 @@ expected. Any `fail`, and exit code 1, is yours to fix: [what each item wants](e
 
 ## 4. Send it
 
-First the game, once. With MCP (*not run*):
+First the game, once, unless a person made it in the console. With MCP and the role *admin* (*run on FluxArena's simulated
+platform*; with *developer* the answer is `permission_denied`):
 
 1. `create_game` with `{"name": "<name>", "kind": "web_multiplayer", "dry_run": true}`, then without `dry_run`. Keep the
    `prj_…` ID: it is the `game_id` of every other tool, and the CLI's `--project`.
@@ -271,7 +273,8 @@ Look at the longest match before you go on: a build without `--max-match` takes 
 *The bots were run against `arena dev`, with the same variables, not against FluxArena.*
 
 First without players: `start_test_match` puts bots' tickets in staging's queue. No bot connects, but `list_matches` with
-`env: staging` must show the match on a server. The first one may wait a little for it.
+`env: staging` must show the match on a server. The first one may wait a little for it. It lists the matches played now; `ended: true`
+lists those that are over.
 
 Then with players. `create_client_key` with `{"env": "staging", "name": "test"}` answers a key, `ck_…`. It is public: it
 ships inside your game. The game's own bot signs in as a guest and queues with it. Two of them make a match.
@@ -303,16 +306,17 @@ created as `web_multiplayer` has **Web game hosting** on; another one needs `ena
 arena deploy --web web --project <prj_...> --client-key <ck_...> --queue default
 ```
 
-`list_matches` shows the match ended, and `get_logs` what your server printed. [Your browser game](deploy.md#your-browser-game) has the rest
+`list_matches` with `env: staging` and `ended: true` shows the match, and `get_logs` what your server printed. [Your browser game](deploy.md#your-browser-game) has the rest
 about pages.
 
 ## 7. Go live
 
-*Not run.* The same as steps 5 and 6 with `env: production`: a region on, `release` of the **same** build, and a client key for
+*Run on FluxArena's simulated platform.* The same as steps 5 and 6 with `env: production`: a region on, `release` of the **same** build, and a client key for
 production in your game. The build passed its check already, so it is not checked again.
 
-- `confirmation_required` means that a member must confirm it. Give the user the ID, `cnf_…`. Once they confirmed, make the
-  same call with `confirmation_id`.
+- `confirmation_required` means that a member must confirm it. Give the user the ID, `cnf_…`: they confirm it in the console,
+  **Developers › AI agents**. `get_confirmation` with `wait_seconds` waits for them. Once they confirmed, make the same call with
+  `confirmation_id`. It works once: when an answer is lost, look at `list_releases` before you ask again.
 - To go back: `rollback`, with `dry_run` first.
 
 A new version is steps 3, 4, 5 and 7 again. Test it in staging first: a new build that keeps the server's size and ports changes

@@ -82,7 +82,7 @@ as `bad_bundle` from a server. The fix is always to build again with `arena buil
 | `agent_not_allowed` | An agent asked for a server key, or an agent limited to some games for a new game | A member does it in the console |
 | `module_not_enabled` | The game has the feature off, such as hosting or matchmaking | `enable_module`, or the console |
 | `confirmation_required` | The studio wants a member to confirm this call | Tell the user the confirmation's ID. Once they confirmed, make the same call with `confirmation_id` |
-| `confirmation_invalid` | The confirmation is pending, declined, expired or used, or the arguments changed | `get_confirmation` says which. Make the call again without it to ask for a new one |
+| `confirmation_invalid` | The confirmation is pending, declined, expired or used, or the arguments changed | `get_confirmation` says which. Pending: wait for the member. Used: the call was made, so look at what it did. Declined, expired or other arguments: make the call without `confirmation_id` to ask for a new one |
 | `two_step_required` | A member's own session needs a fresh two-step code | The member enters one |
 | `two_step_setup_required` | The studio asks for a two-step code and this member has none | They set one up under **Your account › Security**. Declining needs none |
 | `provider_off` | The game does not sign players in this way | Use another sign-in, or have a member switch it on |
