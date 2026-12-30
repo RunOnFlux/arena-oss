@@ -20,6 +20,7 @@ tool kick_player
 tool list_alerts
 tool list_games
 tool list_matches
+tool list_releases
 tool list_servers
 tool publish_live_config
 tool queue_format
