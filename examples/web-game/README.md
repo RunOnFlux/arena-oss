@@ -30,6 +30,7 @@ uses the Web SDK, and the test client the Go SDK. Read it as a reference for you
 | Tell the players of a late joiner or a rejoin (contract 1.2), and give a rejoining player their dot back | `GET /v1/match/seats` | `SeatGiven`, `join` |
 | Remove a kicked player: tell them, hang up, take their dot (contract 1.6) | `GET /v1/match/seats` | `PlayerKicked` |
 | End the match when everyone left, or by `maxDurationS` after `allocatedAt` | `POST /v1/match/ended` | `leave`; `framework/slot` for the longest time; the room's `Ended` |
+| End the match when it is ended from outside (contract 1.7) | `GET /v1/match/seats`, `POST /v1/match/ended` | `framework/slot`; the room's `Ended` |
 | Take the next match in memory (`reset`), or exit with code 0 (`exit`, `restart`) | the reply to `match/ended` | `framework/slot` |
 
 ## Ports

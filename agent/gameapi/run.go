@@ -50,6 +50,7 @@ func (s *Slot) tick(ctx context.Context) {
 		return
 	}
 	s.watchdog(now)
+	s.pursue(now)
 	s.empties(now)
 	s.undropped(now)
 }

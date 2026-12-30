@@ -120,6 +120,7 @@ type Agent struct {
 	seats   map[string][]agentapi.SeatNotice
 	seated  chan struct{}
 	kicked  map[string]map[string]bool // the players kicked from each held match (contract 1.6)
+	ends    map[string]ending          // the ends asked for (contract 1.7)
 	drain   bool
 	restart bool
 	events  []time.Time
@@ -161,7 +162,7 @@ func New(cfg Config) (*Agent, error) {
 		cfg.Secret = hex.EncodeToString(b)
 	}
 	a := &Agent{cfg: cfg, changed: make(chan struct{}), offered: make(chan struct{}), held: map[string]bool{},
-		seats: map[string][]agentapi.SeatNotice{}, seated: make(chan struct{}), kicked: map[string]map[string]bool{}}
+		seats: map[string][]agentapi.SeatNotice{}, seated: make(chan struct{}), kicked: map[string]map[string]bool{}, ends: map[string]ending{}}
 	if cfg.DataDir != "" {
 		if err := os.MkdirAll(a.arena(), 0o755); err != nil {
 			return nil, err
@@ -351,6 +352,44 @@ func (a *Agent) Kick(matchID, playerID, reason string) error {
 	a.seats[matchID] = append(a.seats[matchID], n)
 	a.wakeSeats()
 	return nil
+}
+
+// EndMatch asks the game to end the held match matchID (contract 1.7), as the agent does when the match is ended from outside:
+// the game reads it through GET /v1/match/seats, after the seats given so far. Asking again changes nothing. A game whose hello
+// did not declare match.end is given it too: whoever tests such a game does not call this.
+func (a *Agent) EndMatch(matchID string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.held[matchID] {
+		return fmt.Errorf("mockagent: match %s is not held", matchID)
+	}
+	if _, asked := a.ends[matchID]; asked {
+		return nil
+	}
+	a.ends[matchID] = ending{len(a.seats[matchID]), agentapi.EndNotice{Reason: "ended_by_request", At: time.Now().UTC()}}
+	a.wakeSeats()
+	return nil
+}
+
+// ending is a held match's end asked for, after so many of its seats.
+type ending struct {
+	after  int
+	notice agentapi.EndNotice
+}
+
+// notices are the match's seats from the after-th notice on, the end asked for when it is among them, and how many notices
+// there are. a.mu is held.
+func (a *Agent) notices(matchID string, after int) (seats []agentapi.SeatNotice, end *agentapi.EndNotice, next int) {
+	next = len(a.seats[matchID])
+	if e, asked := a.ends[matchID]; asked {
+		next++
+		if after <= e.after {
+			end = &e.notice
+		} else {
+			after--
+		}
+	}
+	return append([]agentapi.SeatNotice{}, a.seats[matchID][min(after, len(a.seats[matchID])):]...), end, next
 }
 
 // Drop ends the held match matchID as the agent does when nobody was in it for long: its seats answer 404 from now on.
@@ -598,7 +637,7 @@ func (s *server) SetMatchComms(_ context.Context, req agentapi.SetMatchCommsRequ
 	return agentapi.SetMatchComms204Response{}, nil
 }
 
-// GetSeats answers the seats given in a held match from the after-th on, waiting up to ?wait= (contract 1.2).
+// GetSeats answers the seats given in a held match from the after-th on, and its end asked for (contract 1.7), waiting up to ?wait= (contract 1.2).
 func (s *server) GetSeats(ctx context.Context, req agentapi.GetSeatsRequestObject) (agentapi.GetSeatsResponseObject, error) {
 	p := req.Params
 	after := 0
@@ -616,8 +655,8 @@ func (s *server) GetSeats(ctx context.Context, req agentapi.GetSeatsRequestObjec
 			s.a.mu.Unlock()
 			return agentapi.GetSeats404JSONResponse(errorBody("no_match", "the slot does not hold match "+p.MatchId)), nil
 		}
-		if seats := s.a.seats[p.MatchId]; len(seats) > after {
-			out := agentapi.GetSeats200JSONResponse{MatchId: p.MatchId, Seats: slices.Clone(seats[after:]), Next: len(seats)}
+		if seats, end, next := s.a.notices(p.MatchId, after); next > after {
+			out := agentapi.GetSeats200JSONResponse{MatchId: p.MatchId, Seats: seats, End: end, Next: next}
 			s.a.mu.Unlock()
 			s.a.note(func(o *Observations) {
 				o.SeatReads = append(o.SeatReads, Timed[SeatRead]{time.Now(), SeatRead{p.MatchId, after, out.Seats}})

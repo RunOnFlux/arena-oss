@@ -18,6 +18,7 @@ import (
 	"github.com/runonflux/arena-oss/agent/natsapi"
 	"github.com/runonflux/arena-oss/contract/agentapi"
 	"github.com/runonflux/arena-oss/contract/controlapi"
+	"github.com/runonflux/arena-oss/contract/testkit"
 )
 
 // Kicks (arena plan P2.6 D8, T17). A kicked player's seat in one match is taken back for the rest of it: the agent refuses
@@ -58,24 +59,34 @@ type kick struct {
 	heard chan struct{}
 }
 
-// hearing is how the game's process can be told of a kick, as its hello said.
+// hearing is how the game's process can be told of a kick, and of a match's end (endmatch.go), as its hello said.
 type hearing struct {
 	// Seats: it reads kicks among a match's seats.
 	Seats bool `json:"seats,omitempty"`
 	// ControlPort is its control API's port when that takes kicks, else 0.
 	ControlPort int `json:"controlPort,omitempty"`
+	// End: it reads the end of a match there too. RoomsPort is its control API's port when that ends rooms, else 0.
+	End       bool `json:"end,omitempty"`
+	RoomsPort int  `json:"roomsPort,omitempty"`
 }
 
-// hearingOf reads how a game hears of kicks from its hello.
+// kicks and ends report whether there is any way to tell the game of a kick, and to have it end one match.
+func (h hearing) kicks() bool { return h.Seats || h.ControlPort > 0 }
+func (h hearing) ends() bool  { return h.End || h.RoomsPort > 0 }
+
+// hearingOf reads how a game hears of kicks and ends from its hello.
 func hearingOf(h agentapi.Hello, accepted []string) hearing {
 	_, rest, _ := strings.Cut(h.Contract, ".")
 	minor, _, _ := strings.Cut(rest, ".")
 	n, err := strconv.Atoi(minor)
-	out := hearing{Seats: err == nil && n >= kicksSince}
-	if slices.Contains(accepted, "kick") && slices.Contains(accepted, "rooms") {
-		out.ControlPort = defaultControlPort
+	out := hearing{Seats: err == nil && n >= kicksSince, End: slices.Contains(accepted, testkit.MatchEnd)}
+	if slices.Contains(accepted, "rooms") {
+		out.RoomsPort = defaultControlPort
 		if h.ControlPort != nil && *h.ControlPort > 0 {
-			out.ControlPort = *h.ControlPort
+			out.RoomsPort = *h.ControlPort
+		}
+		if slices.Contains(accepted, "kick") {
+			out.ControlPort = out.RoomsPort
 		}
 	}
 	return out
@@ -87,7 +98,7 @@ func (s *Slot) ways() hearing {
 	case !s.helloed || s.level < 1:
 		return hearing{}
 	case s.level < 2: //nolint:mnd // the control API's level
-		return hearing{Seats: s.hears.Seats}
+		return hearing{Seats: s.hears.Seats, End: s.hears.End}
 	}
 	return s.hears
 }
@@ -97,7 +108,7 @@ func (s *Slot) kicks() natsapi.Game_Kicks {
 	switch {
 	case !s.helloed && !s.level0:
 		return natsapi.Game_KICKS_UNSPECIFIED
-	case s.ways() == hearing{}:
+	case !s.ways().kicks():
 		return natsapi.Game_KICKS_NOT_TOLD
 	}
 	return natsapi.Game_KICKS_TOLD
@@ -179,7 +190,7 @@ func (s *Slot) TellKick(ctx context.Context, matchID, playerID, reason string) (
 	switch {
 	case told:
 		return true, ""
-	case ways == hearing{}:
+	case !ways.kicks():
 		return false, CannotTell
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.KickWithin)
@@ -220,23 +231,32 @@ var controlClient = &http.Client{
 
 // controlKick has the game's control API kick the player from the match's room.
 func (s *Slot) controlKick(ctx context.Context, port int, secret, matchID, playerID, reason string) error {
-	if secret == "" || s.cfg.GameHost == "" {
-		return errors.New("the slot's secret or the game's address is not known yet")
-	}
-	base := "http://" + net.JoinHostPort(s.cfg.GameHost, strconv.Itoa(port)) + "/v1/rooms"
-	var rooms []controlapi.Room
-	if err := callControl(ctx, http.MethodGet, base, secret, nil, http.StatusOK, &rooms); err != nil {
+	room, err := s.controlRoom(ctx, port, secret, matchID)
+	if err != nil {
 		return err
-	}
-	i := slices.IndexFunc(rooms, func(r controlapi.Room) bool { return r.MatchId != nil && *r.MatchId == matchID })
-	if i < 0 {
-		return errors.New("no room of the game is this match's")
 	}
 	body := controlapi.Kick{PlayerId: playerID}
 	if reason != "" {
 		body.Reason = &reason
 	}
-	return callControl(ctx, http.MethodPost, base+"/"+url.PathEscape(rooms[i].RoomId)+"/kick", secret, body, http.StatusNoContent, nil)
+	return callControl(ctx, http.MethodPost, room+"/kick", secret, body, http.StatusNoContent, nil)
+}
+
+// controlRoom is the address of the match's room in the game's control API.
+func (s *Slot) controlRoom(ctx context.Context, port int, secret, matchID string) (string, error) {
+	if secret == "" || s.cfg.GameHost == "" {
+		return "", errors.New("the slot's secret or the game's address is not known yet")
+	}
+	base := "http://" + net.JoinHostPort(s.cfg.GameHost, strconv.Itoa(port)) + "/v1/rooms"
+	var rooms []controlapi.Room
+	if err := callControl(ctx, http.MethodGet, base, secret, nil, http.StatusOK, &rooms); err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(rooms, func(r controlapi.Room) bool { return r.MatchId != nil && *r.MatchId == matchID })
+	if i < 0 {
+		return "", errors.New("no room of the game is this match's")
+	}
+	return base + "/" + url.PathEscape(rooms[i].RoomId), nil
 }
 
 // callControl makes one control API call and reads its answer into out.

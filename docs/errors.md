@@ -213,7 +213,7 @@ The codes above, and these for what is in the ZIP. `message` names the file.
 | `spend_cap_reached` | The game has spent as much as its daily or monthly cap allows, so no new match starts. Running matches play on | Wait until the day or month (UTC) is over, or have a member who manages billing raise the cap in Billing › Usage |
 | `match_ended` | The match is over | Queue again |
 | `match_full` | No free seat | Queue for another match |
-| `match_not_alone` | Its server plays other matches, so it can't be ended from outside | End it from the game |
+| `match_not_alone` | The game can't end one match, and its server has others that ending it would stop too | End it from the game, wait until it is the server's only match, or [let your game end one match](game-server.md#matches-ended-from-outside): with our Go framework, build again with its newest version |
 | `already_seated` | The player has a seat in that match | Use the seat they have |
 | `not_seated` | The player has no seat to come back to, or none to be kicked from | Queue as a new player. For a kick: read the match's players again |
 | `kicked` | The player was kicked from that match, and does not come back to it | Tell the player. They may queue for another match |
@@ -400,7 +400,7 @@ The Web SDK's `ConnectError` and the [Unity SDK](unity.md)'s `ConnectException` 
 | `ended_file` | A level 0 game ended it with its file |
 | `exited` | A level 0 game on a runtime exited, which is how it ends its match. If its match was not over, its log says why it stopped |
 | `empty` | Nobody was in it for 5 minutes, by the players your heartbeats count or the seats you checked and did not report as left. If somebody was, count them ([guide](game-server.md#the-arena-contract)) |
-| `ended_by_request` | It was ended from outside, with `end_match` |
+| `ended_by_request` | It was ended from outside: in the console, with `end_match`, or by your backend. The game's results so far are kept if it [ended the match itself](game-server.md#matches-ended-from-outside) |
 | `lost` | The server was lost during the match |
 
 ## The agent's API, for a server without our framework

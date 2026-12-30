@@ -52,6 +52,9 @@ const (
 // not list it (contract 1.1).
 const AgentRestarted = "agent_restarted"
 
+// GameRestarted is the reason the matches of a game's process end with when its next one says hello.
+const GameRestarted = "game_restarted"
+
 // savedState is stateFile.
 type savedState struct {
 	Format int    `json:"format"`
@@ -65,7 +68,7 @@ type savedState struct {
 	SlotConfig []byte       `json:"slotConfig,omitempty"`
 	Game       savedGame    `json:"game"`
 	Matches    []savedMatch `json:"matches"`
-	// Dropping are the matches that ended as empty and that the game still listed (empty.go): they keep their ports. An older
+	// Dropping are the matches the agent ended and that the game still listed (empty.go, endmatch.go): they keep their ports. An older
 	// reader ignores them.
 	Dropping []savedMatch `json:"dropping,omitempty"`
 }
@@ -84,7 +87,7 @@ type savedGame struct {
 	// Matches is the most matches the game said it runs at once (contract 1.3), 0 when it did not; an older reader
 	// ignores it. The build's own number is in SlotConfig.
 	Matches int `json:"matches,omitempty"`
-	// Hears is how the game hears of kicks (kick.go); an older reader ignores it, and one from an older agent says it does not.
+	// Hears is how the game hears of kicks and ends (kick.go); an older reader ignores it, and one from an older agent says it does not.
 	Hears hearing `json:"hears,omitzero"`
 	// Counted, Checked, HelloedAt and AwaitFrom are the Slot's fields of these names (empty.go, exit.go); an older reader
 	// ignores them.
@@ -111,6 +114,8 @@ type savedMatch struct {
 	// Kicked are the players kicked from it, and whether its game was told; an older reader ignores them.
 	Kicked      map[string]bool `json:"kicked,omitempty"`
 	ConfirmedAt time.Time       `json:"confirmedAt,omitzero"`
+	// Ending is the request to end it; an older reader ignores it, and its game then plays on.
+	Ending *savedEnding `json:"ending,omitempty"`
 }
 
 // saver orders the writes of stateFile: each save takes a generation under s.mu, and a write older than the last
@@ -178,10 +183,10 @@ func (s *Slot) snapshot() savedState {
 			}
 		}
 		st.Matches = append(st.Matches, savedMatch{Kicked: kicked, Context: m.ctx, Confirmed: m.confirmed, Taken: m.taken, Players: m.players,
-			Seats: slices.Clone(m.seats), Comms: m.comms, Joined: slices.Sorted(maps.Keys(m.joined)), ConfirmedAt: m.confirmedAt})
+			Seats: slices.Clone(m.seats), Comms: m.comms, Joined: slices.Sorted(maps.Keys(m.joined)), ConfirmedAt: m.confirmedAt, Ending: m.ending.save()})
 	}
 	for _, m := range s.dropping {
-		st.Dropping = append(st.Dropping, savedMatch{Context: m.ctx, Confirmed: true, Taken: true})
+		st.Dropping = append(st.Dropping, savedMatch{Context: m.ctx, Confirmed: true, Taken: true, Ending: m.ending.save()})
 	}
 	slices.SortFunc(st.Matches, func(a, b savedMatch) int { return cmp.Compare(a.Context.Seq, b.Context.Seq) })
 	return st
@@ -278,7 +283,7 @@ func (s *Slot) restore() {
 		}
 		id := sm.Context.MatchId
 		m := &match{ctx: sm.Context, confirmed: sm.Confirmed, taken: sm.Taken, players: sm.Players, restored: verify,
-			seats: sm.Seats, comms: sm.Comms, confirmedAt: sm.ConfirmedAt}
+			seats: sm.Seats, comms: sm.Comms, confirmedAt: sm.ConfirmedAt, ending: sm.Ending.from(s.restoredAt)}
 		if m.confirmed && m.confirmedAt.IsZero() {
 			m.confirmedAt = s.restoredAt
 		}
@@ -306,7 +311,7 @@ func (s *Slot) restore() {
 	}
 	for _, sm := range st.Dropping {
 		if s.restorable(sm.Context) == nil {
-			s.dropping[sm.Context.MatchId] = &match{ctx: sm.Context, emptySince: s.restoredAt}
+			s.dropping[sm.Context.MatchId] = &match{ctx: sm.Context, emptySince: s.restoredAt, ending: sm.Ending.from(s.restoredAt)}
 		}
 	}
 	s.adopting = verify && len(s.matches) > 0

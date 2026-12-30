@@ -15,6 +15,14 @@ namespace FluxArena.Contract.Agent.Models
     {
         /// <summary>Stores additional data not described in the OpenAPI description found when deserializing. Can be used for serialization as well.</summary>
         public IDictionary<string, object> AdditionalData { get; set; }
+        /// <summary>The match is to end now (1.7), for a game that declares `match.end`. Absent otherwise.</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public global::FluxArena.Contract.Agent.Models.EndNotice? End { get; set; }
+#nullable restore
+#else
+        public global::FluxArena.Contract.Agent.Models.EndNotice End { get; set; }
+#endif
         /// <summary>The matchId property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -23,7 +31,7 @@ namespace FluxArena.Contract.Agent.Models
 #else
         public string MatchId { get; set; }
 #endif
-        /// <summary>The `after` of the next call; the number of the match&apos;s seat notices so far.</summary>
+        /// <summary>The `after` of the next call; the number of the match&apos;s notices so far, `end` included.</summary>
         public int? Next { get; set; }
         /// <summary>The seat notices from `after` on, oldest first.</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
@@ -58,6 +66,7 @@ namespace FluxArena.Contract.Agent.Models
         {
             return new Dictionary<string, Action<IParseNode>>
             {
+                { "end", n => { End = n.GetObjectValue<global::FluxArena.Contract.Agent.Models.EndNotice>(global::FluxArena.Contract.Agent.Models.EndNotice.CreateFromDiscriminatorValue); } },
                 { "matchId", n => { MatchId = n.GetStringValue(); } },
                 { "next", n => { Next = n.GetIntValue(); } },
                 { "seats", n => { Seats = n.GetCollectionOfObjectValues<global::FluxArena.Contract.Agent.Models.SeatNotice>(global::FluxArena.Contract.Agent.Models.SeatNotice.CreateFromDiscriminatorValue)?.AsList(); } },
@@ -70,6 +79,7 @@ namespace FluxArena.Contract.Agent.Models
         public virtual void Serialize(ISerializationWriter writer)
         {
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
+            writer.WriteObjectValue<global::FluxArena.Contract.Agent.Models.EndNotice>("end", End);
             writer.WriteStringValue("matchId", MatchId);
             writer.WriteIntValue("next", Next);
             writer.WriteCollectionOfObjectValues<global::FluxArena.Contract.Agent.Models.SeatNotice>("seats", Seats);

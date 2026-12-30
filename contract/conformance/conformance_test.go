@@ -232,8 +232,9 @@ var misbehaviours = map[string]struct {
 	"IgnoreKicks":              {1, "IgnoreKicks", "", nil, []int{13}},
 }
 
-// notInThisSuite are the misbehaviours of items 6 and 7, and NoHello, which is a level 0 game, not a failure.
-var notInThisSuite = []string{"IgnoreDrain", "BadSnapshot", "NoHello"}
+// notInThisSuite are the misbehaviours of items 6 and 7, those of a match's end from outside, which no item checks, and
+// NoHello, which is a level 0 game, not a failure.
+var notInThisSuite = []string{"IgnoreDrain", "BadSnapshot", "NoHello", "NoMatchEnd", "IgnoreMatchEnd"}
 
 func TestMisbehaviourFailsItsCheck(t *testing.T) {
 	for f := range reflect.TypeFor[mockgame.Misbehaviour]().Fields() {

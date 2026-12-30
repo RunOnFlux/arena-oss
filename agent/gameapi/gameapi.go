@@ -56,6 +56,8 @@ type Config struct {
 	ProbeEvery, ProbeTimeout time.Duration
 	// KickWithin is how long the game has to hear of a kicked player (default 2 s).
 	KickWithin time.Duration
+	// EndWithin is how long the game has to end a match it was asked to end (default 30 s; endmatch.go).
+	EndWithin time.Duration
 	// EventsPerSecond caps POST /v1/events (default 100).
 	EventsPerSecond int
 	// LogDir and DumpDir are GAME_LOG_DIR and GAME_DUMP_DIR, relative to the volume (default logs and crash).
@@ -102,6 +104,7 @@ func (c *Config) defaults() {
 	def(&c.DumpScan, 10*time.Second)
 	def(&c.ExpiryMargin, 15*time.Minute)
 	def(&c.KickWithin, defaultKickWithin)
+	def(&c.EndWithin, 30*time.Second)
 	num := func(n *int, v int) {
 		if *n == 0 {
 			*n = v
@@ -175,6 +178,8 @@ type match struct {
 	joined map[string]bool
 	// kicked are the players kicked from it, who do not come back to it (kick.go).
 	kicked map[string]*kick
+	// ending is the request to end it, nil for none (endmatch.go).
+	ending *ending
 	// confirmedAt is when the game confirmed it, and emptySince since when nobody is in it, zero while somebody is (empty.go).
 	confirmedAt, emptySince time.Time
 }
@@ -199,14 +204,14 @@ type Slot struct {
 	level    int                 // the level accepted at the last hello
 	// gameMatches is the most matches the game said it runs at once in its last hello (contract 1.3); 0 when it did not.
 	gameMatches int
-	hears       hearing // how the last hello's game hears of kicks (kick.go)
+	hears       hearing // how the last hello's game hears of kicks and ends (kick.go)
 	secret      string  // the slot secret in .arena/, which the control API is called with; empty until it was written
 	level0      bool    // no hello came in time: the game runs at level 0
 	gameReady   bool    // the game can take a match: ready at level 1+, its ports or ready file at level 0
 	awaitExit   bool    // level 0: a match ended; the game exits before it is ready again
 	matches     map[string]*match
 	// counted and checked: in this tenancy the game has counted a player in a match, and had a seat checked. dropping are the
-	// matches that ended as empty and that its heartbeat still lists (empty.go).
+	// matches the agent ended, as empty or on request, that its heartbeat still lists (empty.go, endmatch.go).
 	counted, checked bool
 	dropping         map[string]*match
 	// helloedAt is when the last process said hello, and awaitFrom since when a level 0 game's exit is waited for.
@@ -339,7 +344,7 @@ func (s *Slot) allocate(m *natsapi.Match) (agentapi.MatchContext, string, error)
 		return ctx, Draining, nil
 	case s.termGuard(ctx.MaxDurationS) != "":
 		return ctx, s.termGuard(ctx.MaxDurationS), nil
-	case s.restart || !s.gameReady || s.codeHold || (s.level0 && len(s.matches) > 0): // a level 0 game reads one match.json
+	case s.restart || !s.gameReady || s.codeHold || s.goesOn() || (s.level0 && len(s.matches) > 0): // a level 0 game reads one match.json
 		return ctx, NotReady, nil
 	case s.matches[ctx.MatchId] != nil:
 		return ctx, Duplicate, nil
@@ -369,7 +374,7 @@ func (s *Slot) allocate(m *natsapi.Match) (agentapi.MatchContext, string, error)
 
 // The reasons AddSeats refuses (agent.v1.AddSeatsReply).
 const (
-	// NoMatch: the slot does not hold the match.
+	// NoMatch: the slot does not hold the match, or was asked to end it.
 	NoMatch = "no_match"
 )
 
@@ -392,7 +397,7 @@ func (s *Slot) AddSeats(matchID string, players []*natsapi.Player, rejoin bool) 
 	}
 	s.mu.Lock()
 	m := s.matches[matchID]
-	if m == nil {
+	if m == nil || m.ending != nil { // nobody comes to a match that ends
 		s.mu.Unlock()
 		return NoMatch
 	}
@@ -490,10 +495,22 @@ func (s *Slot) SetDrain(on bool) error {
 // no match (level0Tick), and gets no file: its next process would read it too, before the agent knows of the exit.
 func (s *Slot) RequestRestart(now bool) error {
 	s.mu.Lock()
+	s.toRestart()
+	s.mu.Unlock()
+	return s.tellRestart(now)
+}
+
+// toRestart has the slot take no match until its game has started again. s.mu is held.
+func (s *Slot) toRestart() {
 	s.restart = true
 	if !s.awaitExit {
 		s.awaitFrom = s.cfg.Now() // an exit from here on is this restart
 	}
+}
+
+// tellRestart tells the game of toRestart.
+func (s *Slot) tellRestart(now bool) error {
+	s.mu.Lock()
 	launcher := s.level0 && s.tenancy
 	s.mu.Unlock()
 	defer s.changed()
@@ -545,9 +562,13 @@ func (s *Slot) unconfirmed(matchID string) {
 // end ends matchID and reports it.
 func (s *Slot) end(matchID, reason string, durationS int, results json.RawMessage, next string) {
 	s.mu.Lock()
-	if s.matches[matchID] == nil {
+	m := s.matches[matchID]
+	if m == nil {
 		s.mu.Unlock()
 		return
+	}
+	if m.ending != nil && slices.Contains([]string{GameRestarted, AgentRestarted, Exited, Empty}, reason) { // not its game's word
+		reason = EndedByRequest
 	}
 	s.forget(matchID)
 	s.mu.Unlock()
@@ -589,7 +610,7 @@ func (s *Slot) next() agentapi.MatchEndedReplyNext {
 func (s *Slot) State() *natsapi.Game {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	g := &natsapi.Game{Level: int32(s.level), Draining: s.drain, Kicks: s.kicks()}
+	g := &natsapi.Game{Level: int32(s.level), Draining: s.drain, Kicks: s.kicks(), Ends: s.ends()}
 	if s.applied { // a config saved before a restart is not announced as the one in force
 		g.ConfigVersion = s.sc.GetVersion()
 		g.PortsPerMatch = uint32(s.portsPerMatch()) //nolint:gosec // 1 to 5
@@ -606,7 +627,7 @@ func (s *Slot) State() *natsapi.Game {
 	if s.helloed || s.level0 {
 		g.MaxMatches = uint32(s.limit()) //nolint:gosec // at most the slot's ports
 	}
-	g.Ready = s.applied && s.gameReady && !s.drain && !s.restart && free && s.termGuard(0) == "" && !s.testing && !s.codeHold
+	g.Ready = s.applied && s.gameReady && !s.drain && !s.restart && free && s.termGuard(0) == "" && !s.testing && !s.codeHold && !s.goesOn()
 	return g
 }
 

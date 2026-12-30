@@ -46,7 +46,7 @@
     },
     "Capability": {
       "type": "string",
-      "description": "A named capability. Known in 1.0: `drain`, `rooms`, `kick`, `broadcast`, `pause`, `config.reload`,\n`loglevel`, `metrics`, `commands`, `capacity`, `multiroom`, `snapshot`, `restore`, `replay`, `spectate`,\n`profile`, `tls.reload`, `restart`. Unknown names are ignored, so newer games run against older agents.\n",
+      "description": "A named capability. Known in 1.0: `drain`, `rooms`, `kick`, `broadcast`, `pause`, `config.reload`,\n`loglevel`, `metrics`, `commands`, `capacity`, `multiroom`, `snapshot`, `restore`, `replay`, `spectate`,\n`profile`, `tls.reload`, `restart`. Since 1.7: `match.end`, which a game of level 1 may declare too. Unknown names\nare ignored, so newer games run against older agents.\n",
       "minLength": 1
     }
   }

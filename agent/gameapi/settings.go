@@ -12,6 +12,7 @@ import (
 // fleet sends in the slot config (arena plan P1.2 D5, D27). Apply replaces them; s.mu guards them.
 type tunables struct {
 	heartbeat, watchdog, confirm       time.Duration
+	endWithin                          time.Duration
 	logFlush, dumpScan, expiryMargin   time.Duration
 	events, logPerMinute, logLineBytes int
 	logMaxFiles                        int
@@ -19,7 +20,7 @@ type tunables struct {
 }
 
 func (c *Config) tunables() tunables {
-	return tunables{heartbeat: c.HeartbeatEvery, watchdog: c.Watchdog, confirm: c.ConfirmWithin, logFlush: c.LogFlush,
+	return tunables{heartbeat: c.HeartbeatEvery, watchdog: c.Watchdog, confirm: c.ConfirmWithin, endWithin: c.EndWithin, logFlush: c.LogFlush,
 		dumpScan: c.DumpScan, expiryMargin: c.ExpiryMargin, events: c.EventsPerSecond, logPerMinute: c.LogBytesPerMinute,
 		logLineBytes: c.LogLineBytes, logMaxFiles: c.LogMaxFiles, dumpHashMax: c.DumpHashMax}
 }
@@ -33,6 +34,7 @@ func (t tunables) with(st *natsapi.AgentSettings) tunables {
 	Duration(&t.heartbeat, st.GetHeartbeat())
 	Duration(&t.watchdog, st.GetWatchdog())
 	Duration(&t.confirm, st.GetConfirm())
+	Duration(&t.endWithin, st.GetEndWithin())
 	Duration(&t.logFlush, st.GetLogFlush())
 	Duration(&t.dumpScan, st.GetDumpScan())
 	Duration(&t.expiryMargin, st.GetExpiryMargin())

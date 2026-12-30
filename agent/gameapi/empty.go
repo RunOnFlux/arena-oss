@@ -79,8 +79,13 @@ func (s *Slot) undropped(now time.Time) {
 			ids = append(ids, id)
 		}
 	}
-	ask := len(ids) > 0 && len(s.matches) == 0 && !s.restart
+	alone := len(ids) > 0 && len(s.matches) == 0
+	ask, stop := alone && !s.restart, alone && s.tenancy && s.goesOn()
+	from := s.awaitFrom
 	s.mu.Unlock()
+	if stop && !ask { // it was asked, and somebody may still play: its launcher ends it
+		s.cfg.Restart(from)
+	}
 	if !ask {
 		return
 	}

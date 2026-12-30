@@ -29,11 +29,13 @@ import (
 	"github.com/runonflux/arena-oss/framework/transport"
 )
 
-// The contract the hello declares. A game that does not remove kicked players says the version before kicks, so that the
-// platform knows and says so, rather than that the game was told.
+// What the hello declares. A game that does not remove kicked players says the version before kicks, so that the platform
+// knows and says so, rather than that the game was told. Every game ends one match when asked to: that is a capability of its
+// own (contract 1.7), so an agent of any version reads the two apart.
 const (
-	contractVersion = "1.6"
+	contractVersion = "1.7"
 	beforeKicks     = "1.5"
+	matchEnd        = "match.end"
 )
 
 // The defaults of Options.
@@ -53,6 +55,8 @@ const (
 	Completed   = "completed"
 	MaxDuration = "max_duration"
 	Shutdown    = "server_shutdown"
+	// EndedByRequest: the studio, or the game's backend, ended this one match.
+	EndedByRequest = "ended_by_request"
 	// Empty: nobody was in the match for as long as the platform allows, and it ended the match.
 	Empty = "empty"
 )
@@ -218,7 +222,8 @@ func (m *Match) End(reason string, results map[string]any) {
 }
 
 // SetResults keeps what the game wants kept of the match so far, for an end that is not the game's own: the longest
-// time reached, or the server stopped. The results of End, if any, count instead. MatchEnded may still call it.
+// time reached, the match ended from outside, or the server stopped. The results of End, if any, count instead. MatchEnded
+// may still call it.
 func (m *Match) SetResults(results map[string]any) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -450,7 +455,8 @@ func (s *Slot) hello(ctx context.Context) (*agentapi.HelloReply, error) {
 		contract = contractVersion
 	}
 	for {
-		resp, err := s.agent.HelloWithResponse(ctx, agentapi.Hello{Contract: contract, Level: 1, Sdk: &s.o.SDK, Matches: &s.o.Matches})
+		resp, err := s.agent.HelloWithResponse(ctx, agentapi.Hello{Contract: contract, Level: 1, Sdk: &s.o.SDK, Matches: &s.o.Matches,
+			Capabilities: &[]string{matchEnd}})
 		switch {
 		case err != nil:
 			return nil, err // ctx ended: an unreachable agent is retried below this call
@@ -611,8 +617,8 @@ func (s *Slot) play(m *Match) {
 }
 
 // seats reads the seats given after the start until the match is over, and passes them on to a game that wants them, and
-// the players kicked from it. It
-// reads them for every game: FluxArena's build check expects it. An agent before contract 1.2 has none.
+// the players kicked from it, and ends the match when it is ended from outside. It reads them for every game: FluxArena's
+// build check expects it. An agent before contract 1.2 has none.
 func (s *Slot) seats(ctx context.Context, m *Match) {
 	h, _ := s.h.(SeatHandler)
 	after, wait := 0, int(s.o.PollWait.Seconds())
@@ -646,6 +652,11 @@ func (s *Slot) seats(ctx context.Context, m *Match) {
 			if h != nil {
 				h.SeatGiven(m, x.Player, x.Rejoin)
 			}
+		}
+		if e := resp.JSON200.End; e != nil {
+			def(&e.Reason, EndedByRequest)
+			m.End(e.Reason, nil)
+			return
 		}
 		after = resp.JSON200.Next
 	}

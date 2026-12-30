@@ -68,7 +68,7 @@ sample is level 1:
 | Step | Call | When | In [`framework/slot`](../framework/slot/slot.go) |
 | --- | --- | --- | --- |
 | 1. Listen | none | On start, before anything else | `Listen` ([`framework/transport`](../framework/transport)) |
-| 2. Hello | `POST /v1/hello` `{"contract":"1.6","level":1,"matches":1}` | Within 60 s of the agent's start, or the agent runs your game at level 0. Retry while the agent is not up yet: it may start after your game | `hello` |
+| 2. Hello | `POST /v1/hello` `{"contract":"1.7","level":1,"matches":1}` | Within 60 s of the agent's start, or the agent runs your game at level 0. Retry while the agent is not up yet: it may start after your game | `hello` |
 | 3. Heartbeats | `POST /v1/heartbeat` `{"matches":[{"matchId":"...","players":2}]}` (the list may be empty) | Every `heartbeatMs` of the hello reply (5 s). Three missed while you hold a match trip the watchdog: the match ends and the game is asked to restart. The reply carries `drain` (take no more matches) and `restart` (exit 0 once the match ends) | `heartbeats` |
 | 4. Ready | `POST /v1/ready` `{}` | Once you can take a match | `Run` |
 | 5. Wait for a match | `GET /v1/allocation?wait=30` | A long poll: `200` with the match context, or `204`: call again at once | `take` |
@@ -147,7 +147,7 @@ The kick lasts until the match is over: it is no ban, and they may queue for ano
 
 **Only your game can hang up on a player who is connected.** It hears of a kick in one of two ways (contract 1.6):
 
-- **Level 1:** say `"contract":"1.6"` in the hello, and long-poll `GET /v1/match/seats`. A kick is an entry with `"kicked": true`,
+- **Level 1:** say `"contract":"1.6"` or later in the hello, and long-poll `GET /v1/match/seats`. A kick is an entry with `"kicked": true`,
   the player's ID and, if one was given, a `reason`. It is no seat: remove the player, and report `players/left` with the reason
   `kicked`.
 - **Level 2:** declare `kick` and `rooms`. The agent finds the match's room in `GET /v1/rooms` by its `matchId`, and calls
@@ -155,6 +155,27 @@ The kick lasts until the match is over: it is no ban, and they may queue for ano
 
 The answer to whoever kicked says whether your game was told, and why not. A game that says neither keeps the player connected until
 they leave. In the Go framework it is [one method](framework.md#kicked-players). `arena contract test` checks it as advice (item 13).
+
+### Matches ended from outside
+
+You end one running match in the console, with the MCP tool `end_match`, or from your backend with a server key
+(`DELETE $ARENA_API/v1/allocations/m_...`). The server's other matches play on. What happens to the match depends on your game:
+
+- **It can end one match** (contract 1.7). It is asked to, ends the match with its results so far, and goes on with the others. There
+  are two ways:
+  - **Level 1:** declare the capability `match.end` in the hello, and long-poll `GET /v1/match/seats`. The answer then has
+    `"end": {"reason": "ended_by_request", "at": "..."}`. End the match now, and report `match/ended` with that `reason`.
+    `next` counts the end too, so pass it back as `after` as always.
+  - **Level 2:** declare `rooms`. The agent finds the match's room in `GET /v1/rooms` by its `matchId`, and calls
+    `POST /v1/rooms/{roomId}/end` on your control API with `{"reason": "ended_by_request"}`. Answer `202`, then end the match as above.
+- **It can't.** Its container is started again, which ends the match. While your game has other matches in it, the request is refused
+  with `match_not_alone`, and nothing happens. This is also how a level 0 game's match ends.
+
+Your game has 30 seconds, unless FluxArena has set another time. Then the agent ends the match for you, without results. If your
+heartbeats go on listing it, the game gets no new match, and is started again once it holds no other.
+
+Players get no more seats in a match that is to end. In the Go framework all this is
+[done for you](framework.md#matches-ended-from-outside).
 
 ## The volume
 

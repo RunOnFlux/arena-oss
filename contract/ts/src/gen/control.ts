@@ -85,7 +85,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** End a room's match. */
+        /**
+         * End a room's match.
+         * @description The other rooms play on. Ending a room that is ending already answers `202` too. The game reports `match/ended` as for
+         *     any other end, with this `reason`, within the time FluxArena gives it (30 s); the agent ends the match by itself then.
+         */
         post: operations["endRoom"];
         delete?: never;
         options?: never;

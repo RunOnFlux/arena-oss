@@ -53,6 +53,8 @@ type Misbehaviour struct {
 	ExitOnAgentError      bool          // gives up when a call or heartbeat does not reach the agent, as while it restarts [10, advice]
 	IgnoreSeats           bool          // never reads the seats given after a match starts (contract 1.2) [11, 13, advice]
 	IgnoreKicks           bool          // reads a kick among the seats and keeps the player (contract 1.6) [13, advice]
+	NoMatchEnd            bool          // does not declare match.end, as a game before contract 1.7: no rule broken
+	IgnoreMatchEnd        bool          // declares match.end and plays on when its match is to end (contract 1.7)
 	EndTogether           bool          // with Matches above 1: one match's end ends them all [12]
 	MixMatches            bool          // with Matches above 1: a match's end is reported under another's ID [12]
 	TakeOne               bool          // with Matches above 1: takes one match at a time all the same [12]
@@ -155,6 +157,7 @@ type room struct {
 	Paused  bool
 	done    chan struct{} // closed when the match ends
 	stop    chan struct{} // closed when another match's end ends this one (EndTogether)
+	asked   chan string   // receives the reason its seats ask it to end with (contract 1.7)
 	// kicked are the players kicked from this match, by its seats or the control API: a simulated join whose verdict
 	// comes after the kick does not bring them back.
 	kicked map[string]bool
@@ -225,6 +228,9 @@ func New(cfg Config) (*Game, error) {
 	g.caps = testkit.Capabilities(cfg.Level)
 	if cfg.Level == 1 && cfg.Misbehave.OverclaimCapabilities {
 		g.caps = []string{"snapshot", "spectate"}
+	}
+	if cfg.Level >= 1 && !cfg.Misbehave.NoMatchEnd {
+		g.caps = append(g.caps, testkit.MatchEnd)
 	}
 	return g, nil
 }
@@ -642,6 +648,12 @@ func (g *Game) readSeats(ctx context.Context, matchID string) {
 		g.mu.Lock()
 		if r := g.rooms[matchID]; r != nil {
 			r.Seats = append(r.Seats, resp.JSON200.Seats...)
+			if end := resp.JSON200.End; end != nil && !g.cfg.Misbehave.IgnoreMatchEnd {
+				select {
+				case r.asked <- end.Reason:
+				default: // asked already
+				}
+			}
 		}
 		g.mu.Unlock()
 		if g.cfg.Joins == JoinsClients {
@@ -708,7 +720,7 @@ func (g *Game) start(m agentapi.MatchContext, level0 bool) {
 		}
 		slices.Sort(players)
 	}
-	g.room = &room{ID: "room-" + m.MatchId, Match: m, Players: players, done: make(chan struct{}), stop: make(chan struct{})}
+	g.room = &room{ID: "room-" + m.MatchId, Match: m, Players: players, done: make(chan struct{}), stop: make(chan struct{}), asked: make(chan string, 1)}
 	g.rooms[m.MatchId] = g.room
 	select { // drop a stale end request from an earlier match
 	case <-g.endRoom:
@@ -734,7 +746,7 @@ func (g *Game) play(ctx context.Context, m agentapi.MatchContext, level0 bool) s
 		limit = min(limit, time.Until(m.AllocatedAt.Add(time.Duration(m.MaxDurationS)*time.Second)))
 	}
 	g.mu.Lock()
-	stop := g.rooms[m.MatchId].stop
+	stop, asked := g.rooms[m.MatchId].stop, g.rooms[m.MatchId].asked
 	g.mu.Unlock()
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
@@ -750,6 +762,8 @@ func (g *Game) play(ctx context.Context, m agentapi.MatchContext, level0 bool) s
 			return r
 		case <-stop:
 			return "completed"
+		case r := <-asked:
+			return r
 		case <-g.restartNow:
 			return "restart"
 		case <-poll.C:

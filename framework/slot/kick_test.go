@@ -76,7 +76,7 @@ func TestKicked(t *testing.T) {
 		if err := r.join("m1", "b"); err != nil {
 			t.Errorf("b joins again: %v", err)
 		}
-		if c := r.agent.Observed().Hellos[0].Body.Contract; c != "1.6" {
+		if c := r.agent.Observed().Hellos[0].Body.Contract; c != "1.7" {
 			t.Errorf("the hello says contract %s", c)
 		}
 	})

@@ -43,7 +43,7 @@ func (h *server) Hello(_ context.Context, req agentapi.HelloRequestObject) (agen
 	}
 	level := testkit.Level(hello.Level, caps)
 	accepted := []string{}
-	known := append(testkit.Capabilities(3), "multiroom") // contract level 3 is the highest
+	known := append(testkit.Capabilities(3), "multiroom", testkit.MatchEnd) // contract level 3 is the highest
 	for _, c := range caps {
 		if slices.Contains(known, c) && !slices.Contains(accepted, c) {
 			accepted = append(accepted, c)
@@ -70,7 +70,7 @@ func (h *server) Hello(_ context.Context, req agentapi.HelloRequestObject) (agen
 	heartbeat := s.tun.heartbeat
 	s.mu.Unlock()
 	for _, id := range lost {
-		s.end(id, "game_restarted", 0, nil, "")
+		s.end(id, GameRestarted, 0, nil, "")
 	}
 	_ = s.flagFile(restartFile, false, "")
 	s.cfg.Log.Info("the game said hello", "level", level, "matches", limit, "capabilities", accepted)
@@ -291,8 +291,8 @@ func (s *Slot) Comms(matchID string) *agentapi.MatchComms {
 	return nil
 }
 
-// GetSeats answers the seats given in a held match after its allocation from the after-th on, waiting up to ?wait=
-// seconds (at most MaxWait) for one (contract 1.2). 404 when the slot does not hold the match, or stops holding it
+// GetSeats answers the seats given in a held match after its allocation from the after-th on, and that it is to end (contract
+// 1.7), waiting up to ?wait= seconds (at most MaxWait) for one (contract 1.2). 404 when the slot does not hold the match, or stops holding it
 // during the wait.
 func (h *server) GetSeats(ctx context.Context, req agentapi.GetSeatsRequestObject) (agentapi.GetSeatsResponseObject, error) {
 	s, p := h.s, req.Params
@@ -313,8 +313,8 @@ func (h *server) GetSeats(ctx context.Context, req agentapi.GetSeatsRequestObjec
 			s.mu.Unlock()
 			return agentapi.GetSeats404JSONResponse(errorBody(NoMatch, "the slot does not hold match "+p.MatchId)), nil
 		}
-		if len(m.seats) > after {
-			out := agentapi.GetSeats200JSONResponse{MatchId: p.MatchId, Seats: slices.Clone(m.seats[after:]), Next: len(m.seats)}
+		if seats, end, next := m.notices(after); next > after {
+			out := agentapi.GetSeats200JSONResponse{MatchId: p.MatchId, Seats: seats, End: end, Next: next}
 			kicks := m.handed(out.Seats)
 			s.mu.Unlock()
 			if kicks {

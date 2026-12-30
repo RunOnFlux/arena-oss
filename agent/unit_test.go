@@ -300,6 +300,31 @@ func TestTwoUnits(t *testing.T) {
 		return held(a) == [2]string{"m1", ""} && a.GetUnits()[1].GetGame().GetReady()
 	})
 
+	// One match ends from outside, in whichever container plays it (arena plan P2.3 T07).
+	if rep := w.allocate("m4", 23421); !rep.GetAccepted() {
+		t.Fatalf("m4 refused: %v", rep)
+	}
+	if e := nextEvent(t, w.events); e.GetConfirmed() == nil {
+		t.Fatalf("%v, want confirmed", e)
+	}
+	for match, want := range map[string]string{"m9": "no_match", "m4": ""} {
+		b, _ := proto.Marshal(&natsapi.Control{Command: &natsapi.Control_EndMatch_{EndMatch: &natsapi.Control_EndMatch{MatchId: match}}})
+		m, err := w.nc.Request("slot.s1.control", b, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rep := &natsapi.ControlReply{}
+		if err := proto.Unmarshal(m.Data, rep); err != nil || rep.GetError() != "" || rep.GetEnd() == nil || rep.GetEnd().GetReason() != want {
+			t.Errorf("the end of %s: %v %v, want %q", match, rep, err, want)
+		}
+	}
+	if e := nextEvent(t, w.events); e.GetMatchId() != "m4" || e.GetEnded().GetReason() != "ended_by_request" {
+		t.Fatalf("%v, want m4 ended on request", e)
+	}
+	w.until("the first container's match alone again", func(a *natsapi.Announce) bool {
+		return held(a) == [2]string{"m1", ""} && a.GetUnits()[1].GetGame().GetReady()
+	})
+
 	b, _ := proto.Marshal(&natsapi.Control{Command: &natsapi.Control_Drain{Drain: true}})
 	if _, err := w.nc.Request("slot.s1.control", b, 5*time.Second); err != nil {
 		t.Fatal(err)

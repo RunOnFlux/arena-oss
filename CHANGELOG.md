@@ -5,8 +5,20 @@ Earlier versions are described by their tags' commits.
 
 ## v0.17.2 (not released)
 
-Images: none new.
+End one match, and leave the server's others alone.
 
+Images: the agent 0.16.0, `mockagent` 0.7.0 and `webgame` 0.6.0. An older agent runs its game as before; it ends a match only by
+starting its server's game again.
+
+- **End one match from outside** ([guide](docs/game-server.md#matches-ended-from-outside), arena plan P2.3 T07). FluxArena's servers
+  offer it from their next update on.
+  - **Arena Contract 1.7:** a game that declares the capability `match.end` finds `end` in `GET /v1/match/seats` when its match is to
+    end. A game that declares `rooms` has its control API's room end called, as the contract always said.
+  - **Agent:** it asks the game that plays the match, in whichever container, and ends the match itself when the game does not in
+    time. A game that can't end one match is started again, and only if it has no other match.
+  - **Go framework:** every game on it can: the match ends with `slot.EndedByRequest` and its results so far
+    ([guide](docs/framework.md#matches-ended-from-outside)). Build again to get it.
+  - **Test kit:** `mockagent.Agent.EndMatch`, and `NoMatchEnd` and `IgnoreMatchEnd` of `mockgame`'s misbehaviours.
 - **Docs:** [errors.md](docs/errors.md) explains the answers about a studio's balance and payments, once FluxArena starts
   to charge, and [billing.md](docs/billing.md) how a studio pays: the balance, prices, topping up, what happens at zero, invoices.
 

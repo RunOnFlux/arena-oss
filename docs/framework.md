@@ -153,7 +153,7 @@ tick, a player coming back to their place, late joiners.
 ## Matches
 
 - `NewPerMatch` calls your function for each match, and `Ended` on what it made once the match is over. End one with `Match.End(reason, results)`; the framework ends it
-  itself at its longest time (`max_duration`) or when the server is stopped (`server_shutdown`). `Match.SetResults` keeps
+  itself at its longest time (`max_duration`), when somebody ends it from outside (`ended_by_request`) or when the server is stopped (`server_shutdown`). `Match.SetResults` keeps
   results for those ends. Give them the form of [game-server.md](game-server.md#results), and they count on leaderboards.
 - **Call `Slot.Join` before a player plays.** Its error is why not: tell the player, and hang up. When the seat can't be
   checked the player is refused, never let in.
@@ -184,6 +184,15 @@ func (r *room) PlayerKicked(id, reason string) {
 - `reason` is what whoever kicked them wrote, and may be empty. Show it only if your players should read it.
 - The framework reports them as gone; call `Match.Leave` for them or not. End the match if nobody is left.
 - Without `Kicks` a connected player stays until they leave, and the console says so.
+
+### Matches ended from outside
+
+You or your backend can end one running match ([how](game-server.md#matches-ended-from-outside)). There is nothing to write: the
+match ends like any other, and `Ended` is called with `slot.EndedByRequest`. The process's other matches play on.
+
+To keep a score for a match that ends this way, call `Match.SetResults` during the match, or in `Ended`.
+
+A server built with an older version of the framework can't end one match. Build again to get it.
 
 ### Several matches at once
 

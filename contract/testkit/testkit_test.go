@@ -604,3 +604,39 @@ func TestMocksKick(t *testing.T) {
 		})
 	}
 }
+
+// TestMocksEndMatch (contract 1.7; arena plan P2.3 T07): a match that is to end ends at once, with the reason its seats gave
+// after a seat given meanwhile. With IgnoreMatchEnd it plays on.
+func TestMocksEndMatch(t *testing.T) {
+	for _, ignore := range []bool{false, true} {
+		t.Run(map[bool]string{false: "ended", true: "ignored"}[ignore], func(t *testing.T) {
+			p := startFor(t, 1, mockgame.Misbehaviour{IgnoreMatchEnd: ignore}, mockagent.Config{}, 2*time.Second)
+			p.waitFor(t, "hello and ready", func(o mockagent.Observations) bool { return o.Level == 1 && ready(o) })
+			if caps := p.agent.Observed().Hellos[0].Body.Capabilities; caps == nil || !slices.Contains(*caps, testkit.MatchEnd) {
+				t.Errorf("the hello declares %v", caps)
+			}
+			if _, err := p.agent.Allocate(matchOf("m1", "p1")); err != nil {
+				t.Fatal(err)
+			}
+			p.waitRoom(t, "p1")
+			if err := p.agent.AddSeats("m1", []agentapi.Player{{PlayerId: "p2", Seat: mockagent.Seat("m1", "p2")}}, false); err != nil {
+				t.Fatal(err)
+			}
+			p.waitRoom(t, "p1", "p2")
+			asked := time.Now()
+			for range 2 {
+				if err := p.agent.EndMatch("m1"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := p.agent.EndMatch("m9"); err == nil {
+				t.Error("the end of a match the agent does not hold was taken")
+			}
+			p.waitFor(t, "the end", func(o mockagent.Observations) bool { return len(o.Ended) == 1 })
+			want := map[bool]string{false: "ended_by_request", true: "completed"}[ignore]
+			if e := p.agent.Observed().Ended[0]; e.Body.Reason != want || (!ignore && e.At.Sub(asked) > time.Second) {
+				t.Errorf("ended %q after %s, want %q", e.Body.Reason, e.At.Sub(asked), want)
+			}
+		})
+	}
+}

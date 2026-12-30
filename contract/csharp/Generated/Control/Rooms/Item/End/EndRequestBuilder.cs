@@ -34,7 +34,7 @@ namespace FluxArena.Contract.Control.Rooms.Item.End
         {
         }
         /// <summary>
-        /// End a room&apos;s match.
+        /// The other rooms play on. Ending a room that is ending already answers `202` too. The game reports `match/ended` as forany other end, with this `reason`, within the time FluxArena gives it (30 s); the agent ends the match by itself then.
         /// </summary>
         /// <param name="body">Why the match is ended.</param>
         /// <param name="cancellationToken">Cancellation token to use when cancelling requests</param>
@@ -62,7 +62,7 @@ namespace FluxArena.Contract.Control.Rooms.Item.End
             await RequestAdapter.SendNoContentAsync(requestInfo, errorMapping, cancellationToken).ConfigureAwait(false);
         }
         /// <summary>
-        /// End a room&apos;s match.
+        /// The other rooms play on. Ending a room that is ending already answers `202` too. The game reports `match/ended` as forany other end, with this `reason`, within the time FluxArena gives it (30 s); the agent ends the match by itself then.
         /// </summary>
         /// <returns>A <see cref="RequestInformation"/></returns>
         /// <param name="body">Why the match is ended.</param>
