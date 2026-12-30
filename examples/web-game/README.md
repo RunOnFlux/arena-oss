@@ -161,9 +161,10 @@ arguments only, none for the game server on a slot, or `-page :8080 -api <api> -
 
 ```sh
 make build image-webgame image-mockagent
-bin/arena contract test --image arena:webgame-0.5.0 --agent-image arena:mockagent-<version> \
-  --ports 7001/both,7002/both,7003/both,7004/both,7005/both --matches 5 --client-image arena:webgame-client-0.4.0 [--client-env WEBGAME_TRANSPORT=ws|tcp-tls]
+bin/arena contract test --image arena:webgame-<version> --agent-image arena:mockagent-<version> \
+  --ports 7001/both,7002/both,7003/both,7004/both,7005/both --matches 5 --client-image arena:webgame-client-<version>
 ```
 
 The test client reads `GAME_HOST`, `GAME_PORT`, `MATCH_ID`, `PLAYER_ID`, `SEAT` and `SLOT_CERT_SHA256` from the
-suite, and `WEBGAME_TRANSPORT` (`webtransport`, the default, `ws` or `tcp-tls`).
+suite, and `WEBGAME_TRANSPORT` (`webtransport`, the default, `ws` or `tcp-tls`), which `--client-env WEBGAME_TRANSPORT=ws` sets. The
+versions are in `images/webgame/VERSION` and `images/mockagent/VERSION`.

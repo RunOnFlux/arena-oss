@@ -3,6 +3,16 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## Not released: getting started
+
+Images: none new.
+
+- **The guides are held to the code** (arena plan P2.10 T22): `make test MOD=tools/docscheck` fails on a page with a dead link, a
+  command, flag, file, setting, tool, API path or error code that does not exist, or a sample that does not build. What it found is
+  fixed: `arena deploy` without `--upload` in [unity.md](docs/unity.md), a wrong name in a sample of
+  [framework.md](docs/framework.md#voice-and-text), an old image in the web game's README. Read by hand and fixed: Unity 6.6 for 6.7 LTS, which
+  of the Web SDK's files a page needs, that v0.14.0's package has no keys and no live config, and what is available in the README.
+
 ## v0.17.2 (not released)
 
 Images: none new.

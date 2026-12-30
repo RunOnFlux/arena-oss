@@ -274,7 +274,7 @@ server has nothing to do. To change it while the match is played:
 
 ```go
 // The round is over: everyone may talk to everyone. slot.Team is a player's own team, slot.Off nobody.
-err := match.Comms(ctx, slot.All, slot.All)
+err := r.m.Comms(ctx, slot.All, slot.All)
 ```
 
 It holds for everyone in the match, also those who connect later. Voice and Chat must be enabled in the console, or they stay off.

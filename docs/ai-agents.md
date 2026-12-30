@@ -423,5 +423,5 @@ without an account.
 | A link that opens the game | none | [Your browser game](deploy.md#your-browser-game) |
 
 The SDK is for browsers. **A Unity game** has [an SDK of its own](unity.md), a preview: it has not been tried inside Unity, and
-connecting needs Unity 6.6 or newer. A client in another language makes the same calls, which each guide names or
+connecting needs Unity 6.7 LTS or newer. A client in another language makes the same calls, which each guide names or
 [player-flow.md](player-flow.md) shows.

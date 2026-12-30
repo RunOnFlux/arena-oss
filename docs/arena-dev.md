@@ -47,8 +47,8 @@ const ticket = await matchmaking.createTicket(game.queue, [{ playerId }]);
 `arena dev` answers `/arena.json` itself. On your own site, put a file of that name there with your game's API address and
 client key, and the page needs no change.
 
-**The SDK's files** are in your page's folder: copy [`examples/coins/page/sdk`](../examples/coins/page/sdk), twelve files with no
-dependency (a page that uses no voice, lobbies or chat needs only `index.js` and the six it names). The SDK is not on npm yet. A page made with a bundler works too: give `--page` the folder it builds, or let it run
+**The SDK's files** are in your page's folder: copy [`examples/coins/page/sdk`](../examples/coins/page/sdk), files with no
+dependency (a page without voice, lobbies and chat can leave out `voice.js`, `lobbies.js`, `chat.js` and `live.js`). The SDK is not on npm yet. A page made with a bundler works too: give `--page` the folder it builds, or let it run
 on its own port and read `http://localhost:8787/arena.json`, which every page on `localhost` may.
 
 A native game needs no `--page`: it reads the same `/arena.json`, or the first line of `--json`.
