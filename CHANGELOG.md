@@ -44,6 +44,7 @@ Images: none new.
 
 - **Docs:** [errors.md](docs/errors.md) explains the answers about a studio's balance and payments, once FluxArena starts
   to charge, and [billing.md](docs/billing.md) how a studio pays: the balance, prices, topping up, what happens at zero, invoices.
+- **Unity package:** it says its release's version again. v0.17.1's still said 0.17.0; nothing else in it differs.
 
 ## v0.17.1 (2026-12-29)
 
