@@ -105,19 +105,39 @@ func ListenAll(o Options, ports ...int) (*Listener, error) {
 	return l, nil
 }
 
+// bindTries is how many ports bind lets the system choose before it gives up.
+const bindTries = 20
+
+// bind takes a port on TCP and UDP. For 0 the system chooses one that is free on TCP, which another program may hold on UDP:
+// then it chooses again.
+func bind(port int) (net.Listener, net.PacketConn, error) {
+	host := os.Getenv(ListenEnv)
+	for try := 1; ; try++ {
+		tcp, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		if err != nil {
+			return nil, nil, err
+		}
+		udp, err := listenUDP("udp", net.JoinHostPort(host, strconv.Itoa(tcp.Addr().(*net.TCPAddr).Port)))
+		if err == nil {
+			return tcp, udp, nil
+		}
+		_ = tcp.Close()
+		if port != 0 || try == bindTries {
+			return nil, nil, err
+		}
+	}
+}
+
+var listenUDP = net.ListenPacket // a test's own finds ports taken
+
 // serve adds a port, on TCP and UDP.
 func (l *Listener) serve(port int) error {
-	host := os.Getenv(ListenEnv)
-	tcp, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	tcp, udp, err := bind(port)
 	if err != nil {
 		return err
 	}
 	port = tcp.Addr().(*net.TCPAddr).Port
 	l.closers = append(l.closers, func() { _ = tcp.Close() })
-	udp, err := net.ListenPacket("udp", net.JoinHostPort(host, strconv.Itoa(port)))
-	if err != nil {
-		return err
-	}
 	l.closers = append(l.closers, func() { _ = udp.Close() })
 
 	mux := http.NewServeMux()
