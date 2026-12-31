@@ -1,4 +1,4 @@
-// Command arena is the FluxArena CLI (Project Structure › arena-oss). It has six commands so far:
+// Command arena is the FluxArena CLI (Project Structure › arena-oss). It has seven commands so far:
 //
 //	arena init <template> <folder> [--module <path>]
 //
@@ -14,10 +14,16 @@
 // folder into a code bundle (arena plan P2.8 container lending T13; native.go).
 //
 //	arena deploy --upload <bundle or folder> --project <prj_...> [--api <url>] [build settings] [--wait] [--json]
+//	arena deploy --image <repository:tag> --project <prj_...> [--api <url>] [build settings] [--wait] [--json]
 //	arena deploy --web <folder or .zip> --project <prj_...> [--api <url>] [--web-env staging|production|none] [--json]
 //
 // uploads a code bundle (a folder is built first) through the public API and adds it as a code build, as the
-// member or AI agent whose token is in ARENA_TOKEN (arena plan P2.8 T13; deploy.go).
+// member or AI agent whose token is in ARENA_TOKEN (arena plan P2.8 T13; deploy.go). --image adds an image in a registry
+// instead (arena plan P2.2 T14). The folder's arena.toml gives what the flags leave out (settings.go).
+//
+//	arena release <bld_...> --env staging|production --project <prj_...> [--api <url>] [--mode as-matches-end|now|at-renewal] [--wait] [--json]
+//
+// releases a build, or goes back to one, as the same member or agent (arena plan P2.2 T15; release.go).
 //
 //	arena check [bundle or folder]
 //
@@ -81,6 +87,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) >= 1 && args[0] == "deploy" {
 		return runDeploy(ctx, args[1:], stdout, stderr)
 	}
+	if len(args) >= 1 && args[0] == "release" {
+		return runRelease(ctx, args[1:], stdout, stderr)
+	}
 	if len(args) >= 1 && args[0] == "dev" {
 		return runDev(ctx, args[1:], stdout, stderr)
 	}
@@ -90,6 +99,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, buildUsage)
 		_, _ = fmt.Fprintln(stderr, checkUsage)
 		_, _ = fmt.Fprintln(stderr, deployUsage)
+		_, _ = fmt.Fprintln(stderr, releaseUsage)
 		_, _ = fmt.Fprintln(stderr, devUsage)
 		return 2
 	}
