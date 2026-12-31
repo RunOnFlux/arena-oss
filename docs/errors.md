@@ -28,7 +28,14 @@ It exits 0 when all went well, 1 when the work failed, and 2 when it was called 
 | *current directory is contained in a module that is not one of the workspace modules* | A `go.work` in a parent folder | Set `GOWORK=off`, or `go work use .` |
 | *its server is not executable* | A bundle made on Windows by a CLI of v0.9.1 or before | Update the CLI and build again |
 | *is not a bundle arena build would write: bad bundle: …* | The file is damaged, or something else wrote it | Build again. The [rules](#a-bundles-rules) say which one it broke |
-| *ARENA_TOKEN is not set* | `arena deploy` acts as you or your agent | Put the token in `ARENA_TOKEN` |
+| *ARENA_TOKEN is not set* | `arena deploy` and `arena release` act as you or your agent | Put the token in `ARENA_TOKEN` |
+| *which game?* | No game was named | `--project <prj_...>`, `ARENA_PROJECT`, or `project` in [`arena.toml`](deploy.md#keep-the-settings-in-arenatoml) |
+| *arena.toml, line …* | A key it does not know, or a wrong value, on that line | Correct it. The [keys](deploy.md#keep-the-settings-in-arenatoml) are the names of the flags |
+| *arena.toml: it is saved as UTF-16* | An older PowerShell's `>` writes UTF-16 | Save it as UTF-8 |
+| *an image's port is <number>…* | An image names its ports' numbers; code does not, since its runtime numbers them | `--port 7001/udp:game` with `--image`, `--port udp:game` with `--upload` |
+| *stopped waiting*, *had not ended after …* | `--wait` was stopped, or its time ran out. The check or the release goes on | Run the same command again to follow it, with a longer `--wait-timeout` if need be |
+| *The release may have started* | The connection broke before FluxArena answered | Run the same command again: it starts no second release |
+| *the studio wants a member to confirm this release* | An agent's release to production | Have a member confirm it in the console, **Developers › AI agents**, then run the command it printed |
 | *--upload-only adds no build* | It was given `--wait` or a build's setting | Leave them out, and give them when you add the build |
 | *there is no docker command*, *Docker … does not answer* | `arena check` runs your server in Docker | Install or start Docker, or skip the check: FluxArena runs it before a release |
 | *Docker runs Windows ones here* | Docker Desktop is in Windows container mode | Switch it to Linux containers |
@@ -81,7 +88,7 @@ as `bad_bundle` from a server. The fix is always to build again with `arena buil
 | `permission_denied` | The token's role lacks the right, or an agent may never make this call | Ask a member to do it, or to connect the agent with a higher role |
 | `agent_not_allowed` | An agent asked for a server key, or an agent limited to some games for a new game | A member does it in the console |
 | `module_not_enabled` | The game has the feature off, such as hosting or matchmaking | `enable_module`, or the console |
-| `confirmation_required` | The studio wants a member to confirm this call | Tell the user the confirmation's ID. Once they confirmed, make the same call with `confirmation_id` |
+| `confirmation_required` | The studio wants a member to confirm this call | Tell the user the confirmation's ID. Once they confirmed, make the same call with `confirmation_id`, or `arena release` with `--confirmation` |
 | `confirmation_invalid` | The confirmation is pending, declined, expired or used, or the arguments changed | `get_confirmation` says which. Pending: wait for the member. Used: the call was made, so look at what it did. Declined, expired or other arguments: make the call without `confirmation_id` to ask for a new one |
 | `two_step_required` | A member's own session needs a fresh two-step code | The member enters one |
 | `two_step_setup_required` | The studio asks for a two-step code and this member has none | They set one up under **Your account › Security**. Declining needs none |
@@ -154,7 +161,7 @@ The codes above, and these for what is in the ZIP. `message` names the file.
 | Code | Cause | Fix |
 | --- | --- | --- |
 | `bad_settings` | Two settings don't go together, or one is out of range | `message` names it. Leave out what you are not sure of |
-| `mutable_tag` | The image's tag moves, such as `latest` | Push a tag of its own for every version |
+| `mutable_tag` | The image's tag moves, such as `latest` | Push a tag of its own for every version, and deploy that |
 | `not_amd64` | The image has no `linux/amd64` | `docker buildx build --platform linux/amd64 … --push` |
 | `image_unreadable` | The registry gives no such image without a login | Check the name and tag, and make the image public, or have a member give the game its registry's login |
 | `unknown_runtime` | The bundle's runtime is not offered | The message lists those that are. Send an image for another |
@@ -168,7 +175,7 @@ The codes above, and these for what is in the ZIP. `message` names the file.
 | `release_in_progress` | Another release is moving servers | `get_release` with `wait_seconds`, or roll back to the build it moves from |
 | `already_current` | The environment runs this build | Nothing to do |
 | `releases_per_day` | The day's releases are used up. A failed one and a roll back don't count | Wait, or use the other environment |
-| `moves_per_month` | The month's server moves are used up | Release with the mode `at_renewal` |
+| `moves_per_month` | The month's server moves are used up | Release with the mode `at_renewal`: `--mode at-renewal --compatible` with the CLI |
 | `now_not_offered` | The mode `now` ends matches, and your plan does not have it | Leave `mode` out |
 | `at_renewal_not_offered` | Only the code changes, so there is nothing to wait for | Leave `mode` out |
 | `compatible_required` | At renewal, both builds take matches for a while | Set `compatible` if the new build plays with old clients; else another mode |

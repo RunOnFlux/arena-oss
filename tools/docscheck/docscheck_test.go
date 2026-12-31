@@ -156,6 +156,7 @@ func TestBrokenPages(t *testing.T) {
 		"TypeScript":       {samples, "```ts compile\nimport { Auth } from \"@fluxarena/sdk\";\nnew Auth({ api: \"x\" });\n```", "clientKey"},
 		"part of a page":   {samples, "```js\nimport { Auth } from \"./sdk/index.js\";\nnew Auth(game).signin();\n```", "signin"},
 		"JSON":             {samples, "```json\n{\"a\": 1,}\n```", "invalid character"},
+		"arena.toml":       {samples, "```toml\n[build]\nsise = \"s\"\n```", "no setting sise"},
 		"a request's JSON": {samples, "```http\nPOST <api>/v1/ready\n\n{\"a\": }\n```", "invalid character"},
 		"shell":            {samples, "```sh\nif true; then echo x\n```", "syntax error"},
 		"no language":      {samples, "```\nx\n```", "names no language"},

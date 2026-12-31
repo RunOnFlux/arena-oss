@@ -94,7 +94,7 @@ tells you which level it passes. With `--matches <n>` it also checks that severa
 | Go SDK of a player: sign-in, matchmaking, connecting, for bots and tests | [`sdk/go/`](sdk/go) | Available |
 | Webhooks: the check of our requests to your backend, in Go and in JavaScript or TypeScript | [`sdk/go/webhooks/`](sdk/go/webhooks), [`sdk/web/src/webhooks.ts`](sdk/web/src/webhooks.ts), [guide](docs/webhooks.md) | Available |
 | TypeScript server SDK | [`sdk/`](sdk) | Coming |
-| Code bundles and `arena build` for Go servers: one static linux/amd64 binary in a bundle named by its SHA-256 | [`launcher/bundle/`](launcher/bundle), [`cli/`](cli) | Available, with `arena deploy --upload` (a member's or AI agent's token in `ARENA_TOKEN`). `--runtime native` checks and packs a Linux server that other tools built |
+| Code bundles and `arena build` for Go servers: one static linux/amd64 binary in a bundle named by its SHA-256 | [`launcher/bundle/`](launcher/bundle), [`cli/`](cli) | Available, with `arena deploy --upload`, or `--image` for your own image, and `arena release` (a member's or AI agent's token in `ARENA_TOKEN`; the settings in `arena.toml`, [guide](docs/deploy.md#keep-the-settings-in-arenatoml)). `--runtime native` checks and packs a Linux server that other tools built |
 | Launcher for running your code on our runtime images: the sandbox and the process's life | [`launcher/`](launcher) | In development: `runtime-go` 0.3.0; `runtime` 0.2.0, one image for Go and native Linux servers (C, C++, .NET, Godot) |
 | Schema compiler | [`schema/`](schema) | Coming |
 | MCP server, through which an AI agent creates, releases and runs a game | FluxArena hosts it, at `/mcp` on the API's address ([guide](docs/ai-agents.md#1-connect)) | Available |

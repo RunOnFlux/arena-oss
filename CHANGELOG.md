@@ -5,6 +5,19 @@ Earlier versions are described by their tags' commits.
 
 ## Unreleased
 
+Deploy an image and release a build from the command line.
+
+- **`arena deploy --image <repository:tag>`** (arena plan P2.2 T14, [guide](docs/deploy.md#the-image)) adds an image in your registry as
+  a build, with the settings, `--wait` and `--json` of `--upload`, and `--data-path`, `--readiness file` and numbered ports
+  (`--port 7001/udp:game`) beside them. `--test-client` goes with both.
+- **`arena.toml`** ([guide](docs/deploy.md#keep-the-settings-in-arenatoml)) keeps the game and the build's settings, by the names of the
+  flags, so that `arena deploy` needs no flags. A flag wins over it; a wrong key is named with its line. Every `arena deploy` and
+  `arena release` in its folder reads it. It never holds the token or the API's address.
+- **`arena release <bld_...> --env staging|production`** (arena plan P2.2 T15, [guide](docs/deploy.md#release-it)) releases a build or
+  goes back to one, with `--mode`, `--compatible`, `--wait` and `--json`. When your studio wants a member to confirm an agent's release,
+  it says which confirmation and how to go on, with `--confirmation`.
+- **`arena deploy`** says what to do next when FluxArena refuses it, such as for an expired token. `--wait` outlives a short outage, and
+  Ctrl-C says that the check goes on. Calls that worked before work as before.
 - **The guides as a site**, with search and a reference of the contract and the CLI: `make docs-serve` shows it on your computer.
 - **Go framework, `transport`: port 0 takes a port that is free on both TCP and UDP.** It failed when another program held the
   chosen one on UDP.

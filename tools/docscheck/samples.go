@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 // plain are the languages of blocks that are read and not run: what a command prints, a diagram.
@@ -17,7 +19,8 @@ var plain = []string{"text", "mermaid", "dockerfile", "powershell"}
 
 // Samples finds the blocks of a page that do not build. "```go compile" and "```ts compile" are whole programs, compiled as
 // a studio's are; any other Go, TypeScript or JavaScript block is a part of one, compiled too, where only a name the block
-// takes from the program around it may be missing. JSON must read, and shell lines parse.
+// takes from the program around it may be missing. JSON must read, an arena.toml names flags of
+// arena deploy, and shell lines parse.
 func (r *Repo) Samples(p Page) []Problem {
 	var bad []Problem
 	blocks, _, _ := p.parse()
@@ -40,6 +43,8 @@ func (r *Repo) sample(p Page, b block) error {
 		return r.webSample(b)
 	case "json":
 		return jsonError(b.text)
+	case "toml":
+		return r.settingsFile(b.text)
 	case "http":
 		if _, body, ok := strings.Cut(b.text, "\n\n"); ok {
 			return jsonError(body)
@@ -57,6 +62,23 @@ func (r *Repo) sample(p Page, b block) error {
 	}
 	if !slices.Contains(plain, b.lang) {
 		return fmt.Errorf("a language that is not checked: teach docscheck, or call it text")
+	}
+	return nil
+}
+
+// settingsFile holds an arena.toml to the flags of arena deploy, whose names its keys under [build] are.
+func (r *Repo) settingsFile(text string) error {
+	var file struct {
+		Project string         `toml:"project"`
+		Build   map[string]any `toml:"build"`
+	}
+	if err := toml.NewDecoder(strings.NewReader(text)).DisallowUnknownFields().Decode(&file); err != nil {
+		return err
+	}
+	for k := range file.Build {
+		if _, ok := r.commands["deploy"][k]; !ok {
+			return fmt.Errorf("arena deploy has no setting %s", k)
+		}
 	}
 	return nil
 }

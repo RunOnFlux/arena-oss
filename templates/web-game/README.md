@@ -41,8 +41,9 @@ arena deploy --upload . --project <prj_...>
 arena deploy --web web --project <prj_...> --client-key <ck_...> --queue default
 ```
 
-The first adds a build of the server, which you release to staging in the console or through your agent. The second publishes the
-page on your staging link and prints it. The client key is public and made for that; a server key (`sk_...`) never goes into `web/`.
+The first adds a build of the server, which you release to staging with `arena release <bld_...> --env staging`, in the console or
+through your agent. The second publishes the page on your staging link and prints it. The client key is public and made for that; a
+server key (`sk_...`) never goes into `web/`.
 
 ## What is here
 

@@ -46,7 +46,7 @@ var (
 )
 
 // arenaCommands are asked for their flags. The CLI itself refuses one that is not there.
-var arenaCommands = []string{"build", "check", "contract test", "deploy", "dev", "init"}
+var arenaCommands = []string{"build", "check", "contract test", "deploy", "dev", "init", "release"}
 
 // Open reads the repository at root, with the arena CLI built from it.
 func Open(root, arena string) (*Repo, error) {

@@ -31,7 +31,7 @@ arena deploy --upload ./my-server --project <prj_...>
 ```
 
 `--upload-only` uploads the code, prints its code version's ID (`cv_...`) and adds no build, for one you or your agent add
-with settings of their own. `--wait` follows the build's check, which starts with its first release.
+with settings of their own. Then [release it](#release-it).
 
 ## A native Linux server
 
@@ -120,6 +120,18 @@ Build and push it for amd64 even from another machine:
 docker buildx build --platform linux/amd64 -t <namespace>/<repository>:<version> --push .
 ```
 
+Then add it as a build, with a token in `ARENA_TOKEN` and the API's address in `ARENA_API`:
+
+```sh
+bin/arena deploy --image <namespace>/<repository>:<version> --project <prj_...> --port 7001/udp:game --size s
+```
+
+- **`--port`** is `<number>/<udp|tcp|both|ws>:<name>`, once for each port. The name may be left out, and the protocol too:
+  `--port 7001` gets the one your [transports](#how-players-connect) need.
+- **An image runs only on servers reserved for your game**, which cost extra. Without them its release is refused with
+  `needs_reserved_servers`. Code needs none.
+- The same image with the same settings is the same build, however often you add it.
+
 ## Check it first
 
 Every build is checked with a test match before it can be released. To find a problem sooner, run the conformance suite
@@ -154,11 +166,11 @@ arena check ./my-server        # or my-server.arenabundle
 ## Add the build
 
 - **In the console:** your game's **Servers › Builds › Add build**, then **Your code** or **Your image**.
-- **With the CLI:** `arena deploy --upload`, as above, for code.
+- **With the CLI:** `arena deploy --upload` for code or `arena deploy --image` for an image, as above.
 - **With an AI agent:** connect one under **Developers › AI agents**. Its MCP tools upload code, add builds and release them.
 
 A setting you leave out keeps what the environment's current build uses, or our default. The CLI copies a current build's
-only when you name its environment, with `--settings-from production`.
+only when you name its environment, with `--settings-from production`. `arena deploy` with `-h` lists every setting's flag.
 
 | Setting | Example | Notes |
 | --- | --- | --- |
@@ -173,6 +185,35 @@ only when you name its environment, with `--settings-from production`.
 | Server size | S, M or L | S: 1 vCPU, 2 GB RAM, 10 GB disk; M: 2, 4, 20; L: 4, 8, 40. M if you say nothing |
 
 A build is never changed once added: a fix is a new build, and for an image a new tag.
+
+### Keep the settings in `arena.toml`
+
+Write what you give `arena deploy` every time into a file `arena.toml`, in the folder you run it in, and commit it. Then
+`bin/arena deploy` alone is enough:
+
+```toml
+project = "prj_..."
+
+[build]
+image = "acme/duel:1.4.2"            # or: upload = "./server"
+port = ["7001/udp:game"]
+size = "s"
+players-per-match = 4
+max-match = "10m"
+
+[build.env]
+MODE = "duel"
+```
+
+- **The keys under `[build]` are the names of the flags:** `image`, `upload`, `port`, `transport`, `size`, `players-per-match`,
+  `matches-per-server`, `ports-per-match`, `containers`, `max-match`, `between-matches`, `readiness`, `data-path`, `env`, `test-client`,
+  `framework` and `settings-from`. `port` and `transport` are lists, `env` is a table.
+- **A flag wins over the file.** With `--port`, none of the file's ports count. `--env` adds a variable to the file's, or changes one.
+  `ARENA_PROJECT` wins over `project` too. So a script gives only what is new: `bin/arena deploy --image acme/duel:1.4.3`.
+- **A wrong key stops the command**, which names it and its line.
+- **`arena release` and `arena deploy --web`** take `project` from it.
+- **Keep secrets out of it.** The token comes from `ARENA_TOKEN` and the API's address from `ARENA_API` or `--api`, never from the file.
+- On Windows, write paths with `/`, and save the file as UTF-8.
 
 ### How players connect
 
@@ -194,10 +235,35 @@ Say what your server listens for, in the order clients should try it ([transport
 
 ## Release it
 
-Release a build that passed its check from **Servers › Builds**, or let your agent do it; both show what will happen
+Release a build from **Servers › Builds**, with the CLI, or let your agent do it; the console and an agent show what will happen
 first. FluxArena checks the build on one server. Once it passes, new matches play on it, and those under way finish on the
 build they started with, so no match is cut short. You don't start or count servers: a match gets one when it begins, and the
 first match after a quiet time may wait a little for it. To go back, use **Roll back**, or release the earlier build.
+
+```sh
+bin/arena release <bld_...> --env staging --wait
+```
+
+`<bld_...>` is the ID `arena deploy` printed. `--wait` follows the release, says each step, and ends once the environment runs the
+build or the release failed. Without it the command only starts the release.
+
+| Flag | What it does |
+| --- | --- |
+| `--env staging`, `--env production` | Where to |
+| `--mode as-matches-end` | Matches under way finish first. So it is when you leave `--mode` out |
+| `--mode now` | Matches under way are ended. Not every plan has it |
+| `--mode at-renewal` | Each server changes when it is next renewed; until then matches play on both builds. Needs `--compatible`. `--wait` then ends once the build passed its check |
+| `--compatible` | You say that players on the build that runs now can play on this one too |
+| `--wait-timeout 30m` | How long `--wait` follows it: 15 minutes when left out |
+| `--json` | Prints the release as JSON |
+
+- **Stop it with Ctrl-C, or let the wait run out:** the release goes on. Run the same command again to follow it; it starts no
+  second one.
+- **An agent's token and production:** your studio may want a member to confirm each release. The command then releases nothing,
+  names the confirmation (`cnf_...`) and prints the command to run once a member confirmed it, with `--confirmation`.
+- **In a script,** both commands exit 0 when all went well, 1 when it failed, the wait ran out or it was stopped, and 2 when
+  the command itself was wrong. `arena deploy --wait` waits for the build's check, which starts with its first release, so without
+  another program that releases the build, use `arena release --wait` instead.
 
 ## Your page and client
 

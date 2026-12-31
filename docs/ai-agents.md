@@ -266,6 +266,9 @@ Look at the longest match before you go on: a build without `--max-match` takes 
 5. `status`: `current_build` of `staging` is your build. `list_servers` is often empty, and that is no fault: it lists only
    the servers that run your game now.
 
+With the CLI, `arena release <bld_...> --env staging --wait` does steps 2 to 4, without the preview, and exits 0 once staging runs the
+build ([deploy.md](deploy.md#release-it)).
+
 `check_failed`? `get_build` shows each item with its reason. Fix the code, add a **new** build and release that.
 
 ## 6. Play a match

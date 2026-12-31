@@ -274,6 +274,9 @@ Look at the longest match before you go on: a build without `--max-match` takes 
 5. `status`: `current_build` of `staging` is your build. `list_servers` is often empty, and that is no fault: it lists only
    the servers that run your game now.
 
+With the CLI, `arena release <bld_...> --env staging --wait` does steps 2 to 4, without the preview, and exits 0 once staging runs the
+build ([deploy.md](deploy.md#release-it)).
+
 `check_failed`? `get_build` shows each item with its reason. Fix the code, add a **new** build and release that.
 
 ## 6. Play a match
@@ -2316,7 +2319,7 @@ arena deploy --upload ./my-server --project <prj_...>
 ```
 
 `--upload-only` uploads the code, prints its code version's ID (`cv_...`) and adds no build, for one you or your agent add
-with settings of their own. `--wait` follows the build's check, which starts with its first release.
+with settings of their own. Then [release it](#release-it).
 
 ## A native Linux server
 
@@ -2405,6 +2408,18 @@ Build and push it for amd64 even from another machine:
 docker buildx build --platform linux/amd64 -t <namespace>/<repository>:<version> --push .
 ```
 
+Then add it as a build, with a token in `ARENA_TOKEN` and the API's address in `ARENA_API`:
+
+```sh
+bin/arena deploy --image <namespace>/<repository>:<version> --project <prj_...> --port 7001/udp:game --size s
+```
+
+- **`--port`** is `<number>/<udp|tcp|both|ws>:<name>`, once for each port. The name may be left out, and the protocol too:
+  `--port 7001` gets the one your [transports](#how-players-connect) need.
+- **An image runs only on servers reserved for your game**, which cost extra. Without them its release is refused with
+  `needs_reserved_servers`. Code needs none.
+- The same image with the same settings is the same build, however often you add it.
+
 ## Check it first
 
 Every build is checked with a test match before it can be released. To find a problem sooner, run the conformance suite
@@ -2439,11 +2454,11 @@ arena check ./my-server        # or my-server.arenabundle
 ## Add the build
 
 - **In the console:** your game's **Servers › Builds › Add build**, then **Your code** or **Your image**.
-- **With the CLI:** `arena deploy --upload`, as above, for code.
+- **With the CLI:** `arena deploy --upload` for code or `arena deploy --image` for an image, as above.
 - **With an AI agent:** connect one under **Developers › AI agents**. Its MCP tools upload code, add builds and release them.
 
 A setting you leave out keeps what the environment's current build uses, or our default. The CLI copies a current build's
-only when you name its environment, with `--settings-from production`.
+only when you name its environment, with `--settings-from production`. `arena deploy` with `-h` lists every setting's flag.
 
 | Setting | Example | Notes |
 | --- | --- | --- |
@@ -2458,6 +2473,35 @@ only when you name its environment, with `--settings-from production`.
 | Server size | S, M or L | S: 1 vCPU, 2 GB RAM, 10 GB disk; M: 2, 4, 20; L: 4, 8, 40. M if you say nothing |
 
 A build is never changed once added: a fix is a new build, and for an image a new tag.
+
+### Keep the settings in `arena.toml`
+
+Write what you give `arena deploy` every time into a file `arena.toml`, in the folder you run it in, and commit it. Then
+`bin/arena deploy` alone is enough:
+
+```toml
+project = "prj_..."
+
+[build]
+image = "acme/duel:1.4.2"            # or: upload = "./server"
+port = ["7001/udp:game"]
+size = "s"
+players-per-match = 4
+max-match = "10m"
+
+[build.env]
+MODE = "duel"
+```
+
+- **The keys under `[build]` are the names of the flags:** `image`, `upload`, `port`, `transport`, `size`, `players-per-match`,
+  `matches-per-server`, `ports-per-match`, `containers`, `max-match`, `between-matches`, `readiness`, `data-path`, `env`, `test-client`,
+  `framework` and `settings-from`. `port` and `transport` are lists, `env` is a table.
+- **A flag wins over the file.** With `--port`, none of the file's ports count. `--env` adds a variable to the file's, or changes one.
+  `ARENA_PROJECT` wins over `project` too. So a script gives only what is new: `bin/arena deploy --image acme/duel:1.4.3`.
+- **A wrong key stops the command**, which names it and its line.
+- **`arena release` and `arena deploy --web`** take `project` from it.
+- **Keep secrets out of it.** The token comes from `ARENA_TOKEN` and the API's address from `ARENA_API` or `--api`, never from the file.
+- On Windows, write paths with `/`, and save the file as UTF-8.
 
 ### How players connect
 
@@ -2479,10 +2523,35 @@ Say what your server listens for, in the order clients should try it ([transport
 
 ## Release it
 
-Release a build that passed its check from **Servers › Builds**, or let your agent do it; both show what will happen
+Release a build from **Servers › Builds**, with the CLI, or let your agent do it; the console and an agent show what will happen
 first. FluxArena checks the build on one server. Once it passes, new matches play on it, and those under way finish on the
 build they started with, so no match is cut short. You don't start or count servers: a match gets one when it begins, and the
 first match after a quiet time may wait a little for it. To go back, use **Roll back**, or release the earlier build.
+
+```sh
+bin/arena release <bld_...> --env staging --wait
+```
+
+`<bld_...>` is the ID `arena deploy` printed. `--wait` follows the release, says each step, and ends once the environment runs the
+build or the release failed. Without it the command only starts the release.
+
+| Flag | What it does |
+| --- | --- |
+| `--env staging`, `--env production` | Where to |
+| `--mode as-matches-end` | Matches under way finish first. So it is when you leave `--mode` out |
+| `--mode now` | Matches under way are ended. Not every plan has it |
+| `--mode at-renewal` | Each server changes when it is next renewed; until then matches play on both builds. Needs `--compatible`. `--wait` then ends once the build passed its check |
+| `--compatible` | You say that players on the build that runs now can play on this one too |
+| `--wait-timeout 30m` | How long `--wait` follows it: 15 minutes when left out |
+| `--json` | Prints the release as JSON |
+
+- **Stop it with Ctrl-C, or let the wait run out:** the release goes on. Run the same command again to follow it; it starts no
+  second one.
+- **An agent's token and production:** your studio may want a member to confirm each release. The command then releases nothing,
+  names the confirmation (`cnf_...`) and prints the command to run once a member confirmed it, with `--confirmation`.
+- **In a script,** both commands exit 0 when all went well, 1 when it failed, the wait ran out or it was stopped, and 2 when
+  the command itself was wrong. `arena deploy --wait` waits for the build's check, which starts with its first release, so without
+  another program that releases the build, use `arena release --wait` instead.
 
 ## Your page and client
 
@@ -2875,7 +2944,14 @@ It exits 0 when all went well, 1 when the work failed, and 2 when it was called 
 | *current directory is contained in a module that is not one of the workspace modules* | A `go.work` in a parent folder | Set `GOWORK=off`, or `go work use .` |
 | *its server is not executable* | A bundle made on Windows by a CLI of v0.9.1 or before | Update the CLI and build again |
 | *is not a bundle arena build would write: bad bundle: …* | The file is damaged, or something else wrote it | Build again. The [rules](#a-bundles-rules) say which one it broke |
-| *ARENA_TOKEN is not set* | `arena deploy` acts as you or your agent | Put the token in `ARENA_TOKEN` |
+| *ARENA_TOKEN is not set* | `arena deploy` and `arena release` act as you or your agent | Put the token in `ARENA_TOKEN` |
+| *which game?* | No game was named | `--project <prj_...>`, `ARENA_PROJECT`, or `project` in [`arena.toml`](deploy.md#keep-the-settings-in-arenatoml) |
+| *arena.toml, line …* | A key it does not know, or a wrong value, on that line | Correct it. The [keys](deploy.md#keep-the-settings-in-arenatoml) are the names of the flags |
+| *arena.toml: it is saved as UTF-16* | An older PowerShell's `>` writes UTF-16 | Save it as UTF-8 |
+| *an image's port is <number>…* | An image names its ports' numbers; code does not, since its runtime numbers them | `--port 7001/udp:game` with `--image`, `--port udp:game` with `--upload` |
+| *stopped waiting*, *had not ended after …* | `--wait` was stopped, or its time ran out. The check or the release goes on | Run the same command again to follow it, with a longer `--wait-timeout` if need be |
+| *The release may have started* | The connection broke before FluxArena answered | Run the same command again: it starts no second release |
+| *the studio wants a member to confirm this release* | An agent's release to production | Have a member confirm it in the console, **Developers › AI agents**, then run the command it printed |
 | *--upload-only adds no build* | It was given `--wait` or a build's setting | Leave them out, and give them when you add the build |
 | *there is no docker command*, *Docker … does not answer* | `arena check` runs your server in Docker | Install or start Docker, or skip the check: FluxArena runs it before a release |
 | *Docker runs Windows ones here* | Docker Desktop is in Windows container mode | Switch it to Linux containers |
@@ -2928,7 +3004,7 @@ as `bad_bundle` from a server. The fix is always to build again with `arena buil
 | `permission_denied` | The token's role lacks the right, or an agent may never make this call | Ask a member to do it, or to connect the agent with a higher role |
 | `agent_not_allowed` | An agent asked for a server key, or an agent limited to some games for a new game | A member does it in the console |
 | `module_not_enabled` | The game has the feature off, such as hosting or matchmaking | `enable_module`, or the console |
-| `confirmation_required` | The studio wants a member to confirm this call | Tell the user the confirmation's ID. Once they confirmed, make the same call with `confirmation_id` |
+| `confirmation_required` | The studio wants a member to confirm this call | Tell the user the confirmation's ID. Once they confirmed, make the same call with `confirmation_id`, or `arena release` with `--confirmation` |
 | `confirmation_invalid` | The confirmation is pending, declined, expired or used, or the arguments changed | `get_confirmation` says which. Pending: wait for the member. Used: the call was made, so look at what it did. Declined, expired or other arguments: make the call without `confirmation_id` to ask for a new one |
 | `two_step_required` | A member's own session needs a fresh two-step code | The member enters one |
 | `two_step_setup_required` | The studio asks for a two-step code and this member has none | They set one up under **Your account › Security**. Declining needs none |
@@ -3001,7 +3077,7 @@ The codes above, and these for what is in the ZIP. `message` names the file.
 | Code | Cause | Fix |
 | --- | --- | --- |
 | `bad_settings` | Two settings don't go together, or one is out of range | `message` names it. Leave out what you are not sure of |
-| `mutable_tag` | The image's tag moves, such as `latest` | Push a tag of its own for every version |
+| `mutable_tag` | The image's tag moves, such as `latest` | Push a tag of its own for every version, and deploy that |
 | `not_amd64` | The image has no `linux/amd64` | `docker buildx build --platform linux/amd64 … --push` |
 | `image_unreadable` | The registry gives no such image without a login | Check the name and tag, and make the image public, or have a member give the game its registry's login |
 | `unknown_runtime` | The bundle's runtime is not offered | The message lists those that are. Send an image for another |
@@ -3015,7 +3091,7 @@ The codes above, and these for what is in the ZIP. `message` names the file.
 | `release_in_progress` | Another release is moving servers | `get_release` with `wait_seconds`, or roll back to the build it moves from |
 | `already_current` | The environment runs this build | Nothing to do |
 | `releases_per_day` | The day's releases are used up. A failed one and a roll back don't count | Wait, or use the other environment |
-| `moves_per_month` | The month's server moves are used up | Release with the mode `at_renewal` |
+| `moves_per_month` | The month's server moves are used up | Release with the mode `at_renewal`: `--mode at-renewal --compatible` with the CLI |
 | `now_not_offered` | The mode `now` ends matches, and your plan does not have it | Leave `mode` out |
 | `at_renewal_not_offered` | Only the code changes, so there is nothing to wait for | Leave `mode` out |
 | `compatible_required` | At renewal, both builds take matches for a while | Set `compatible` if the new build plays with old clients; else another mode |
