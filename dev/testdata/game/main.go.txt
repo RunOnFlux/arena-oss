@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -35,10 +36,22 @@ func main() {
 		time.Sleep(time.Hour)
 	}
 	port, _, _ := strings.Cut(os.Getenv("ARENA_PORTS"), ",")
-	if _, err := net.Listen("tcp4", "127.0.0.1:"+port); err != nil {
+	l, err := net.Listen("tcp4", "127.0.0.1:"+port)
+	if err != nil {
 		fmt.Println(err)
 		os.Exit(1)
 	}
+	pid := strconv.Itoa(os.Getpid())
+	go func() { // whoever asks hears which server this is
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Write([]byte(pid))
+			_ = c.Close()
+		}
+	}()
 	if os.Getenv("CRASH") != "" {
 		fmt.Println("the last words")
 		os.Exit(7)
@@ -54,6 +67,6 @@ func main() {
 		call("POST", "ready", map[string]any{"matchId": m.MatchID}, nil)
 		time.Sleep(turn)
 		call("POST", "match/ended", map[string]any{"matchId": m.MatchID, "reason": "won",
-			"results": map[string]any{"version": version, "port": port, "token": os.Getenv("ARENA_TOKEN")}}, nil)
+			"results": map[string]any{"version": version, "port": port, "pid": pid, "token": os.Getenv("ARENA_TOKEN")}}, nil)
 	}
 }

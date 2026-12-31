@@ -154,7 +154,10 @@ func TestChange(t *testing.T) {
 	if second.Results["version"] != "v2" {
 		t.Errorf("after the change: %+v", second)
 	}
-	if first.Results["port"] != second.Results["port"] {
+	if !runs(t, second) {
+		t.Error("the new server does not say who it is, so this test cannot tell whether the one before is gone")
+	}
+	if runs(t, first) {
 		t.Errorf("the server before still has port %v", first.Results["port"])
 	}
 	if old, _ := filepath.Glob(filepath.Join(os.Getenv("TMPDIR"), "arena-local-*", "bin", "*")); runtime.GOOS != "windows" && len(old) != 1 {
@@ -162,7 +165,7 @@ func TestChange(t *testing.T) {
 	}
 
 	s.close()
-	if answers(portOf(t, second)) {
+	if runs(t, second) {
 		t.Error("the server outlived arena dev")
 	}
 	if left, _ := os.ReadDir(os.Getenv("TMPDIR")); slices.ContainsFunc(left, func(d os.DirEntry) bool { return strings.HasPrefix(d.Name(), "arena-local-") }) {
@@ -170,14 +173,23 @@ func TestChange(t *testing.T) {
 	}
 }
 
-func portOf(t *testing.T, e Event) int {
+// runs is whether the server that played e still has its port. Another program may have it since: the tests of other
+// packages take the same ports.
+func runs(t *testing.T, e Event) bool {
 	t.Helper()
-	text, _ := e.Results["port"].(string)
-	port, err := net.LookupPort("tcp", text)
-	if err != nil {
-		t.Fatal(err)
+	port, _ := e.Results["port"].(string)
+	pid, _ := e.Results["pid"].(string)
+	if port == "" || pid == "" {
+		t.Fatalf("the match does not name its server: %+v", e)
 	}
-	return port
+	c, err := net.DialTimeout("tcp", "127.0.0.1:"+port, time.Second)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = c.Close() }()
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	said, _ := io.ReadAll(c)
+	return string(said) == pid
 }
 
 // A match in play ends with the server it is on, and says why.
@@ -231,7 +243,7 @@ func TestExitAfter(t *testing.T) {
 	if !s.ok || s.err != nil {
 		t.Errorf("%v %v", s.ok, s.err)
 	}
-	if answers(portOf(t, last)) {
+	if runs(t, last) {
 		t.Error("the command's child outlived arena dev")
 	}
 	bad := open(t, Options{Env: []string{"CRASH=1"}, ExitAfter: 1})
