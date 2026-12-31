@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -283,7 +284,7 @@ func newTestNode(t *testing.T, mis mockgame.Misbehaviour, drop int, opts ...func
 	secrets := &natsapi.SlotSecrets{Version: "sec1", SlotSecret: []byte("0123456789abcdef0123456789abcdef")}
 	var second net.Listener
 	if n.second != nil {
-		if second, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
+		if second, err = net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(testkit.FreePort(t)))); err != nil {
 			t.Fatal(err)
 		}
 		n.cfg.More = []UnitConfig{{GameHost: "127.0.0.3", GameDir: t.TempDir(), PublicPorts: []int{23421, 23422}, APIListener: second}}
@@ -356,7 +357,7 @@ func newTestNode(t *testing.T, mis mockgame.Misbehaviour, drop int, opts ...func
 	}
 	_ = nc.Flush()
 
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(testkit.FreePort(t)))) // which the agent takes again when it restarts
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -41,7 +41,7 @@ func start(t *testing.T, ports int, agentCfg mockagent.Config) *echo {
 	t.Cleanup(srv.Close)
 	e := &echo{agent: a, exit: make(chan int, 1)}
 	for range ports {
-		e.ports = append(e.ports, freeUDPPort(t))
+		e.ports = append(e.ports, testkit.FreePort(t))
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -56,16 +56,6 @@ func start(t *testing.T, ports int, agentCfg mockagent.Config) *echo {
 	}()
 	e.waitFor(t, "ready", func(o mockagent.Observations) bool { return len(o.Readies) > 0 })
 	return e
-}
-
-func freeUDPPort(t *testing.T) int {
-	t.Helper()
-	c, err := net.ListenUDP("udp", &net.UDPAddr{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = c.Close() }()
-	return c.LocalAddr().(*net.UDPAddr).Port
 }
 
 func (e *echo) waitFor(t *testing.T, what string, cond func(mockagent.Observations) bool) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/runonflux/arena-oss/agent/natsapi"
+	"github.com/runonflux/arena-oss/contract/testkit"
 )
 
 // The agent never gives up on NATS (arena plan P1.3 D94; arena's docs/flows/slot-lifecycle-failures.md, A-01).
@@ -226,12 +228,7 @@ func TestAgentExitsWithoutNATS(t *testing.T) {
 	}
 
 	t.Run("never reached", func(t *testing.T) {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		closedPort := "nats://" + l.Addr().String()
-		_ = l.Close()
+		closedPort := "nats://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(testkit.FreePort(t)))
 		cfg := testConfig(t, closedPort)
 		cfg.RedialWait, cfg.ExitAfter = 50*time.Millisecond, 300*time.Millisecond
 		began := time.Now()

@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http/httptest"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/runonflux/arena-oss/contract/agentapi"
+	"github.com/runonflux/arena-oss/contract/testkit"
 	"github.com/runonflux/arena-oss/contract/testkit/mockagent"
 	"github.com/runonflux/arena-oss/framework/slot"
 	"github.com/runonflux/arena-oss/framework/slottest"
@@ -27,12 +27,7 @@ func TestCoins(t *testing.T) {
 	}
 	srv := httptest.NewServer(a.Handler())
 	t.Cleanup(srv.Close)
-	l, err := net.Listen("tcp", ":0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
+	port := testkit.FreePort(t)
 	t.Setenv("AGENT_URL", srv.URL)
 	t.Setenv("ARENA_PORTS", strconv.Itoa(port))
 	t.Setenv("ARENA_DATA_DIR", t.TempDir()+"/home")

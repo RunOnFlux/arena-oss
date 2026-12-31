@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
@@ -26,6 +27,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/runonflux/arena-oss/agent/natsapi"
+	"github.com/runonflux/arena-oss/contract/testkit"
 	"github.com/runonflux/arena-oss/contract/testkit/mockgame"
 	launcherapi "github.com/runonflux/arena-oss/launcher/api"
 	"github.com/runonflux/arena-oss/launcher/bundle"
@@ -87,7 +89,7 @@ func (w *twoUnits) start() {
 	w.t.Helper()
 	for i := range w.addrs {
 		if w.addrs[i] == "" {
-			w.addrs[i] = "127.0.0.1:0"
+			w.addrs[i] = net.JoinHostPort("127.0.0.1", strconv.Itoa(testkit.FreePort(w.t)))
 		}
 		l, err := net.Listen("tcp", w.addrs[i])
 		if err != nil {

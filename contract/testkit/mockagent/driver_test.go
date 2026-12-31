@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/runonflux/arena-oss/contract/agentapi"
+	"github.com/runonflux/arena-oss/contract/testkit"
 )
 
 func TestListening(t *testing.T) {
@@ -87,13 +88,7 @@ func TestRemoteDrivesTheAgent(t *testing.T) {
 	if err := r.Probe(ctx, "127.0.0.1", []int{game.Listener.Addr().(*net.TCPAddr).Port}, time.Second); err != nil {
 		t.Errorf("probe of a listening port: %v", err)
 	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed := l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
-	if err := r.Probe(ctx, "127.0.0.1", []int{closed}, 300*time.Millisecond); err == nil {
+	if err := r.Probe(ctx, "127.0.0.1", []int{testkit.FreePort(t)}, 300*time.Millisecond); err == nil {
 		t.Error("probe of a closed port passed")
 	}
 	timeout, err := r.Call(ctx, CallRequest{Method: "GET", URL: game.URL + "/v1/allocation?wait=5", TimeoutMs: 200})

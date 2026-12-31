@@ -7,11 +7,13 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/runonflux/arena-oss/contract/agentapi"
+	"github.com/runonflux/arena-oss/contract/testkit"
 	"github.com/runonflux/arena-oss/contract/testkit/mockagent"
 	"github.com/runonflux/arena-oss/framework/slot"
 )
@@ -75,12 +77,7 @@ func newRig(t *testing.T, cfg mockagent.Config, edit func(*slot.Options), made .
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := &rig{t: t, g: &game{ended: map[string]string{}}, agent: a, addr: l.Addr().String(), done: make(chan error, 1)}
-	_ = l.Close() // the agent listens when the test says so
+	r := &rig{t: t, g: &game{ended: map[string]string{}}, agent: a, addr: net.JoinHostPort("127.0.0.1", strconv.Itoa(testkit.FreePort(t))), done: make(chan error, 1)} // the agent listens when the test says so
 	o := slot.Options{AgentURL: "http://" + r.addr, RetryEvery: 5 * time.Millisecond, PollWait: time.Second, JoinWait: time.Second,
 		EarlyJoinWait: 200 * time.Millisecond, Log: slog.New(slog.DiscardHandler)}
 	if edit != nil {

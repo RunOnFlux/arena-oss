@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -61,7 +62,7 @@ func readopt(t *testing.T, restartGame bool, duration time.Duration, endReason s
 
 	cfg := testConfig(t, url)
 	cfg.Game.HeartbeatEvery, cfg.Game.Watchdog = 100*time.Millisecond, 2*time.Second
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(testkit.FreePort(t))))
 	if err != nil {
 		t.Fatal(err)
 	}

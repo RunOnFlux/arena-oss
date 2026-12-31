@@ -135,12 +135,7 @@ func TestComms(t *testing.T) {
 	}
 	jwk, _ := jointoken.PublicJWK(&key.PublicKey, "k1")
 	set, _ := json.Marshal(map[string]any{"keys": []any{jwk}})
-	free, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	beaconAt := free.LocalAddr()
-	_ = free.Close()
+	beaconAt := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: testkit.FreePort(t)}
 	node := mapped(t, beaconAt)
 	conf, _ := proto.Marshal(&natsapi.SlotConfig{Version: "v1", Recycle: natsapi.SlotConfig_RECYCLE_RESET,
 		BeaconPort: uint32(node.LocalAddr().(*net.UDPAddr).Port),       //nolint:gosec // a port
