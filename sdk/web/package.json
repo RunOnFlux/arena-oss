@@ -1,6 +1,6 @@
 {
   "name": "@fluxarena/sdk",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "FluxArena's Web SDK: a game client signs its player in, finds a match, connects to its server and joins. No runtime dependency (arena plan P2.5 D10).",
   "license": "Apache-2.0",
   "private": true,

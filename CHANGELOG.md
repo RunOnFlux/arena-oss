@@ -3,7 +3,9 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## Unreleased
+## v0.19.0 (2026-12-31)
+
+Your backend is told what happens in your matches.
 
 - **Webhooks** ([guide](docs/webhooks.md), arena plan P3.1 webhooks T12): FluxArena tells your backend when a match starts, ends or is lost, and
   its result. `sdk/go/webhooks` and `@fluxarena/sdk/webhooks` check that a request is ours and read its event; `sdk/testdata/webhooks.json` has
