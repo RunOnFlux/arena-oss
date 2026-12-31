@@ -38,23 +38,16 @@ value is left out: `partyId` for one who plays alone, `team` in a match without 
 
 ## Check that it is us
 
-The header `X-Arena-Signature` is `t=<Unix seconds>,v1=<signature>`. The signature is the HMAC-SHA256, in hex, of the time, a dot
-and the body exactly as it came, made with your secret. Refuse a request whose signature is wrong or whose time is more than a few
-minutes off.
+The header `X-Arena-Signature` proves it, as it does for [webhooks](webhooks.md#check-that-it-is-us), whose page has the rule for other
+languages. Keep the body as it came, and refuse a request that does not pass. In Go, with [`sdk/go/webhooks`](../sdk/go/webhooks):
 
 ```go
-func fromFluxArena(secret, header string, body []byte, now time.Time) bool {
-	t, sig, ok := strings.Cut(strings.TrimPrefix(header, "t="), ",v1=")
-	sent, err := strconv.ParseInt(t, 10, 64)
-	if !ok || err != nil || now.Sub(time.Unix(sent, 0)).Abs() > 5*time.Minute {
-		return false
-	}
-	h := hmac.New(sha256.New, []byte(secret))
-	h.Write([]byte(t + "."))
-	h.Write(body)
-	return hmac.Equal([]byte(sig), []byte(hex.EncodeToString(h.Sum(nil))))
+func fromFluxArena(secret string, r *http.Request, body []byte) bool {
+	return webhooks.Verify(r.Header.Get(webhooks.SignatureHeader), body, secret) == nil
 }
 ```
+
+In JavaScript or TypeScript, `verifyWebhook` of `@fluxarena/sdk/webhooks` does the same.
 
 ## The answer
 

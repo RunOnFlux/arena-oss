@@ -166,8 +166,17 @@ error web_name
 error web_special
 error web_zip
 error webhook_address_private
+error webhook_address_refused
+error webhook_event_gone
 error webhook_failed
+error webhook_not_on
+error webhooks_max_per_game
 error wrong_address
+
+# What a webhook's match.lost gives as its cause.
+cause slot_ended
+cause slot_failed
+cause unheld
 
 # Of other programs and Flux, and files of other programs.
 other --data-binary

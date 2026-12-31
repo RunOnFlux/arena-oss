@@ -3,6 +3,13 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
+## Unreleased
+
+- **Webhooks** ([guide](docs/webhooks.md), arena plan P3.1 webhooks T12): FluxArena tells your backend when a match starts, ends or is lost, and
+  its result. `sdk/go/webhooks` and `@fluxarena/sdk/webhooks` check that a request is ours and read its event; `sdk/testdata/webhooks.json` has
+  signed requests to test another language's check with. FluxArena sends them from its next update on.
+- [own-servers.md](docs/own-servers.md) checks the request for a server with the same package.
+
 ## v0.18.0 (2026-12-30)
 
 A new game in one command, and end one match while the server's others play on.

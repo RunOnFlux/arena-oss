@@ -236,6 +236,18 @@ A ticket that ends without a match gives its `reason`:
 | `webhook_failed` | Your own server address gave no server for the match, three times | The players are queued again by themselves. See that it answers [as it should](own-servers.md#the-answer) |
 | `webhook_address_private` | Your own server address is not on the public internet | Give your game an address that is, then queue again |
 
+### Webhooks
+
+Of the calls on your game's [webhooks](webhooks.md). What went wrong with a request to your backend stands in words on the webhook's page.
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `webhook_address_refused` | We can't send to that address: it is not `https://`, holds a password or a `#`, is too long, or is an IP address that is not on the public internet. `message` says which | Give another address |
+| `webhooks_max_per_game` | The game has as many webhooks as it may | Delete one, or send several events to one address |
+| `webhook_not_on` | Events can't be sent again to a webhook that is paused or switched off | Turn it on first |
+| `webhook_event_gone` | The event is no longer kept, so it can't be sent again | Read the match from the API |
+| `rate_limited` | More test events in a minute than we send | Wait a little |
+
 ### Chat and the live connection
 
 | Code | Cause | Fix |

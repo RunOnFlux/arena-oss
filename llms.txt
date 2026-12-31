@@ -13,6 +13,7 @@ Addresses are files of the repository https://github.com/RunOnFlux/arena-oss, fr
 - [The player flow: from your page to your game server](docs/player-flow.md): How a player gets from your game client to a match on your server: sign in, queue a ticket, wait for its assignment, connect, and show the seat.
 - [Your game server on FluxArena](docs/game-server.md): What a game server sees when FluxArena runs it: the container it runs in, its ports, the agent beside it and the Arena Contract calls it makes, and the files on its volume.
 - [Matches on your own servers](docs/own-servers.md): FluxArena can match your players and leave the servers to you.
+- [Webhooks: your backend hears what happens](docs/webhooks.md): FluxArena tells your own backend when a match starts, ends or is lost, and what its result was, by a signed request to an address you choose.
 - [Transports: how players reach your game](docs/transports.md): Players connect straight to the node that runs your server, at its IP address and the match's public port: no domain, no proxy in between.
 - [Deploying your game server](docs/deploy.md): How to put your game server on FluxArena: as Go code or as an image, how to check it first, its settings, and how to release it.
 - [The Unity SDK (preview)](docs/unity.md): `sdk/unity` takes a player from your game to a running match: sign in, find a match, connect, join.

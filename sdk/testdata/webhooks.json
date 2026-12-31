@@ -1,0 +1,237 @@
+{
+  "about": "Signed requests that both SDKs' tests read (sdk/go/webhooks, sdk/web/test/webhooks.test.mjs). The secrets are made up. now is Unix seconds; problem is why a request is refused, empty when it passes, and then id is its event's.",
+  "cases": [
+    {
+      "name": "one signature",
+      "signature": "t=1798740245,v1=4de9d4dc10bcf8d65a3451d2d430f34939504f729becba80c4a647769555c202",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798740247,
+      "problem": "",
+      "id": "m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended"
+    },
+    {
+      "name": "a body with letters of more than a byte",
+      "signature": "t=1798740245,v1=122e8ef821ff25effdf2acecd6db362ff00c2d4949488986ada9a42770175a9b",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:results\",\"type\":\"match.result\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.480Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"receivedAt\":\"2026-12-31T18:04:05.480Z\",\"result\":{\"data\":{\"note\":\"Größe ✓\"}}}}",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798740247,
+      "problem": "",
+      "id": "m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:results"
+    },
+    {
+      "name": "two signatures, ours the second",
+      "signature": "t=1798740245,v1=4de9d4dc10bcf8d65a3451d2d430f34939504f729becba80c4a647769555c202,v1=cda7d04203ddd3d9a40db243a90caea78368d73b981375d04227c70d7f85ce25",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        "whsec_YW4gb2xkZXIgc2FtcGxlIHNlY3JldCBmb3IgdGVzdHM"
+      ],
+      "now": 1798740247,
+      "problem": "",
+      "id": "m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended"
+    },
+    {
+      "name": "we have two secrets, it has one",
+      "signature": "t=1798740245,v1=4de9d4dc10bcf8d65a3451d2d430f34939504f729becba80c4a647769555c202",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        "whsec_YW4gb2xkZXIgc2FtcGxlIHNlY3JldCBmb3IgdGVzdHM",
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798740247,
+      "problem": "",
+      "id": "m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended"
+    },
+    {
+      "name": "an entry of a later scheme",
+      "signature": "t=1798740245,v2=abc,v1=4de9d4dc10bcf8d65a3451d2d430f34939504f729becba80c4a647769555c202,x",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798740247,
+      "problem": "",
+      "id": "m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended"
+    },
+    {
+      "name": "spaces between the entries",
+      "signature": "t=1798740245, v1=4de9d4dc10bcf8d65a3451d2d430f34939504f729becba80c4a647769555c202",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798740247,
+      "problem": "",
+      "id": "m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended"
+    },
+    {
+      "name": "five minutes old",
+      "signature": "t=1798740245,v1=4de9d4dc10bcf8d65a3451d2d430f34939504f729becba80c4a647769555c202",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798740545,
+      "problem": "",
+      "id": "m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended"
+    },
+    {
+      "name": "our clock is five minutes slow",
+      "signature": "t=1798740245,v1=4de9d4dc10bcf8d65a3451d2d430f34939504f729becba80c4a647769555c202",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798739945,
+      "problem": "",
+      "id": "m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended"
+    },
+    {
+      "name": "older than five minutes",
+      "signature": "t=1798740245,v1=4de9d4dc10bcf8d65a3451d2d430f34939504f729becba80c4a647769555c202",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798740546,
+      "problem": "age",
+      "id": ""
+    },
+    {
+      "name": "from the future",
+      "signature": "t=1798740245,v1=4de9d4dc10bcf8d65a3451d2d430f34939504f729becba80c4a647769555c202",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798739944,
+      "problem": "age",
+      "id": ""
+    },
+    {
+      "name": "another secret",
+      "signature": "t=1798740245,v1=4de9d4dc10bcf8d65a3451d2d430f34939504f729becba80c4a647769555c202",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        "whsec_YW4gb2xkZXIgc2FtcGxlIHNlY3JldCBmb3IgdGVzdHM"
+      ],
+      "now": 1798740247,
+      "problem": "signature",
+      "id": ""
+    },
+    {
+      "name": "no secret",
+      "signature": "t=1798740245,v1=ddc2ee7d4f25fb3472374b76447c51a4e92ff655a2dbf659c620baa061178f40",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        ""
+      ],
+      "now": 1798740247,
+      "problem": "signature",
+      "id": ""
+    },
+    {
+      "name": "a changed body",
+      "signature": "t=1798740245,v1=4de9d4dc10bcf8d65a3451d2d430f34939504f729becba80c4a647769555c202",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"cancelled\"}}",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798740247,
+      "problem": "signature",
+      "id": ""
+    },
+    {
+      "name": "a changed time",
+      "signature": "t=1798740305,v1=4de9d4dc10bcf8d65a3451d2d430f34939504f729becba80c4a647769555c202",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798740305,
+      "problem": "signature",
+      "id": ""
+    },
+    {
+      "name": "no time",
+      "signature": "v1=4de9d4dc10bcf8d65a3451d2d430f34939504f729becba80c4a647769555c202",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798740247,
+      "problem": "signature",
+      "id": ""
+    },
+    {
+      "name": "no signature",
+      "signature": "t=1798740245",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798740247,
+      "problem": "signature",
+      "id": ""
+    },
+    {
+      "name": "no header",
+      "signature": "",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798740247,
+      "problem": "signature",
+      "id": ""
+    },
+    {
+      "name": "half a signature",
+      "signature": "t=1798740245,v1=4de9d4dc10bcf8d65a3451d2d430f349",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798740247,
+      "problem": "signature",
+      "id": ""
+    },
+    {
+      "name": "only a later scheme",
+      "signature": "t=1798740245,v2=4de9d4dc10bcf8d65a3451d2d430f34939504f729becba80c4a647769555c202",
+      "body": "{\"id\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C:ended\",\"type\":\"match.ended\",\"version\":1,\"occurredAt\":\"2026-12-31T18:04:05.120Z\",\"projectId\":\"prj_01KDA3Y7R2F6ZS4M8K1W9P5V0B\",\"env\":\"production\",\"data\":{\"matchId\":\"m_01KDT7B4M0E8ZV6Q2X9N5R3T1C\",\"region\":\"eu-central\",\"source\":\"matchmaker\",\"mode\":\"duel\",\"map\":\"harbour\",\"maxPlayers\":2,\"players\":[{\"playerId\":\"p_01KDA3YB\",\"partyId\":\"\",\"team\":0},{\"playerId\":\"p_01KDA3YC\",\"partyId\":\"\",\"team\":1}],\"startedAt\":\"2026-12-31T17:56:23.120Z\",\"endedAt\":\"2026-12-31T18:04:05.120Z\",\"durationSeconds\":462,\"reason\":\"completed\"}}",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798740247,
+      "problem": "signature",
+      "id": ""
+    },
+    {
+      "name": "signed, and no event",
+      "signature": "t=1798740245,v1=ca7dcf0301df322e7696bc21c1018a18eea14ad78ee8a7a010334be7d9e66141",
+      "body": "[]",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798740247,
+      "problem": "body",
+      "id": ""
+    },
+    {
+      "name": "signed, and no JSON",
+      "signature": "t=1798740245,v1=d3fdf63335ca4fcf8ae6a02055149c4d15a64aa9d79df92341b330987eafa81e",
+      "body": "hello",
+      "secrets": [
+        "whsec_dGhpcyBpcyBhIHNhbXBsZSBzZWNyZXQgZm9yIHRlc3Q"
+      ],
+      "now": 1798740247,
+      "problem": "body",
+      "id": ""
+    }
+  ]
+}

@@ -15,7 +15,7 @@ var files embed.FS
 type Page struct{ File, Title, Summary, Text string }
 
 // order is the guides' as a new studio reads them. One that is not here comes last.
-var order = []string{"ai-agents.md", "arena-dev.md", "framework.md", "web-sdk.md", "player-flow.md", "game-server.md", "own-servers.md", "transports.md",
+var order = []string{"ai-agents.md", "arena-dev.md", "framework.md", "web-sdk.md", "player-flow.md", "game-server.md", "own-servers.md", "webhooks.md", "transports.md",
 	"deploy.md", "unity.md", "billing.md", "errors.md"}
 
 // Pages are the guides, whole. llms.txt is made from them, and FluxArena's MCP server serves them as resources.

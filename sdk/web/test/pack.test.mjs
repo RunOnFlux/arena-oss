@@ -16,7 +16,7 @@ test("the packed SDK installs and works in an empty project", () => {
   try {
     const [packed] = JSON.parse(run(root, "npm", "pack", "--json", "--ignore-scripts", "--pack-destination", dir));
     const files = packed.files.map((f) => f.path);
-    for (const f of ["LICENSE", "README.md", "package.json", "dist/src/index.js", "dist/src/index.d.ts", "dist/src/chat.js", "dist/src/lobbies.js", "dist/src/voice.js"]) {
+    for (const f of ["LICENSE", "README.md", "package.json", "dist/src/index.js", "dist/src/index.d.ts", "dist/src/chat.js", "dist/src/lobbies.js", "dist/src/voice.js", "dist/src/webhooks.js"]) {
       assert.ok(files.includes(f), `${f} is not in the package`);
     }
     assert.deepEqual(files.filter((f) => !/^(LICENSE|README\.md|package\.json|dist\/src\/[a-z]+(\.d\.ts|\.js))$/.test(f)), []);
@@ -26,9 +26,10 @@ test("the packed SDK installs and works in an empty project", () => {
 import { Chat } from "@fluxarena/sdk/chat";
 import { Lobbies, type Lobby } from "@fluxarena/sdk/lobbies";
 import { joinVoice } from "@fluxarena/sdk/voice";
-const all: unknown[] = [Auth, Keys, LiveConfig, Matchmaking, join, Chat, Lobbies, joinVoice];
+import { readWebhook, type WebhookEvent } from "@fluxarena/sdk/webhooks";
+const all: unknown[] = [Auth, Keys, LiveConfig, Matchmaking, join, Chat, Lobbies, joinVoice, readWebhook];
 if (all.some((x) => typeof x !== "function")) throw new Error("something is missing");
-export type L = Lobby;
+export type L = Lobby | WebhookEvent;
 `);
     for (const [module, resolution] of [["esnext", "bundler"], ["nodenext", "nodenext"]]) {
       run(dir, "node", join(root, "node_modules/typescript/bin/tsc"), "--strict", "--target", "es2022", "--lib", "es2022,dom", "--module", module, "--moduleResolution", resolution, "use.ts");
