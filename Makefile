@@ -15,7 +15,7 @@ export KIOTA_TUTORIAL_ENABLED := false
 # MOD=<path> limits tests to one component, e.g. MOD=agent or MOD=contract/testkit.
 PKGS := $(if $(MOD),./$(MOD)/...,./...)
 
-.PHONY: help bootstrap doctor sources sources-check gen gen-check lint test e2e ui ui-visual ui-a11y build image-probe image-mockagent image-agent image-runtime image-runtime-go image-sample image-webgame check check-reset
+.PHONY: help bootstrap doctor sources sources-check gen gen-check lint test e2e ui ui-visual ui-a11y build image-probe image-mockagent image-agent image-runtime image-runtime-go image-sample image-webgame docs docs-serve check check-reset
 
 # A step of `make check` with nothing to test yet prints SKIPPED and is listed again when check ends, so a pass
 # never hides an empty layer (arena plan P1.0 D27).
@@ -62,14 +62,25 @@ lint: ## vacuum on the contract's specs (every warning fails), golangci-lint; wh
 	for spec in contract/openapi/agent.yaml contract/openapi/control.yaml launcher/api/launcher.yaml; do \
 	  vacuum lint -r contract/openapi/vacuum.yaml --fail-severity warn -d --no-banner --no-style "$$spec" || exit 1; done
 	golangci-lint run ./...
+	cd tools/site && golangci-lint run ./...
 	@for os in windows darwin; do echo "studio code for $$os"; \
 	  GOOS=$$os go vet $(STUDIO) && GOOS=$$os go build -o /dev/null ./cli || exit 1; \
 	  for p in $$(go list $(STUDIO)); do GOOS=$$os go test -c -o /dev/null "$$p" || exit 1; done; done
 
-test: ## Unit and conformance tests (MOD= for one component, sdk/web for the Web SDK's, sdk/unity for the Unity SDK's, with .NET and arena dev); the conformance suite's tests use Docker
-	@if [[ "$(MOD)" != sdk/web && "$(MOD)" != sdk/unity ]]; then go test -race -count=1 -timeout 25m $(PKGS); fi
+test: ## Unit and conformance tests (MOD= for one component, sdk/web for the Web SDK's, sdk/unity for the Unity SDK's, with .NET and arena dev, tools/site for the docs site's, with Node); the conformance suite's tests use Docker
+	@if [[ "$(MOD)" != sdk/web && "$(MOD)" != sdk/unity && "$(MOD)" != tools/site ]]; then go test -race -count=1 -timeout 25m $(PKGS); fi
+	@if [[ -z "$(MOD)" || "$(MOD)" == tools/site ]]; then cd tools/site && go test -count=1 ./...; fi
 	@if [[ -z "$(MOD)" || "$(MOD)" == sdk/web ]]; then cd sdk/web && npm ci --no-audit --no-fund --silent && npm test; fi
 	@if [[ -z "$(MOD)" || "$(MOD)" == sdk/unity ]]; then mkdir -p bin && go build -o bin/arena ./cli && ARENA=$(CURDIR)/bin/arena dotnet test sdk/unity-tests/Tests --nologo -v quiet --logger "console;verbosity=minimal" $(if $(T),--filter "$(T)"); fi
+
+DOCS_BASE ?= /
+DOCS_ADDR ?= 127.0.0.1:8790
+
+docs: ## Build the docs site into bin/docs, plain files for any host, from docs/, the contract and the CLI (arena plan P2.10 T28); DOCS_BASE=/docs/ for one that does not stand at its address's root
+	cd tools/site && go run . -out $(CURDIR)/bin/docs -base $(DOCS_BASE)
+
+docs-serve: ## Build the docs site and show it on this computer, at DOCS_ADDR (127.0.0.1:8790)
+	cd tools/site && go run . -out $(CURDIR)/bin/docs -base $(DOCS_BASE) -serve $(DOCS_ADDR)
 
 e2e: ## Nothing to do: flow tests live in arena
 	@echo "e2e: flow tests live in arena (test/e2e)"
@@ -85,8 +96,11 @@ ui: ## The Web SDK and arena dev in real Chromium, and the Unity SDK's client be
 ui-visual: ## Nothing to do: no UI in arena-oss
 	@echo "ui-visual: no UI in arena-oss"
 
-ui-a11y: ## Nothing to do: no UI in arena-oss
-	@echo "ui-a11y: no UI in arena-oss"
+ui-a11y: docs ## The docs site in real Chromium: keyboard, phone, no JavaScript, no other host, and axe with AXE=<axe.min.js>; SHOTS=<folder> takes pictures (arena plan P2.10 T28): SKIPPED where Playwright's pinned Chromium is not installed
+	@cd sdk/web && npm ci --no-audit --no-fund --silent
+	@if ! node -e 'process.exit(require("fs").existsSync(require("./sdk/web/node_modules/playwright-core").chromium.executablePath()) ? 0 : 1)'; then \
+	  echo "ui-a11y: SKIPPED: no Chromium (npx playwright-core install chromium, in sdk/web)"; \
+	else node tools/site/browser/run.mjs; fi
 
 build: ## Build the commands into bin/ (the CLI as bin/arena, the agent as bin/agent, the example games as bin/echo-game, bin/echo-client, bin/web-game and bin/web-game-client), the contract's TypeScript and C# clients, and the example server in C#
 	go build -o bin/arena ./cli

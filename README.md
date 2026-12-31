@@ -78,7 +78,7 @@ tells you which level it passes. With `--matches <n>` it also checks that severa
 
 | Part | Where | Status |
 | --- | --- | --- |
-| Arena Contract 1.6: spec, JSON Schemas, Go, TypeScript and C# clients | [`contract/`](contract) | Available |
+| Arena Contract 1.7: spec, JSON Schemas, Go, TypeScript and C# clients | [`contract/`](contract) | Available |
 | Conformance suite and `arena contract test` | [`contract/conformance/`](contract/conformance), [`cli/`](cli) | Available |
 | The agent that runs beside every game server | [`agent/`](agent) | Available |
 | Echo game: a level 1 example in one readable file | [`examples/echo-game/`](examples/echo-game) | Available |
@@ -148,6 +148,12 @@ image's launcher as on a server. To choose the images yourself:
 ```sh
 bin/arena contract test --image <runtime image> --bundle game.arenabundle \
   --agent-image <agent image> --agent-binary /agent --ports 7001/udp
+```
+
+The guides as a site, with search and a reference of the contract and the CLI, on your own computer:
+
+```sh
+make docs-serve                                              # http://127.0.0.1:8790; make docs only writes it, into bin/docs
 ```
 
 ## On the roadmap

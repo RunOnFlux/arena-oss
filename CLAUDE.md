@@ -23,6 +23,10 @@ container on the committed tree. A step with nothing to test prints SKIPPED and 
 `make test MOD=tools/docscheck` checks every page: links, names and samples. A name that is FluxArena's own goes into
 `docs/outside.txt` once you looked it up; a part of a program is a plain `go`, `ts` or `js` block, a whole one `go compile`.
 
+`make docs` builds the docs site into `bin/docs` from `docs/*.md`, the contract's specs and the CLI's help, and `make docs-serve` shows it
+(`tools/site`, a module of its own: arena plan P2.10 D46). A new guide needs a line in `tools/site/nav.go`, or the build fails.
+`make test MOD=tools/site` checks it, `make ui-a11y` in a browser.
+
 ## Rules
 
 - **Public code:** nothing here may hold secrets, staff tools or cross-tenant logic; that belongs in `arena`.

@@ -1,0 +1,113 @@
+{{define "icon-menu"}}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>{{end -}}
+{{define "icon-search"}}<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>{{end -}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{if eq .Slug "index"}}FluxArena docs{{else}}{{.Title}} · FluxArena docs{{end}}</title>
+<meta name="description" content="{{.Summary}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FluxArena docs">
+<meta property="og:title" content="{{.Title}}">
+<meta property="og:description" content="{{.Summary}}">
+<meta name="twitter:card" content="summary">
+<meta name="color-scheme" content="light dark">
+{{- if .NotFound}}
+<meta name="robots" content="noindex">
+{{- else}}
+<link rel="alternate" type="text/markdown" href="{{.Slug}}.md" title="This page as Markdown">
+{{- end}}
+<link rel="icon" type="image/svg+xml" href="{{.Root}}assets/favicon.svg">
+<link rel="preload" as="font" type="font/woff2" href="{{.Root}}assets/fonts/inter-400.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="{{.Root}}assets/fonts/space-grotesk-700.woff2" crossorigin>
+<link rel="stylesheet" href="{{.Root}}assets/site.css?v={{.Version}}">
+<script src="{{.Root}}assets/theme.js?v={{.Version}}"></script>
+<script type="module" src="{{.Root}}assets/site.js?v={{.Version}}"></script>
+</head>
+<body data-root="{{.Root}}" class="{{if eq .Slug "index"}}home{{else if .NotFound}}lost{{else}}guide{{end}}">
+<a class="skip" href="#main">Skip to the text</a>
+<header class="top">
+  <button class="icon menu" type="button" popovertarget="nav" aria-label="All pages">{{template "icon-menu"}}</button>
+  <a class="brand" href="{{href .Root "index"}}"><img src="{{.Root}}assets/favicon.svg" width="24" height="24" alt=""><span>FluxArena <b>docs</b></span></a>
+  <button class="find" type="button" id="find" hidden>{{template "icon-search"}}<span>Search the docs</span><kbd>/</kbd></button>
+  <a class="repo" href="{{.Repo}}">GitHub</a>
+  <button class="icon" type="button" id="theme" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path class="half" d="M12 4a8 8 0 0 1 0 16z"/></svg></button>
+</header>
+<div class="frame">
+<nav id="nav" class="nav" popover aria-label="All pages">
+  <p class="nav-top"><strong>All pages</strong><button class="icon" type="button" popovertarget="nav" popovertargetaction="hide" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></p>
+{{- $v := .}}
+{{- range .Nav}}
+  <h2>{{.Name}}</h2>
+  <ul>
+  {{- range .Pages}}
+    <li><a href="{{href $v.Root .Slug}}"{{if eq .Slug $v.Slug}} aria-current="page"{{end}}>{{.Label}}{{with .Note}} <small>{{.}}</small>{{end}}</a></li>
+  {{- end}}
+  </ul>
+{{- end}}
+</nav>
+<main id="main" tabindex="-1">
+<article>
+{{- if .NotFound}}
+  <h1>{{.Title}}</h1>
+  <p class="lead">{{.Summary}} Search for what you need, or start at one of these:</p>
+  <ul class="ways">
+    <li><a href="{{href .Root "index"}}">Overview</a> What FluxArena is, and where to begin</li>
+    <li><a href="{{href .Root "ai-agents"}}">From nothing to a live match</a> Every step, with its commands</li>
+    <li><a href="{{href .Root "errors"}}">Error codes</a> What a code means, and the fix</li>
+  </ul>
+{{- else}}
+  <div class="title">
+    {{- if ne .Slug "index"}}
+    <p class="where">{{.Group}}</p>
+    {{- end}}
+    <h1>{{.Title}}</h1>
+    <p class="tools"><button type="button" id="copy-page" hidden>Copy page as Markdown</button><a href="{{.Slug}}.md">View as Markdown</a></p>
+  </div>
+  {{- if and .Contents (ne .Slug "index")}}
+  <details class="contents-small"><summary>On this page</summary><ul>
+    {{- range .Contents}}{{if eq .Level 2}}
+    <li><a href="#{{.ID}}">{{.Text}}</a></li>{{end}}{{end}}
+  </ul></details>
+  {{- end}}
+  <div class="text">
+{{.Body}}
+  </div>
+  <footer class="end">
+    <p>{{if .Edit}}<a href="{{.Edit}}">Edit this page on GitHub</a>{{else}}<a href="{{.Source}}">Made from the source on GitHub</a>{{end}}
+    <a href="{{.Repo}}issues">Report a mistake</a></p>
+    <nav aria-label="Previous and next page">
+      {{- with .Prev}}
+      <a class="prev" href="{{href $v.Root .Slug}}"><span>Previous</span>{{.Label}}</a>
+      {{- end}}
+      {{- with .Next}}
+      <a class="next" href="{{href $v.Root .Slug}}"><span>Next</span>{{.Label}}</a>
+      {{- end}}
+    </nav>
+  </footer>
+{{- end}}
+</article>
+{{- if and .Contents (ne .Slug "index")}}
+<nav class="contents" aria-label="On this page">
+  <h2>On this page</h2>
+  <ul>
+  {{- range .Contents}}
+    <li{{if eq .Level 3}} class="sub"{{end}}><a href="#{{.ID}}">{{.Text}}</a></li>
+  {{- end}}
+  </ul>
+</nav>
+{{- end}}
+</main>
+</div>
+<dialog id="search" aria-label="Search the docs">
+  <form method="dialog">
+    {{template "icon-search"}}
+    <input id="search-text" type="search" role="combobox" aria-expanded="false" aria-controls="search-found" aria-autocomplete="list" aria-label="Search the docs" placeholder="Search guides, calls and error codes" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="submit" aria-label="Close the search"><kbd>Esc</kbd></button>
+  </form>
+  <div id="search-found" role="listbox" aria-label="Results"></div>
+  <p id="search-says" role="status"></p>
+</dialog>
+</body>
+</html>

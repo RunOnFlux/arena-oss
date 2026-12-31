@@ -92,7 +92,7 @@ func Open(root, arena string) (*Repo, error) {
 // versions of others' code.
 func isSource(f string) bool {
 	return !strings.HasSuffix(f, ".md") && !strings.HasSuffix(f, "package-lock.json") && !strings.HasSuffix(f, "packages.lock.json") &&
-		!strings.HasPrefix(f, "tools/docscheck/") && !strings.HasPrefix(f, "docs/") && !strings.HasPrefix(f, "llms")
+		!strings.HasPrefix(f, "tools/docscheck/") && !strings.HasPrefix(f, "tools/site/") && !strings.HasPrefix(f, "docs/") && !strings.HasPrefix(f, "llms")
 }
 
 func (r *Repo) read(f, text string) {
