@@ -32,7 +32,7 @@ It exits 0 when all went well, 1 when the work failed, and 2 when it was called 
 | *which game?* | No game was named | `--project <prj_...>`, `ARENA_PROJECT`, or `project` in [`arena.toml`](deploy.md#keep-the-settings-in-arenatoml) |
 | *arena.toml, line …* | A key it does not know, or a wrong value, on that line | Correct it. The [keys](deploy.md#keep-the-settings-in-arenatoml) are the names of the flags |
 | *arena.toml: it is saved as UTF-16* | An older PowerShell's `>` writes UTF-16 | Save it as UTF-8 |
-| *an image's port is <number>…* | An image names its ports' numbers; code does not, since its runtime numbers them | `--port 7001/udp:game` with `--image`, `--port udp:game` with `--upload` |
+| *an image's port is* `<number>…` | An image names its ports' numbers; code does not, since its runtime numbers them | `--port 7001/udp:game` with `--image`, `--port udp:game` with `--upload` |
 | *stopped waiting*, *had not ended after …* | `--wait` was stopped, or its time ran out. The check or the release goes on | Run the same command again to follow it, with a longer `--wait-timeout` if need be |
 | *The release may have started* | The connection broke before FluxArena answered | Run the same command again: it starts no second release |
 | *the studio wants a member to confirm this release* | An agent's release to production | Have a member confirm it in the console, **Developers › AI agents**, then run the command it printed |

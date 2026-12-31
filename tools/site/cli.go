@@ -24,16 +24,17 @@ var commands = []command{
 	{"arena dev", []string{"dev", "-h"}, "Runs a game's server on your computer with a stand-in for FluxArena, and opens players in browser tabs. It needs no account and no Docker. Guide: [Your game on your own computer](../docs/arena-dev.md)."},
 	{"arena build", []string{"build", "-h"}, "Compiles a Go server for FluxArena's machines, or checks a Linux server that your own tools built, and packs it into one `.arenabundle` file. Guide: [Code or image](../docs/deploy.md#code-or-image)."},
 	{"arena check", []string{"check", "-h"}, "Plays test matches with your server code in Docker, as FluxArena does before a release, and says what does not pass. Guide: [Check it first](../docs/deploy.md#check-it-first)."},
-	{"arena deploy --upload", []string{"deploy", "-h"}, "Uploads your server's code and adds it as a build of your game. It releases nothing. Guide: [Deploying your game server](../docs/deploy.md)."},
+	{"arena deploy", []string{"deploy", "-h"}, "Adds a build of your game: your server's code with `--upload`, or an image in your registry with `--image`. It releases nothing. An [`arena.toml`](../docs/deploy.md#keep-the-settings-in-arenatoml) keeps its flags. Guide: [Deploying your game server](../docs/deploy.md)."},
 	{"arena deploy --web", []string{"deploy", "--web", "x", "-h"}, "Uploads a browser game's files and publishes them on the game's own link. Guide: [Your browser game](../docs/deploy.md#your-browser-game)."},
+	{"arena release", []string{"release", "-h"}, "Releases a build to staging or production, or goes back to an earlier one. Guide: [Release it](../docs/deploy.md#release-it)."},
 	{"arena contract test", []string{"contract", "test", "-h"}, "Checks a server image against the Arena Contract in Docker, and says which level it passes. Guide: [Test it on your machine](../docs/game-server.md#test-it-on-your-machine)."},
 }
 
 // variables are what the CLI reads from the environment; TestCLIReference finds each in the CLI's source.
 var variables = [][2]string{
-	{"ARENA_TOKEN", "The token `arena deploy` acts with: a member's or an AI agent's. There is no flag for it, so that it stays out of your shell's history"},
+	{"ARENA_TOKEN", "The token `arena deploy` and `arena release` act with: a member's or an AI agent's. There is no flag for it, so that it stays out of your shell's history"},
 	{"ARENA_API", "The API's address, as `--api`"},
-	{"ARENA_PROJECT", "The game's ID, as `--project`"},
+	{"ARENA_PROJECT", "The game's ID, as `--project`; it wins over `arena.toml`"},
 	{"ARENA_IMAGES", "The repository of FluxArena's images, as `--images` of `arena check`"},
 	{"ARENA_MOCKAGENT_IMAGE", "The mock agent's image, as `--agent-image` of `arena contract test`"},
 }
@@ -93,7 +94,7 @@ func ask(arena string, args ...string) string {
 	return out.String() // -h and no command at all exit with 2
 }
 
-var aUsage = regexp.MustCompile(`^(?:usage: |       )arena ([a-z]+(?: test| --upload| --web)?)`)
+var aUsage = regexp.MustCompile(`^(?:usage: |       )arena ([a-z]+(?: test| --web)?)`)
 
 // usages are the forms of each command, from what the CLI prints when it is given none.
 func usages(text string) map[string][]string {
@@ -108,7 +109,9 @@ func usages(text string) map[string][]string {
 		}
 		if forms := found[name]; len(forms) > 0 && strings.HasPrefix(line, "        ") { // it goes on
 			forms[len(forms)-1] += " " + strings.TrimSpace(line)
+			continue
 		}
+		name = "" // a note, such as what [build settings] are: the flags below have it
 	}
 	return found
 }
