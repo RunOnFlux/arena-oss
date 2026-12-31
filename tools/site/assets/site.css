@@ -277,7 +277,7 @@ mark { background: none; color: var(--accent); font-weight: 600; }
   /* A command broken at a dash reads as another one: it scrolls instead, under its button. */
   .home-part .code pre { padding-right: 14px; font-size: 12.5px; white-space: pre; overflow-wrap: normal; }
   .home-part .code pre code { display: inline-block; padding-right: 60px; }
-  .home-part .code-bar { background: var(--bg); }
+  .home-part .code-bar { top: 0; right: 0; padding: 4px 4px 4px 0; background: var(--bg); }
   .anchor { display: none; }
   /* A row is a card: the first cell its head, the others under the names of their columns. */
   thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
