@@ -49,7 +49,7 @@ func parseWeb(args []string, stderr io.Writer) (webOptions, error) {
 	f.SetOutput(stderr)
 	var o webOptions
 	f.StringVar(&o.source, "web", "", "the browser game: the folder with its index.html, or a ZIP of it")
-	f.StringVar(&o.project, "project", os.Getenv("ARENA_PROJECT"), "the game (prj_...); ARENA_PROJECT sets it too")
+	f.StringVar(&o.project, "project", os.Getenv("ARENA_PROJECT"), "the game (prj_...); ARENA_PROJECT and arena.toml set it too")
 	f.StringVar(&o.api, "api", os.Getenv("ARENA_API"), "the public API's address, e.g. https://api.example.com; ARENA_API sets it too")
 	f.StringVar(&o.env, "web-env", "staging", "the link to publish on: staging, production, or none to upload only")
 	f.StringVar(&o.clientKey, "client-key", "", "the environment's client key (ck_...), which the page reads from /arena.json; kept from the last time when left out")
@@ -59,13 +59,17 @@ func parseWeb(args []string, stderr io.Writer) (webOptions, error) {
 	if err := f.Parse(args); err != nil {
 		return o, err
 	}
+	if err := o.readFile(); err != nil {
+		return o, err
+	}
+	o.project = o.file.projectOr(o.project)
 	switch {
 	case f.NArg() > 0:
 		return o, fmt.Errorf("unexpected %q", f.Arg(0))
 	case o.source == "":
 		return o, errors.New("--web needs the game's folder or ZIP")
 	case o.project == "":
-		return o, errors.New("--project is required")
+		return o, errNoProject
 	case o.parallel < 1:
 		return o, errors.New("--parallel is at least 1")
 	case o.env != "staging" && o.env != "production" && o.env != "none":
@@ -103,18 +107,16 @@ type webDeployed struct {
 func runWeb(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	o, err := parseWeb(args, stderr)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "arena deploy: %v\n%s\n", err, webUsage)
-		return 2
+		return misused(stderr, "deploy", err, webUsage)
 	}
-	token := os.Getenv("ARENA_TOKEN")
-	if token == "" {
-		_, _ = fmt.Fprintln(stderr, "arena deploy: ARENA_TOKEN is not set: a member's session or an AI agent's token")
-		return 2
-	}
-	d, err := deployWeb(ctx, &client{base: o.api, token: token, http: &http.Client{}}, o, stderr)
+	c, err := newClient(o.api)
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "arena deploy:", err)
-		return 1
+		return misused(stderr, "deploy", err, "")
+	}
+	o.file.say(stderr)
+	d, err := deployWeb(ctx, c, o, stderr)
+	if err != nil {
+		return failed(stderr, "deploy", err)
 	}
 	if o.asJSON {
 		enc := json.NewEncoder(stdout)

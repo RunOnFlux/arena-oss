@@ -27,27 +27,35 @@ import (
 // (getCodeUpload), so an upload cut off resumes where it stopped. --wait follows the build's check and exits 0 only
 // on a pass. --upload-only stops at the code version, for a build added elsewhere, as by an agent's add_build.
 //
+// `arena deploy --image` (arena plan P2.2 T14, D15) adds an image in a registry as a build, with the same settings, wait
+// and output. arena.toml gives what the flags leave out (settings.go).
+//
 // The caller is the Bearer token in ARENA_TOKEN: a member's session or an AI agent's token (P2.8 Q6). How a person
-// gets a session for the CLI is P2.1 Q15's; this command only sends what it is given. arena.toml and --image are
-// P2.2 T14's; the flags below are P2.2 D15's that apply to a code build.
+// gets a session for the CLI is P2.1 Q15's; this command only sends what it is given.
 
-const deployUsage = "usage: arena deploy --upload <bundle or Go package folder> --project <prj_...> [--api <url>]\n" +
-	"                    [--port <udp|tcp|both|ws>[:<name>]]... [--size s|m|l] [--players-per-match n] [--matches-per-server n] [--ports-per-match n] [--containers n]\n" +
-	"                    [--transport <webtransport|ws>[:<path>]|udp|tcp-tls]...\n" +
-	"                    [--max-match <duration>] [--between-matches exit|reset] [--readiness probe|api] [--env KEY=VALUE]...\n" +
-	"                    [--settings-from <environment>] [--framework <go/x.y.z|none>] [--parallel n] [--wait [--wait-timeout <duration>]] [--json]\n" +
+const deployUsage = "usage: arena deploy --upload <bundle or Go package folder> --project <prj_...> [--api <url>] [build settings]\n" +
+	"                    [--framework <go/x.y.z|none>] [--parallel n] [--wait [--wait-timeout <duration>]] [--json]\n" +
+	"       arena deploy --image <repository:tag> --project <prj_...> [--api <url>] [build settings]\n" +
+	"                    [--data-path <path>] [--framework <go/x.y.z>] [--wait [--wait-timeout <duration>]] [--json]\n" +
 	"       arena deploy --upload <bundle or Go package folder> --upload-only --project <prj_...> [--api <url>] [--json]\n" +
 	"       arena deploy --web <folder or .zip of the browser game> --project <prj_...> [--api <url>] [--web-env staging|production|none]\n" +
 	"                    [--client-key <ck_...>] [--queue <name>] [--json]\n" +
+	"  build settings:   [--port <udp|tcp|both|ws>[:<name>]]..., of an image [--port <number>[/<udp|tcp|both|ws>][:<name>]]...\n" +
+	"                    [--size s|m|l] [--players-per-match n] [--matches-per-server n] [--ports-per-match n] [--containers n]\n" +
+	"                    [--transport <webtransport|ws>[:<path>]|udp|tcp-tls]... [--max-match <duration>] [--between-matches exit|reset]\n" +
+	"                    [--readiness probe|api, of an image also file] [--env KEY=VALUE]... [--test-client <image>] [--settings-from <environment>]\n" +
+	"  arena.toml in this folder: project, and under [build] any of these settings, image and upload; a flag wins over it\n" +
 	"  ARENA_TOKEN: a member's session or an AI agent's token; ARENA_API: the API's address, as --api"
 
 // The upload's own behaviour, not the platform's tunables (those are artifacts' settings, read on the server).
 const (
 	partTries = 4                // a part is sent at most this many times, on fresh links
-	waitEvery = 2 * time.Second  // how often --wait reads the build
 	reqLimit  = 64 << 10         // the most bytes of an API answer read
 	putLimit  = 30 * time.Minute // the longest one part's PUT may take
 )
+
+// waitEvery is how often --wait asks again; the tests shorten it.
+var waitEvery = 2 * time.Second
 
 // u64 is a 64-bit integer of the public API's JSON: a string (protojson), or a number.
 type u64 uint64
@@ -93,11 +101,13 @@ type (
 	}
 	buildDetail struct {
 		Build struct {
-			ID   string `json:"id"`
-			Code *struct {
+			ID      string `json:"id"`
+			Repotag string `json:"repotag,omitempty"`
+			Digest  string `json:"digest,omitempty"`
+			Code    *struct {
 				CodeVersionID string `json:"codeVersionId"`
 				Sha256        string `json:"sha256"`
-			} `json:"code"`
+			} `json:"code,omitempty"`
 			Settings *struct {
 				MatchesPerServer int               `json:"matchesPerServer"`
 				PortsPerMatch    int               `json:"portsPerMatch"`
@@ -117,6 +127,8 @@ type apiError struct {
 	Code      string `json:"code"`
 	Message   string `json:"message"`
 	RequestID string `json:"requestId"`
+	// confirmation is the member's confirmation an agent's call waits for (cnf_...).
+	confirmation string
 }
 
 func (e *apiError) Error() string {
@@ -126,7 +138,21 @@ func (e *apiError) Error() string {
 // client calls the public API with a Bearer token.
 type client struct {
 	base, token string
-	http        *http.Client
+	// confirmation goes with an agent's call that a member confirmed (cnf_...).
+	confirmation string
+	http         *http.Client
+}
+
+// confirmationHeader names a confirmation, in the answer that asks for one and in the call it allows.
+const confirmationHeader = "Arena-Confirmation"
+
+// newClient is a client of the API as the one whose token is in ARENA_TOKEN.
+func newClient(api string) (*client, error) {
+	token := os.Getenv("ARENA_TOKEN")
+	if token == "" {
+		return nil, errors.New("ARENA_TOKEN is not set: a member's session or an AI agent's token")
+	}
+	return &client{base: api, token: token, http: &http.Client{}}, nil
 }
 
 // call sends in as JSON (nil: no body) and reads the answer into out (nil: none).
@@ -147,6 +173,9 @@ func (c *client) call(ctx context.Context, method, path string, in, out any) err
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if c.confirmation != "" {
+		req.Header.Set(confirmationHeader, c.confirmation)
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return err
@@ -157,7 +186,7 @@ func (c *client) call(ctx context.Context, method, path string, in, out any) err
 		return err
 	}
 	if resp.StatusCode >= http.StatusBadRequest {
-		e := &apiError{Status: resp.StatusCode}
+		e := &apiError{Status: resp.StatusCode, confirmation: resp.Header.Get(confirmationHeader)}
 		if json.Unmarshal(b, e) != nil || e.Code == "" {
 			e.Code, e.Message = strings.ToLower(strings.ReplaceAll(http.StatusText(resp.StatusCode), " ", "_")), strings.TrimSpace(string(b))
 		}
@@ -203,38 +232,58 @@ func (c *client) put(ctx context.Context, link string, b []byte) error {
 	return nil
 }
 
-// deployOptions are a parsed `arena deploy --upload`.
+// deployOptions are a parsed `arena deploy`: an upload has a source, an image its name and tag.
 type deployOptions struct {
-	source, project, api, settingsFrom string
-	settings                           map[string]any
-	framework                          string // what --framework says; empty: found in a folder, not known of a bundle
-	parallel                           int
-	uploadOnly, wait                   bool
-	waitTimeout                        time.Duration
-	asJSON                             bool
+	source, image, project, api, settingsFrom string
+	settings                                  map[string]any
+	framework                                 string // what --framework says; empty: found in a folder, not known of a bundle
+	parallel                                  int
+	uploadOnly, wait                          bool
+	waitTimeout                               time.Duration
+	asJSON                                    bool
+	file                                      *fileSettings
 }
 
-// portList is the repeatable --port of a code build: a protocol and a name; the runtime numbers them (P2.8 D7).
-type portList []map[string]any
+// portList is the repeatable --port, read once it is known what is deployed.
+type portList []string
 
-func (p *portList) String() string { return fmt.Sprint(*p) }
+func (p *portList) String() string     { return strings.Join(*p, ", ") }
+func (p *portList) Set(v string) error { *p = append(*p, v); return nil }
 
-func (p *portList) Set(v string) error {
-	proto, name, _ := strings.Cut(v, ":")
-	if _, err := strconv.Atoi(strings.Split(proto, "/")[0]); err == nil {
-		return fmt.Errorf("--port %q: a code build's ports are numbered by its runtime (ARENA_PORTS): give <udp|tcp|both|ws>[:<name>]", v)
+// ports are the build's ports. Code has a protocol and a name for each, and its runtime numbers them (P2.8 D7); an image
+// has their numbers, and may leave out the protocol: its transports say it (arena plan P2.2-transports D5).
+func (p portList) ports(image bool) ([]map[string]any, error) {
+	var out []map[string]any
+	for _, v := range p {
+		port := map[string]any{}
+		proto, name, _ := strings.Cut(v, ":")
+		if image {
+			num, of, given := strings.Cut(proto, "/")
+			n, err := strconv.ParseUint(num, 10, 16)
+			if err != nil || n == 0 || given && of == "" {
+				return nil, fmt.Errorf("--port %q: an image's port is <number>[/<udp|tcp|both|ws>][:<name>], such as 7001/udp:game", v)
+			}
+			port["number"], proto = n, of
+		} else if _, err := strconv.Atoi(strings.Split(proto, "/")[0]); err == nil {
+			return nil, fmt.Errorf("--port %q: a code build's ports are numbered by its runtime (ARENA_PORTS): give <udp|tcp|both|ws>[:<name>]", v)
+		}
+		switch proto {
+		case "udp", "tcp", "both", "ws":
+			port["protocol"] = "PROTOCOL_" + strings.ToUpper(proto)
+		case "":
+			if image {
+				break
+			}
+			fallthrough
+		default:
+			return nil, fmt.Errorf("--port %q: the protocol is udp, tcp, both or ws", v)
+		}
+		if name != "" {
+			port["name"] = name
+		}
+		out = append(out, port)
 	}
-	switch proto {
-	case "udp", "tcp", "both", "ws":
-	default:
-		return fmt.Errorf("--port %q: the protocol is udp, tcp, both or ws", v)
-	}
-	port := map[string]any{"protocol": "PROTOCOL_" + strings.ToUpper(proto)}
-	if name != "" {
-		port["name"] = name
-	}
-	*p = append(*p, port)
-	return nil
+	return out, nil
 }
 
 // transport is one way players connect (arena plan P2.2-transports).
@@ -281,10 +330,11 @@ func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 	var ways transportList
 	var env envList
 	fs.StringVar(&o.source, "upload", "", "the code bundle to upload (arena build's .arenabundle), or a Go package folder to build first")
+	fs.StringVar(&o.image, "image", "", "the image to add as a build, <namespace>/<repository>:<tag> with a registry's address before it if it is not Docker Hub's; a tag of its own for every version")
 	fs.BoolVar(&o.uploadOnly, "upload-only", false, "upload the code, print its code version's ID and add no build")
-	fs.StringVar(&o.project, "project", os.Getenv("ARENA_PROJECT"), "the game (prj_...); ARENA_PROJECT sets it too")
+	fs.StringVar(&o.project, "project", os.Getenv("ARENA_PROJECT"), "the game (prj_...); ARENA_PROJECT and arena.toml set it too")
 	fs.StringVar(&o.api, "api", os.Getenv("ARENA_API"), "the public API's address, e.g. https://api.example.com; ARENA_API sets it too")
-	fs.Var(&ports, "port", "a port the server listens on, <udp|tcp|both|ws>[:<name>], in order (repeatable)")
+	fs.Var(&ports, "port", "a port the server listens on, in order (repeatable): <udp|tcp|both|ws>[:<name>] for code, <number>[/<udp|tcp|both|ws>][:<name>] for an image")
 	fs.Var(&ways, "transport", "a way players connect to each match's first port: webtransport:/path, ws:/path, udp or tcp-tls, in the order they try them (repeatable); on our framework webtransport:/play and ws:/play when left out")
 	size := fs.String("size", "", "the server's size: s, m or l")
 	players := fs.Uint("players-per-match", 0, "the most players a match takes")
@@ -293,7 +343,9 @@ func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 	containers := fs.Uint("containers", 0, "game containers per server, where your plan allows more than one: each runs the game by itself, with the size, ports and matches given here")
 	maxMatch := fs.Duration("max-match", 0, "the longest a match may run")
 	between := fs.String("between-matches", "", "what the server does between matches: exit or reset")
-	readiness := fs.String("readiness", "", "how the server says it is ready: probe or api (a runtime has no .arena/ready)")
+	readiness := fs.String("readiness", "", "how the server says it is ready: probe or api, or for an image file (it writes .arena/ready)")
+	dataPath := fs.String("data-path", "", "with --image: where the server's volume is, such as /data")
+	testClient := fs.String("test-client", "", "an image that joins the game as a player, kept with the build for its check")
 	fs.Var(&env, "env", "an environment variable of the server, KEY=VALUE (repeatable)")
 	fs.StringVar(&o.settingsFrom, "settings-from", "", "the environment whose current build's settings fill those not given (e.g. production)")
 	fs.StringVar(&o.framework, "framework", "", "the FluxArena framework the server is written with, as arena build prints it (go/0.8.0), or none; a folder's is found by itself")
@@ -307,20 +359,37 @@ func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 	if fs.NArg() > 0 {
 		return o, fmt.Errorf("unexpected %q", fs.Arg(0))
 	}
+	if err := o.readFile(); err != nil {
+		return o, err
+	}
+	file := o.file
+	if err := file.fill(fs, &env, o.uploadOnly); err != nil {
+		return o, err
+	}
+	o.project = file.projectOr(o.project)
 	switch {
-	case o.source == "":
-		return o, errors.New("--upload is required (--image and --git come with their milestones)")
+	case o.source != "" && o.image != "":
+		return o, file.from("image", errors.New("--image and --upload: a build is an image or code, so give one"))
+	case o.source == "" && o.image == "":
+		return o, errors.New("nothing to deploy: give --upload <bundle or folder> for code or --image <repository:tag>, or upload or image under [build] in " + settingsFile)
+	case o.uploadOnly && o.image != "":
+		return o, errors.New("--upload-only is for code: an image is in its registry already")
 	case o.project == "":
-		return o, errors.New("--project is required")
+		return o, errNoProject
 	case o.parallel < 1:
 		return o, errors.New("--parallel is at least 1")
 	}
 	if err := o.address(); err != nil {
 		return o, err
 	}
+	image := o.image != ""
 	s := map[string]any{}
 	if len(ports) > 0 {
-		s["ports"] = ports
+		list, err := ports.ports(image)
+		if err != nil {
+			return o, file.from("port", err)
+		}
+		s["ports"] = list
 	}
 	if len(ways) > 0 {
 		s["transports"] = ways
@@ -330,7 +399,7 @@ func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 		case "s", "m", "l":
 			s["size"] = "SIZE_" + strings.ToUpper(*size)
 		default:
-			return o, fmt.Errorf("--size %q: a code build is s, m or l", *size)
+			return o, file.from("size", fmt.Errorf("--size %q: a server is s, m or l", *size))
 		}
 	}
 	if *players > 0 {
@@ -353,14 +422,25 @@ func parseDeploy(args []string, stderr io.Writer) (deployOptions, error) {
 	case "exit", "reset":
 		s["recycle"] = "RECYCLE_" + strings.ToUpper(*between)
 	default:
-		return o, fmt.Errorf("--between-matches %q: exit or reset", *between)
+		return o, file.from("between-matches", fmt.Errorf("--between-matches %q: exit or reset", *between))
 	}
-	switch *readiness {
-	case "":
-	case "probe", "api":
+	switch {
+	case *readiness == "":
+	case *readiness == "probe", *readiness == "api", *readiness == "file" && image:
 		s["readiness"] = "READINESS_" + strings.ToUpper(*readiness)
+	case image:
+		return o, file.from("readiness", fmt.Errorf("--readiness %q: probe, api or file", *readiness))
 	default:
-		return o, fmt.Errorf("--readiness %q: probe or api", *readiness)
+		return o, file.from("readiness", fmt.Errorf("--readiness %q: probe or api", *readiness))
+	}
+	if *dataPath != "" {
+		if !image {
+			return o, file.from("data-path", errors.New("--data-path is for an image: code finds its folder in ARENA_DATA_DIR"))
+		}
+		s["dataPath"] = *dataPath
+	}
+	if *testClient != "" {
+		s["testClient"] = *testClient
 	}
 	if len(env) > 0 {
 		vars := make([]map[string]string, 0, len(env))
@@ -383,33 +463,34 @@ func runDeploy(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	o, err := parseDeploy(args, stderr)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "arena deploy: %v\n%s\n", err, deployUsage)
-		return 2
+		return misused(stderr, "deploy", err, deployUsage)
 	}
-	token := os.Getenv("ARENA_TOKEN")
-	if token == "" {
-		_, _ = fmt.Fprintln(stderr, "arena deploy: ARENA_TOKEN is not set: a member's session or an AI agent's token")
-		return 2
+	c, err := newClient(o.api)
+	if err != nil {
+		return misused(stderr, "deploy", err, "")
 	}
-	c := &client{base: o.api, token: token, http: &http.Client{}}
+	o.file.say(stderr)
 	if o.uploadOnly {
 		if err := uploadOnly(ctx, c, o, stdout, stderr); err != nil {
-			_, _ = fmt.Fprintln(stderr, "arena deploy:", err)
-			return 1
+			return failed(stderr, "deploy", err)
 		}
 		return 0
 	}
 	d, err := deploy(ctx, c, o, stderr)
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "arena deploy:", err)
-		return 1
+		return failed(stderr, "deploy", err)
 	}
 	if o.asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(d)
 	} else {
-		_, _ = fmt.Fprintf(stdout, "%s\n  code     %s (sha256 %s)\n", d.Build.ID, d.Build.Code.CodeVersionID, d.Build.Code.Sha256)
+		_, _ = fmt.Fprintln(stdout, d.Build.ID)
+		if code := d.Build.Code; code != nil {
+			_, _ = fmt.Fprintf(stdout, "  code     %s (sha256 %s)\n", code.CodeVersionID, code.Sha256)
+		} else {
+			_, _ = fmt.Fprintf(stdout, "  image    %s (%s)\n", d.Build.Repotag, d.Build.Digest)
+		}
 		if s := d.Build.Settings; s != nil && s.MatchesPerServer > 0 {
 			each := ""
 			if s.PortsPerMatch > 1 {
@@ -491,16 +572,26 @@ func sendCode(ctx context.Context, c *client, o deployOptions, log io.Writer) (u
 // checkStarts says what a wait is for: nothing checks a build before somebody releases it.
 const checkStarts = "it starts with the build's first release"
 
-// deploy uploads the bundle, adds the build and, with wait, follows its check.
+// deploy adds the image, or the code once it is uploaded, as a build and, with wait, follows its check.
 func deploy(ctx context.Context, c *client, o deployOptions, log io.Writer) (*buildDetail, error) {
-	u, err := sendCode(ctx, c, o, log)
-	if err != nil {
-		return nil, err
+	req := map[string]any{}
+	framework := o.framework
+	if o.image != "" {
+		req["repotag"] = o.image
+		if framework == "none" {
+			framework = ""
+		}
+	} else {
+		u, err := sendCode(ctx, c, o, log)
+		if err != nil {
+			return nil, err
+		}
+		req["code"] = map[string]string{"codeVersionId": u.CodeVersionID}
+		framework = u.Framework
 	}
-	req := map[string]any{"code": map[string]string{"codeVersionId": u.CodeVersionID}}
-	if u.Framework != "" {
-		o.settings["framework"] = u.Framework
-		_, _ = fmt.Fprintf(log, "on FluxArena's framework, %s\n", u.Framework)
+	if framework != "" {
+		o.settings["framework"] = framework
+		_, _ = fmt.Fprintf(log, "on FluxArena's framework, %s\n", framework)
 	}
 	if len(o.settings) > 0 {
 		req["settings"] = o.settings
@@ -509,36 +600,48 @@ func deploy(ctx context.Context, c *client, o deployOptions, log io.Writer) (*bu
 		req["env"] = o.settingsFrom
 	}
 	var added struct {
-		Build buildDetail `json:"build"`
+		Build    buildDetail `json:"build"`
+		Existing bool        `json:"existing"`
 	}
 	if err := c.call(ctx, http.MethodPost, "/v1/projects/"+url.PathEscape(o.project)+"/builds", req, &added); err != nil {
 		return nil, fmt.Errorf("add the build: %w", err)
 	}
 	d := &added.Build
+	id := d.Build.ID
+	how := "added"
+	if added.Existing {
+		how = "was added before, with the same settings"
+	}
+	if o.wait && d.Check == nil {
+		how += "; waiting for its check: " + checkStarts
+	}
+	_, _ = fmt.Fprintf(log, "%s %s\n", id, how)
+	if d.Check == nil {
+		_, _ = fmt.Fprintf(log, "to release it: arena release %s --env staging\n", id)
+	}
 	if !o.wait {
 		return d, nil
 	}
-	if d.Check == nil {
-		_, _ = fmt.Fprintf(log, "%s added; waiting for its check: %s\n", d.Build.ID, checkStarts)
-	}
-	wctx, cancel := context.WithTimeout(ctx, o.waitTimeout)
-	defer cancel()
-	for d.Check == nil || d.Check.State == "STATE_RUNNING" || d.Check.State == "" {
-		select {
-		case <-wctx.Done():
-			if d.Check == nil {
-				return d, fmt.Errorf("the check had not started after %s: %s (the build is %s)", o.waitTimeout, checkStarts, d.Build.ID)
-			}
-			return d, fmt.Errorf("the check had not ended after %s (the build is %s)", o.waitTimeout, d.Build.ID)
-		case <-time.After(waitEvery):
-		}
+	d, err := follow(ctx, o.waitTimeout, log, d, func(d *buildDetail) bool {
+		return d.Check != nil && d.Check.State != "STATE_RUNNING" && d.Check.State != ""
+	}, func(ctx context.Context) (*buildDetail, error) {
 		var got struct {
 			Build buildDetail `json:"build"`
 		}
-		if err := c.call(wctx, http.MethodGet, "/v1/projects/"+url.PathEscape(o.project)+"/builds/"+url.PathEscape(d.Build.ID), nil, &got); err != nil {
-			return d, fmt.Errorf("read the build: %w", err)
-		}
-		d = &got.Build
+		err := c.call(ctx, http.MethodGet, "/v1/projects/"+url.PathEscape(o.project)+"/builds/"+url.PathEscape(id), nil, &got)
+		return &got.Build, err
+	})
+	switch {
+	case errors.Is(err, errStopped) && d.Check == nil:
+		return d, fmt.Errorf("%w: %s is added, and its check has not started: %s", err, id, checkStarts)
+	case errors.Is(err, errStopped):
+		return d, fmt.Errorf("%w: %s is added and its check goes on. Run the same command again to follow it", err, id)
+	case errors.Is(err, errWaitOver) && d.Check == nil:
+		return d, fmt.Errorf("the check had not started after %s: %s (the build is %s)", o.waitTimeout, checkStarts, id)
+	case errors.Is(err, errWaitOver):
+		return d, fmt.Errorf("the check had not ended after %s (the build is %s). Run the same command again to follow it", o.waitTimeout, id)
+	case err != nil:
+		return d, fmt.Errorf("%s is added, but its check cannot be followed: %w", id, err)
 	}
 	return d, nil
 }

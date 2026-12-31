@@ -19,6 +19,7 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/runonflux/arena-oss/launcher/bundle"
 )
@@ -41,6 +42,10 @@ type standIn struct {
 	reads    int             // getBuild calls
 	auth     map[string]bool // Authorization headers seen on operations
 	putAuth  bool            // a PUT carried Authorization
+	refuse   int             // addBuild is refused with this status and code
+	code     string
+	away     int    // that many getBuild calls find no FluxArena
+	onRead   func() // called at each getBuild
 }
 
 func newStandIn(t *testing.T) *standIn {
@@ -124,11 +129,23 @@ func (s *standIn) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"codeVersion": map[string]any{"codeVersionId": "cv_1",
 			"sha256": s.declared["sha256"], "bytes": s.declared["bytes"]}})
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/projects/prj_A/builds":
+		if s.refuse != 0 {
+			s.fail(w, s.refuse, s.code)
+			return
+		}
 		_ = json.NewDecoder(r.Body).Decode(&s.added)
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]any{"build": s.detail("STATE_RUNNING")})
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/projects/prj_A/builds/bld_1":
 		s.reads++
+		if s.onRead != nil {
+			s.onRead()
+		}
+		if s.away > 0 {
+			s.away--
+			s.fail(w, http.StatusServiceUnavailable, "unavailable")
+			return
+		}
 		st := "STATE_RUNNING"
 		if s.reads >= 2 {
 			st = s.verdict
@@ -152,6 +169,9 @@ func (s *standIn) detail(state string) map[string]any {
 		set["transports"], set["transportsFrom"] = in["transports"], "TRANSPORTS_FROM_GIVEN"
 	} else if in["containers"] != nil {
 		set["containers"] = in["containers"]
+	}
+	if image := s.added["repotag"]; image != nil {
+		return map[string]any{"build": map[string]any{"id": "bld_1", "repotag": image, "digest": "sha256:abc", "settings": set}, "check": c}
 	}
 	return map[string]any{"build": map[string]any{"id": "bld_1", "code": map[string]any{"codeVersionId": "cv_1",
 		"sha256": s.declared["sha256"]}, "settings": set}, "check": c}
@@ -206,10 +226,18 @@ func notExecutable(t *testing.T, b []byte) []byte {
 
 func deployCmd(t *testing.T, s *standIn, args ...string) (int, string, string) {
 	t.Helper()
+	return deployWith(context.Background(), t, s, args...)
+}
+
+func deployWith(ctx context.Context, t *testing.T, s *standIn, args ...string) (int, string, string) {
+	t.Helper()
+	old := waitEvery
+	waitEvery = 5 * time.Millisecond
+	defer func() { waitEvery = old }()
 	t.Setenv("ARENA_TOKEN", "ak_agent_secret")
 	t.Setenv("ARENA_API", s.srv.URL)
 	var out, errOut bytes.Buffer
-	code := run(context.Background(), append([]string{"deploy"}, args...), &out, &errOut)
+	code := run(ctx, append([]string{"deploy"}, args...), &out, &errOut)
 	return code, out.String(), errOut.String()
 }
 
