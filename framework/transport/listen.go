@@ -226,11 +226,13 @@ func (l *Listener) Accept(ctx context.Context) (*Conn, error) {
 func (l *Listener) Close() {
 	l.stop()
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	for i := len(l.closers) - 1; i >= 0; i-- {
-		l.closers[i]()
-	}
+	closers := l.closers
 	l.closers = nil
+	l.mu.Unlock()
+	// Not under mu: closing a connection that has not joined uncounts it (enter), which takes mu.
+	for i := len(closers) - 1; i >= 0; i-- {
+		closers[i]()
+	}
 }
 
 // enter counts a connection that has not joined; it answers nil past a limit, else what uncounts it, once.

@@ -4,11 +4,10 @@
 TypeScript compiled to ES modules, with no dependency, and shows players nothing: your page draws. It follows
 [player-flow.md](player-flow.md), which explains each step.
 
-**With a bundler** (Vite, webpack, esbuild) or Node, install the package a release carries; it is not in the npm registry yet. The last one that carries it is v0.14.0, which has no
-[keys](#keys) and no [live config](#live-config): for those, copy the files as below.
+**With a bundler** (Vite, webpack, esbuild) or Node, install the package of the newest release. It is not in the npm registry yet, so give its address:
 
 ```sh
-npm install https://github.com/RunOnFlux/arena-oss/releases/download/v0.14.0/fluxarena-sdk-0.14.0.tgz
+npm install https://github.com/RunOnFlux/arena-oss/releases/download/v0.19.0/fluxarena-sdk-0.19.0.tgz
 ```
 
 **A new game** has its files in `web/sdk/` already when [`arena init`](ai-agents.md#2-make-the-server) made it.

@@ -11,6 +11,11 @@ Your backend is told what happens in your matches.
   its result. `sdk/go/webhooks` and `@fluxarena/sdk/webhooks` check that a request is ours and read its event; `sdk/testdata/webhooks.json` has
   signed requests to test another language's check with. FluxArena sends them from its next update on.
 - [own-servers.md](docs/own-servers.md) checks the request for a server with the same package.
+- **Go framework, `transport`: a server that stops while a player is still connecting stops.** `Listener.Close` waited for itself, for
+  ever, when a WebSocket had not joined yet, so the server ran until it was killed. Every version since v0.7.0 may do so: build your
+  game again.
+- **The Web SDK as a package** again: this release carries `fluxarena-sdk-0.19.0.tgz` ([guide](docs/web-sdk.md)). The releases after
+  v0.14.0 did not.
 
 ## v0.18.0 (2026-12-30)
 
