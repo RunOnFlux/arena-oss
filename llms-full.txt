@@ -2419,6 +2419,8 @@ bin/arena deploy --image <namespace>/<repository>:<version> --project <prj_...> 
 - **An image runs only on servers reserved for your game**, which cost extra. Without them its release is refused with
   `needs_reserved_servers`. Code needs none.
 - The same image with the same settings is the same build, however often you add it.
+- **`--test-client <image>`** keeps your test client with the build. FluxArena's check does not run it yet, so run the suite with it
+  yourself, [below](#check-it-first).
 
 ## Check it first
 
