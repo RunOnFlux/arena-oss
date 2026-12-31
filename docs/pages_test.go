@@ -26,7 +26,7 @@ func TestPages(t *testing.T) {
 			t.Errorf("%s: title %q, summary %q", p.File, p.Title, p.Summary)
 		}
 	}
-	p := newPage("x.md", "# The `x`\r\n\r\n> A note.\r\n\r\n```sh\r\nx\r\n```\r\n\r\n**Runs** v1.2 of\r\n[it](y.md). More.\r\n\r\nLast.\r\n")
+	p := NewPage("x.md", "# The `x`\r\n\r\n> A note.\r\n\r\n```sh\r\nx\r\n```\r\n\r\n**Runs** v1.2 of\r\n[it](y.md). More.\r\n\r\nLast.\r\n")
 	if p.Title != "The x" || p.Summary != "Runs v1.2 of it." {
 		t.Errorf("%+v", p)
 	}
