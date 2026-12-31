@@ -34,7 +34,7 @@ https://github.com/RunOnFlux/arena-oss.git?path=/sdk/unity#<version>
 **Your build must offer `tcp-tls`.** On our framework it lists only the browsers' transports when nothing is said, so say all three:
 
 ```sh
-bin/arena deploy --upload <folder> --project <prj_...> \
+arena deploy --upload <folder> --project <prj_...> \
   --transport webtransport:/play --transport ws:/play --transport tcp-tls
 ```
 
@@ -214,7 +214,7 @@ await chat.Send(party.ChannelId, "ready?");
 The package's sample, **Coins**, is one script. In a checkout of this repository, start the game and an opponent:
 
 ```sh
-bin/arena dev examples/coins --transport tcp-tls --bots 1 --bot-cmd "go run ./bot"
+arena dev examples/coins --transport tcp-tls --bots 1 --bot-cmd "go run ./bot"
 ```
 
 In Unity, import the sample from the package's page in the Package Manager, put `CoinsSample` on an empty object of an empty scene and

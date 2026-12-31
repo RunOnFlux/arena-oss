@@ -101,8 +101,8 @@ a folder that holds anything. `--module <path>` names the Go module; without it,
 | `queue.json` | A queue's config, for `save_queue` or the console |
 | `README.md`, `AGENTS.md` | Each command, and what an AI agent needs to know |
 
-The rest of this page writes `arena`, run in the game's folder. The other guides write `bin/arena`, which `make build` makes in a
-checkout of this repository: it is the same command.
+The rest of this page runs `arena` in the game's folder. In a checkout of this repository, `make build` makes the same command as
+`bin/arena`.
 
 ### Play it here first
 

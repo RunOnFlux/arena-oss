@@ -213,8 +213,7 @@ named user must be in the image's `/etc/passwd`; a numeric one needs nothing.
 
 ## Server code on a runtime (no image of your own)
 
-A build may instead be a **code bundle** run on FluxArena's runtime image, a Go server or any
-Linux program (`runtime`, before it `runtime-go`; arena plan P2.8): the `game`
+A build may instead be a **code bundle** run on FluxArena's runtime image, a Go server or any Linux program: the `game`
 container is then the runtime, whose launcher runs your server as an unprivileged user drawn for the slot, under a
 sandbox. What your code may rely on there is the launcher's process contract
 ([`launcher/README.md`](../launcher/README.md#what-your-server-finds-on-a-runtime-the-process-contract)). Two

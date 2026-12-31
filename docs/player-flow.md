@@ -74,8 +74,9 @@ Authorization: Bearer <access token>
 
 `DELETE <api>/v1/matchmaking/tickets/<ticketId>` cancels a ticket that has no server yet.
 
-Today every game has one queue, **`default`**: first in, first out, a match forms when enough players wait, or with
-fewer once the oldest has waited a while (the numbers are settings of your game). Another queue name answers `404`. A
+Every game has a queue named **`default`**: first in, first out, a match forms when enough players wait, or with fewer
+once the oldest has waited a while (the numbers are settings of your game). Queues with rules of your own, such as teams or
+ratings, you make in the console or your AI agent makes with `save_queue`. A name that is no queue of the game answers `404`. A
 player may hold one open ticket at a time; another answers `429`.
 
 **Late join and rejoin.** A match of `default` that started with free seats takes later players for a while (a

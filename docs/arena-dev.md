@@ -4,7 +4,7 @@
 upload, no release, no Docker, no cost. Save a file, and the next match plays the change.
 
 ```sh
-bin/arena dev . --page page
+arena dev . --page page
 ```
 
 - **No game yet?** `arena init web-game my-game` makes a small one to start from, with a page and a bot:

@@ -109,8 +109,8 @@ a folder that holds anything. `--module <path>` names the Go module; without it,
 | `queue.json` | A queue's config, for `save_queue` or the console |
 | `README.md`, `AGENTS.md` | Each command, and what an AI agent needs to know |
 
-The rest of this page writes `arena`, run in the game's folder. The other guides write `bin/arena`, which `make build` makes in a
-checkout of this repository: it is the same command.
+The rest of this page runs `arena` in the game's folder. In a checkout of this repository, `make build` makes the same command as
+`bin/arena`.
 
 ### Play it here first
 
@@ -371,7 +371,7 @@ connecting needs Unity 6.7 LTS or newer. A client in another language makes the 
 upload, no release, no Docker, no cost. Save a file, and the next match plays the change.
 
 ```sh
-bin/arena dev . --page page
+arena dev . --page page
 ```
 
 - **No game yet?** `arena init web-game my-game` makes a small one to start from, with a page and a bot:
@@ -1446,8 +1446,9 @@ Authorization: Bearer <access token>
 
 `DELETE <api>/v1/matchmaking/tickets/<ticketId>` cancels a ticket that has no server yet.
 
-Today every game has one queue, **`default`**: first in, first out, a match forms when enough players wait, or with
-fewer once the oldest has waited a while (the numbers are settings of your game). Another queue name answers `404`. A
+Every game has a queue named **`default`**: first in, first out, a match forms when enough players wait, or with fewer
+once the oldest has waited a while (the numbers are settings of your game). Queues with rules of your own, such as teams or
+ratings, you make in the console or your AI agent makes with `save_queue`. A name that is no queue of the game answers `404`. A
 player may hold one open ticket at a time; another answers `429`.
 
 **Late join and rejoin.** A match of `default` that started with free seats takes later players for a while (a
@@ -1757,8 +1758,7 @@ named user must be in the image's `/etc/passwd`; a numeric one needs nothing.
 
 ## Server code on a runtime (no image of your own)
 
-A build may instead be a **code bundle** run on FluxArena's runtime image, a Go server or any
-Linux program (`runtime`, before it `runtime-go`; arena plan P2.8): the `game`
+A build may instead be a **code bundle** run on FluxArena's runtime image, a Go server or any Linux program: the `game`
 container is then the runtime, whose launcher runs your server as an unprivileged user drawn for the slot, under a
 sandbox. What your code may rely on there is the launcher's process contract
 ([`launcher/README.md`](../launcher/README.md#what-your-server-finds-on-a-runtime-the-process-contract)). Two
@@ -2298,7 +2298,7 @@ Related: [game-server.md](game-server.md), [transports.md](transports.md), [play
 
 | Your server | Send | You need |
 | --- | --- | --- |
-| Go, without cgo | **Code**: `arena build` compiles it and packs it into one `.arenabundle` file | Go and the `arena` CLI (`make build` in this repository writes `bin/arena`) |
+| Go, without cgo | **Code**: `arena build` compiles it and packs it into one `.arenabundle` file | Go and the [`arena` CLI](ai-agents.md#2-make-the-server) |
 | A Linux server in C, C++, .NET, Godot or another engine | **Code** too: `arena build --runtime native` checks the folder you built and packs it ([below](#a-native-linux-server)) | Your own build tools and the CLI |
 | Anything else: a script, a server that needs programs or libraries of a whole system | **An image** you push to a registry | Docker |
 
@@ -2306,13 +2306,13 @@ With [our framework](framework.md) or without it, a Go server can go as code. Co
 run it on our own runtime image.
 
 ```sh
-bin/arena build ./my-server        # writes my-server.arenabundle, to upload in the console
+arena build ./my-server        # writes my-server.arenabundle, to upload in the console
 ```
 
 Or build, upload and add it in one command, with a token in `ARENA_TOKEN` and the API's address in `ARENA_API`:
 
 ```sh
-bin/arena deploy --upload ./my-server --project <prj_...>
+arena deploy --upload ./my-server --project <prj_...>
 ```
 
 `--upload-only` uploads the code, prints its code version's ID (`cv_...`) and adds no build, for one you or your agent add
@@ -2324,9 +2324,9 @@ A server that your own tools compile for Linux goes as code as well: no Docker, 
 other game. Put everything it needs in one folder, then:
 
 ```sh
-bin/arena build ./out --runtime native --entry server          # writes server.arenabundle
-bin/arena check server.arenabundle                             # needs Docker
-bin/arena deploy --upload server.arenabundle --project <prj_...> --framework none --port udp:play --transport udp
+arena build ./out --runtime native --entry server          # writes server.arenabundle
+arena check server.arenabundle                             # needs Docker
+arena deploy --upload server.arenabundle --project <prj_...> --framework none --port udp:play --transport udp
 ```
 
 `--entry` is the server's program inside the folder. Give it arguments with `--arg`, once for each: `--arg=--headless`.
@@ -2360,7 +2360,7 @@ A game that players open in a browser needs no web host of your own. Give the fo
 `index.html`, or a ZIP of it:
 
 ```sh
-bin/arena deploy --web ./dist --project <prj_...> --client-key <ck_...> --queue <name>
+arena deploy --web ./dist --project <prj_...> --client-key <ck_...> --queue <name>
 ```
 
 Your game needs **Web game hosting** switched on, once: in the console under **Web game**, or by your agent with
@@ -2412,7 +2412,7 @@ against your image, with your test client
 ([game-server.md](game-server.md#test-it-on-your-machine)):
 
 ```sh
-bin/arena contract test --image <namespace>/<repository>:<version> --agent-image arena:mockagent-<version> \
+arena contract test --image <namespace>/<repository>:<version> --agent-image arena:mockagent-<version> \
   --ports 7001/both --client-image <namespace>/<repository>-client:<version>
 ```
 
@@ -2425,7 +2425,7 @@ It must end with `passes level 1` (or the level you aim for) and every check `pa
 A server sent as code is checked on our runtime image, with one command and nothing to name:
 
 ```sh
-bin/arena check ./my-server        # or my-server.arenabundle
+arena check ./my-server        # or my-server.arenabundle
 ```
 
 - It needs Docker. The first time, a release of the CLI builds FluxArena's two images from this repository, which takes some
@@ -2534,7 +2534,7 @@ https://github.com/RunOnFlux/arena-oss.git?path=/sdk/unity#<version>
 **Your build must offer `tcp-tls`.** On our framework it lists only the browsers' transports when nothing is said, so say all three:
 
 ```sh
-bin/arena deploy --upload <folder> --project <prj_...> \
+arena deploy --upload <folder> --project <prj_...> \
   --transport webtransport:/play --transport ws:/play --transport tcp-tls
 ```
 
@@ -2714,7 +2714,7 @@ await chat.Send(party.ChannelId, "ready?");
 The package's sample, **Coins**, is one script. In a checkout of this repository, start the game and an opponent:
 
 ```sh
-bin/arena dev examples/coins --transport tcp-tls --bots 1 --bot-cmd "go run ./bot"
+arena dev examples/coins --transport tcp-tls --bots 1 --bot-cmd "go run ./bot"
 ```
 
 In Unity, import the sample from the package's page in the Package Manager, put `CoinsSample` on an empty object of an empty scene and
