@@ -3,7 +3,7 @@
 What each tagged version of `github.com/runonflux/arena-oss` changes for the games, clients and tools that use it.
 Earlier versions are described by their tags' commits.
 
-## Unreleased
+## v0.20.0 (2027-01-01)
 
 Deploy an image and release a build from the command line.
 

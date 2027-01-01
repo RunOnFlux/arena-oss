@@ -7,7 +7,7 @@ TypeScript compiled to ES modules, with no dependency, and shows players nothing
 **With a bundler** (Vite, webpack, esbuild) or Node, install the package of the newest release. It is not in the npm registry yet, so give its address:
 
 ```sh
-npm install https://github.com/RunOnFlux/arena-oss/releases/download/v0.19.0/fluxarena-sdk-0.19.0.tgz
+npm install https://github.com/RunOnFlux/arena-oss/releases/download/v0.20.0/fluxarena-sdk-0.20.0.tgz
 ```
 
 **A new game** has its files in `web/sdk/` already when [`arena init`](ai-agents.md#2-make-the-server) made it.
